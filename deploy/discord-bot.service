@@ -15,7 +15,7 @@ StateDirectoryMode=0700
 WorkingDirectory=/var/lib/malina-bot
 EnvironmentFile=/etc/malina/public.env
 Environment=MALINA_RELEASE_ROOT=/srv/malina MALINA_SOCKET=/run/malina-bot/bridge.sock
-ExecStart=/usr/local/lib/malina/node --env-file=%d/bot.env /srv/malina/active/src/index.js
+ExecStart=/usr/local/lib/malina/node --env-file=${CREDENTIALS_DIRECTORY}/bot.env /srv/malina/active/src/index.js
 Restart=on-failure
 RestartSec=5
 UMask=0077
