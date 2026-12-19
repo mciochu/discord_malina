@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { canAdmin, Failure, requireThat, snowflake } from './policy.js';
 
 const api = 'https://discord.com/api/v10';
@@ -25,10 +25,10 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
   }
   const basic = (value) => 'Basic ' + Buffer.from(clientId + ':' + value).toString('base64');
   const get = (path, token) => send(path, { headers: { Authorization: 'Bearer ' + token } });
-  const token = (form, value = secret) =>
+  const token = (form) =>
     send(
       '/oauth2/token',
-      { method: 'POST', headers: { Authorization: basic(value) }, body: new URLSearchParams(form) },
+      { method: 'POST', headers: { Authorization: basic(secret) }, body: new URLSearchParams(form) },
       400
     );
   async function guilds(access) {
@@ -74,15 +74,6 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
       };
     },
     guilds,
-    async setup(value) {
-      requireThat(!secret, 409);
-      requireThat(typeof value === 'string' && /^[a-zA-Z0-9_-]{20,128}$/.test(value));
-      const data = await token({ grant_type: 'client_credentials', scope: 'identify' }, value);
-      requireThat(data.access_token, 400);
-      requireThat(!secret, 409);
-      writeFileSync(secretPath, value, { mode: 0o600, flag: 'wx' });
-      secret = value;
-    },
     async revoke(access) {
       if (!access) return;
       await request(api + '/oauth2/token/revoke', {

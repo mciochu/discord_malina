@@ -4,7 +4,7 @@ import { readConfig } from './config.js';
 import { inspect } from './inventory.js';
 import { ModuleHost } from './module-host.js';
 import { openStore } from './store.js';
-import { Expiring, LoginCodes } from './policy.js';
+import { Expiring } from './policy.js';
 import { administrator, operations } from './operations.js';
 import { serveBot } from './ipc.js';
 
@@ -14,7 +14,6 @@ const { token } = readConfig();
 const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: { parse: [] } });
 const store = openStore();
 const host = new ModuleHost(client, store);
-const codes = new LoginCodes();
 const limits = new Expiring();
 const timers = [];
 let server,
@@ -31,7 +30,7 @@ async function stop(code) {
 }
 const command = {
   name: 'malina',
-  description: 'Pobierz prywatny kod do panelu tego serwera',
+  description: 'Otwórz panel zarządzania Maliną',
   defaultMemberPermissions: PermissionFlagsBits.Administrator,
 };
 async function register(guild) {
@@ -40,6 +39,7 @@ async function register(guild) {
     const commands = await guild.commands.fetch();
     const old = commands.find((c) => c.name === command.name);
     if (!old) await guild.commands.create(command);
+    else if (old.description === 'Pobierz prywatny kod do panelu tego serwera') await old.edit(command);
     else if (old.description !== command.description) console.warn('Existing command name is in use');
   } catch {
     console.error('Panel command unavailable');
@@ -58,25 +58,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
     const actor = interaction.user.id;
     limits.hit(actor, 5);
     await administrator(interaction.guild, actor);
-    const app = await client.application.fetch().catch(() => null);
-    const code = codes.issue({
-      actor,
-      guild: interaction.guildId,
-      username: interaction.user.username,
-      owner: (app?.owner?.ownerId ?? app?.owner?.id) === actor,
-    });
-    const origin = process.env.PUBLIC_ORIGIN;
     await interaction.editReply(
       'Panel Maliny • ' +
-        origin +
-        '\nJednorazowy kod na 90 sekund: \x60' +
-        code +
-        '\x60\nWpisz go tylko na tej stronie. Nie udostępniaj kodu nikomu.'
+        process.env.PUBLIC_ORIGIN +
+        '\nWybierz „Zaloguj przez Discord”, aby zarządzać serwerem.'
     );
   } catch {
     if (interaction.deferred)
       await interaction
-        .editReply('Nie można wydać kodu. Sprawdź uprawnienia administratora lub spróbuj później.')
+        .editReply('Nie można otworzyć panelu. Sprawdź uprawnienia administratora lub spróbuj później.')
         .catch(() => {});
   }
 });
@@ -93,17 +83,13 @@ client.once(Events.ClientReady, async (ready) => {
       return stop(0);
     }
     await host.tick();
-    server = serveBot(operations(client, host, store, codes));
+    server = serveBot(operations(client, host, store));
     const backup = () => store.snapshot().catch(() => console.error('Backup failed'));
     await backup();
     timers.push(
       setInterval(() => host.tick(), 10000),
       setInterval(backup, 86400000),
-      setInterval(() => {
-        codes.codes.prune();
-        codes.active.prune();
-        limits.prune();
-      }, 60000)
+      setInterval(() => limits.prune(), 60000)
     );
     if (process.env.PUBLIC_ORIGIN) for (const guild of ready.guilds.cache.values()) await register(guild);
   } catch {

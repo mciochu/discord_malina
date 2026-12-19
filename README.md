@@ -4,9 +4,9 @@ Node.js 22.18+ w linii 22, discord.js 14, SQLite i systemd. Wersja produkcyjna m
 
 ## Logowanie
 
-1. Na serwerze z zainstalowaną Maliną wywołaj `/malina`. Tylko właściciel lub administrator serwera dostaje prywatną odpowiedź z kodem. Wpisz go na stronie HTTPS wskazanej w odpowiedzi. Jest jednorazowy przez 90 s, kolejny unieważnia poprzedni. Sesja kodowa obejmuje jeden serwer i wygasa po 20 minutach.
-2. Aby uruchomić OAuth2, dodaj w Discord Developer Portal → OAuth2 → Redirects dokładny adres `PUBLIC_ORIGIN/auth/callback`. Właściciel **aplikacji** zalogowany kodem może w ciągu 5 minut wpisać Client Secret w panelu. Panel sprawdza sekret w Discordzie i zapisuje go raz w `/var/lib/malina-web/oauth.secret` z prawami 0600. Nie wpisuj tu tokena bota. Rotacja wymaga interwencji na VPS, wymiany sekretu i restartu samego panelu.
-3. Po wylogowaniu wybierz „Zaloguj przez Discord”. Zakresy `identify guilds`, jednorazowy state powiązany z przeglądarką, wymiana kodu na serwerze, sesja do 60 minut. Token OAuth jest wyłącznie w pamięci. Podczas wylogowania sesja jest usuwana i panel próbuje unieważnić token. Na liście są tylko wspólne serwery użytkownika i bota, na których użytkownik jest właścicielem lub ma Administrator. Samo Zarządzanie serwerem nie wystarczy do oglądania danych prywatnych kanałów.
+1. Otwórz panel lub użyj komendy `/malina` na swoim serwerze. Komenda wysyła prywatną odpowiedź z linkiem. Jedyną metodą logowania jest przycisk „Zaloguj przez Discord”.
+2. Przy pierwszym uruchomieniu administrator VPS zapisuje Client Secret w `/var/lib/malina-web/oauth.secret` (właściciel malina-web, tryb 0600) i ustawia w Discord Developer Portal → OAuth2 → Redirects dokładny adres `PUBLIC_ORIGIN/auth/callback`. Po zmianie sekretu uruchom ponownie malina-dashboard. Gdy brakuje sekretu, logowanie pozostaje wyłączone.
+3. Zakresy `identify guilds`, jednorazowy state powiązany z przeglądarką, wymiana kodu na serwerze, sesja do 60 minut. Token OAuth jest wyłącznie w pamięci. Podczas wylogowania sesja jest usuwana i panel próbuje unieważnić token. Na liście są tylko wspólne serwery użytkownika i bota, na których użytkownik jest właścicielem lub ma Administrator. Samo Zarządzanie serwerem nie wystarczy do oglądania danych prywatnych kanałów.
 4. Malina sprawdza członkostwo i uprawnienia na żywo. Operacje zmieniające stan wymagają zgodnego Origin, sesji oraz tokena CSRF. Nie włączaj logowania treści żądań ani parametrów callbacku w proxy.
 
 ## Moduły

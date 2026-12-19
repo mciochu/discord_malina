@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 export const snowflake = (value) => typeof value === 'string' && /^[1-9]\d{16,19}$/.test(value);
 export const random = () => randomBytes(32).toString('base64url');
 export class Failure extends Error {
@@ -69,25 +69,5 @@ export class Expiring {
     let count = this.get(key);
     if (!count) this.set(key, (count = { n: 0 }), ttl);
     requireThat(++count.n <= max, 429);
-  }
-}
-const digest = (key) => createHash('sha256').update(key).digest('hex');
-export class LoginCodes {
-  codes = new Expiring(500);
-  active = new Expiring(500);
-  issue(identity) {
-    const code = randomBytes(12).toString('hex');
-    const key = digest(code);
-    const owner = identity.actor + ':' + identity.guild;
-    this.codes.take(this.active.take(owner));
-    this.codes.set(key, identity, 90000);
-    this.active.set(owner, key, 90000);
-    return code;
-  }
-  redeem(code) {
-    requireThat(typeof code === 'string' && /^[a-f0-9]{24}$/.test(code));
-    const identity = this.codes.take(digest(code));
-    requireThat(identity, 401);
-    return identity;
   }
 }

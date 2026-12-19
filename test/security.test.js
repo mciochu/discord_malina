@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request } from 'node:http';
-import { mkdtempSync, statSync, rmSync } from 'node:fs';
+import { mkdtempSync, statSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPanel } from '../src/dashboard.js';
 import { discordAuth } from '../src/oauth.js';
-import { canAdmin, LoginCodes, Expiring, Failure } from '../src/policy.js';
+import { canAdmin, Expiring, Failure } from '../src/policy.js';
 import { serveBot, botCall } from '../src/ipc.js';
 
 const guild = '123456789012345678',
@@ -17,8 +17,7 @@ const guild = '123456789012345678',
 const host = 'malina.test',
   origin = 'https://' + host;
 async function fixture(t) {
-  const calls = [],
-    codes = new LoginCodes();
+  const calls = [];
   const oauth = {
     ready: () => true,
     authorize: (s) => 'https://discord.com/?state=' + s,
@@ -31,9 +30,7 @@ async function fixture(t) {
   };
   const bot = async (req) => {
     calls.push(req);
-    if (req.op === 'redeem') return { ...codes.redeem(req.code), clientId };
     if (req.op === 'guilds') return { ids: [guild], clientId };
-    if (req.op === 'owner') throw new Failure(403);
     if (req.guild !== guild) throw new Failure(403);
     return { ok: true };
   };
@@ -76,12 +73,14 @@ async function fixture(t) {
       req.end(body ? JSON.stringify(body) : undefined);
     });
   }
-  async function login(owner = false) {
-    const code = codes.issue({ actor, username: 'test', guild, name: 'visible', owner });
-    const { cookie } = await http('/auth/code', { body: { code } });
+  async function login() {
+    const start = await http('/auth/discord');
+    const { cookie } = await http('/auth/callback?code=ok&' + new URL(start.headers.location).searchParams, {
+      cookie: start.cookie,
+    });
     const { csrf } = (await http('/api/session', { cookie })).json();
     assert.ok(csrf);
-    return { cookie, csrf, code };
+    return { cookie, csrf };
   }
   return { http, login, calls, oauth };
 }
@@ -91,14 +90,16 @@ test('admin requires owner or administrator bit; does not truncate permissions',
   assert.equal(canAdmin({ permissions: '9007199254741000' }), true);
   assert.equal(canAdmin({ permissions: 'broken' }), false);
 });
-test('one-use codes expire, and issuing a new code invalidates the previous one', (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
-  const codes = new LoginCodes(),
-    a = codes.issue({ actor, guild }),
-    b = codes.issue({ actor, guild });
-  assert.throws(() => codes.redeem(a));
-  t.mock.timers.tick(90001);
-  assert.throws(() => codes.redeem(b));
+test('legacy code route stays closed even when OAuth configuration is missing', async (t) => {
+  const { http, calls, oauth } = await fixture(t);
+  for (const ready of [true, false]) {
+    oauth.ready = () => ready;
+    const r = await http('/auth/code', { body: { code: 'unused' } });
+    assert.equal(r.status, 404);
+    assert.equal(r.cookie, undefined);
+    assert.equal((await http('/api/session')).json().loggedIn, false);
+  }
+  assert.deepEqual(calls, []);
 });
 test('rejects unknown hosts, anonymous data and old global endpoints', async (t) => {
   const { http, calls } = await fixture(t);
@@ -110,14 +111,12 @@ test('rejects unknown hosts, anonymous data and old global endpoints', async (t)
   assert.match(s.headers['content-security-policy'], /frame-ancestors 'none'/);
   assert.equal(calls.length, 0);
 });
-test('Discord code login cannot be replayed or used for another guild', async (t) => {
-  const { http, login, calls } = await fixture(t);
-  const { cookie, csrf, code } = await login();
-  assert.equal((await http('/auth/code', { body: { code } })).status, 401);
+test('a session cannot access a guild where the bot is missing', async (t) => {
+  const { http, login } = await fixture(t);
+  const { cookie, csrf } = await login();
   assert.equal((await http('/api/guilds/' + guild, { cookie })).status, 200);
   assert.equal((await http('/api/guilds/' + other, { cookie })).status, 403);
   assert.equal((await http('/api/guilds/' + other + '/toggle', { cookie, csrf, body: {} })).status, 403);
-  assert.ok(!calls.some((x) => x.guild === other));
 });
 test('mutations require exact origin, csrf, json and live session', async (t) => {
   const { http, login } = await fixture(t);
@@ -160,37 +159,60 @@ test('revoked OAuth rights deny reads and writes immediately', async (t) => {
   assert.equal((await http('/api/guilds/' + guild, { cookie })).status, 403);
   assert.equal((await http('/api/guilds/' + guild + '/channels', { cookie, csrf, body: {} })).status, 403);
 });
-test('secret setup requires a fresh verified application owner, never a regular admin', async (t) => {
-  const { http, login, oauth } = await fixture(t);
-  oauth.ready = () => false;
-  for (const owner of [false, true]) {
-    const { cookie, csrf } = await login(owner);
-    assert.equal((await http('/api/setup', { cookie, csrf, body: { secret: 'no' } })).status, 403);
+test('authenticated sessions cannot edit OAuth credentials or exchange legacy codes', async (t) => {
+  const { http, login, calls } = await fixture(t);
+  const { cookie, csrf } = await login();
+  const count = calls.length;
+  for (const path of ['/api/setup', '/auth/code']) {
+    assert.equal((await http(path, { cookie, csrf, body: {} })).status, 404);
   }
+  assert.equal(calls.length, count);
 });
-test('OAuth credentials checked before exclusive private save and never returned', async (t) => {
+test('existing private OAuth settings survive the migration without a writable setup endpoint', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'malina-'));
   t.after(() => rmSync(dir, { recursive: true }));
-  const secretPath = join(dir, 'key');
-  const value = 'x'.repeat(32);
-  let ok = false;
+  const secretPath = join(dir, 'oauth.secret');
+  const disabled = discordAuth({ clientId, origin, secretPath });
+  assert.equal(disabled.ready(), false);
+  assert.throws(() => disabled.authorize('state'), { status: 503 });
+  const value = 'test-private-value';
+  writeFileSync(secretPath, value, { mode: 0o600 });
+  const auth = discordAuth({ clientId, origin, secretPath });
+  assert.equal(auth.ready(), true);
+  assert.equal(auth.setup, undefined);
+  assert.ok(!auth.authorize('xyz').includes(value));
+  assert.equal(readFileSync(secretPath, 'utf8'), value);
+});
+test('OAuth exchange uses the configured secret and filters non-admin guilds', async () => {
+  const secret = 'test-value';
   const auth = discordAuth({
-    clientId,
     origin,
-    secretPath,
+    clientId,
+    secret,
     request: async (url, opt) => {
-      assert.match(url, /discord.com\/api\/v10\/oauth2\/token$/);
-      assert.equal(opt.redirect, 'error');
-      return Response.json({ access_token: 'yes' }, { status: ok ? 200 : 401 });
+      if (url.endsWith('/oauth2/token')) {
+        assert.equal(
+          opt.headers.Authorization,
+          'Basic ' + Buffer.from(clientId + ':' + secret).toString('base64')
+        );
+        assert.equal(opt.body.get('grant_type'), 'authorization_code');
+        assert.equal(opt.body.get('redirect_uri'), origin + '/auth/callback');
+        return Response.json({ access_token: 'access', scope: 'guilds identify', expires_in: 7200 });
+      }
+      assert.equal(opt.headers.Authorization, 'Bearer access');
+      return Response.json(
+        url.endsWith('/users/@me')
+          ? { id: actor, username: 'test' }
+          : [
+              { id: guild, name: 'visible', permissions: '8' },
+              { id: other, name: 'hidden', permissions: '32' },
+            ]
+      );
     },
   });
-  await assert.rejects(auth.setup(value));
-  assert.equal(auth.ready(), false);
-  ok = true;
-  await auth.setup(value);
-  assert.equal(statSync(secretPath).mode & 0o777, 0o600);
-  await assert.rejects(auth.setup(value));
-  assert.ok(!auth.authorize('xyz').includes(value));
+  const result = await auth.exchange('test');
+  assert.equal(result.ttl, 3600);
+  assert.deepEqual(await auth.guilds(result.access), [{ id: guild, name: 'visible' }]);
 });
 test('bounded rate limits and expiry', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 });

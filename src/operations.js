@@ -12,18 +12,12 @@ export async function administrator(guild, actor) {
   return member;
 }
 
-export function operations(client, host, store, codes) {
+export function operations(client, host, store) {
   const limits = new Expiring();
   const locks = new Set();
   return async (request) => {
     requireThat(client.isReady(), 503);
     const { op, guild: id, actor, input } = request;
-    if (op === 'redeem') {
-      const identity = codes.redeem(request.code);
-      const guild = client.guilds.cache.get(identity.guild);
-      await administrator(guild, identity.actor);
-      return { ...identity, name: guild.name, clientId: client.user.id };
-    }
     if (op === 'guilds') {
       requireThat(Array.isArray(input) && input.length <= 500 && input.every(snowflake));
       return { ids: input.filter((id) => client.guilds.cache.get(id)?.available), clientId: client.user.id };
@@ -34,11 +28,6 @@ export function operations(client, host, store, codes) {
     limits.hit(actor, 35);
     await guild.roles.fetch();
     const member = await administrator(guild, actor);
-    if (op === 'owner') {
-      const app = await client.application.fetch();
-      requireThat((app.owner?.ownerId ?? app.owner?.id) === actor, 403);
-      return { ok: true };
-    }
     if (op === 'view') {
       const modules = host.list(id);
       const inv = modules.find((m) => m.id === 'inventory');

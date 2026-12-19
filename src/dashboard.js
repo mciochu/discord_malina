@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs';
 import { release } from './module-host.js';
 import { botCall } from './ipc.js';
 import { discordAuth } from './oauth.js';
-import { Failure, Expiring, random, requireThat, exact, readBody, snowflake } from './policy.js';
+import { Failure, Expiring, random, requireThat, readBody, snowflake } from './policy.js';
 
 const headers = {
   'Cache-Control': 'no-store',
@@ -77,7 +77,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         function login(identity, ttl) {
           const key = random();
           sessions.take(sid);
-          sessions.set(key, { ...identity, csrf: random(), created: Date.now() }, ttl * 1000);
+          sessions.set(key, { ...identity, csrf: random() }, ttl * 1000);
           cookie(res, 'malina', key, ttl);
         }
         if (get && path === '/auth/discord') {
@@ -108,19 +108,8 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
               (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin'),
             403
           );
-          if (path === '/auth/code') {
-            limits.hit('code:' + ip, 8);
-            const input = await readBody(req, 256);
-            exact(input, ['code']);
-            const identity = await bot({ op: 'redeem', code: input.code });
-            requireThat(
-              identity.clientId === clientId && snowflake(identity.actor) && snowflake(identity.guild),
-              403
-            );
-            login(identity, 1200);
-            return send(res, 200, { ok: true });
-          }
         }
+        if (path.startsWith('/auth/') && path !== '/auth/logout') return send(res, 404, { ok: false });
         const user = sessions.get(sid);
         if (get && path === '/api/session' && !user)
           return send(res, 200, { loggedIn: false, oauth: oauth.ready() });
@@ -137,19 +126,8 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
           return send(res, 200, { ok: true });
         }
         const { actor } = user;
-        if (post && path === '/api/setup') {
-          requireThat(user.owner && user.guild && !oauth.ready() && Date.now() - user.created < 300000, 403);
-          limits.hit('setup:' + actor, 4);
-          const input = await readBody(req, 512);
-          exact(input, ['secret']);
-          await bot({ op: 'owner', actor, guild: user.guild });
-          await oauth.setup(input.secret);
-          return send(res, 200, { ok: true });
-        }
         if (get && path === '/api/session') {
-          const candidates = user.guild
-            ? [{ id: user.guild, name: user.name }]
-            : await oauth.guilds(user.access);
+          const candidates = await oauth.guilds(user.access);
           const { ids, clientId: app } = await bot({ op: 'guilds', input: candidates.map((g) => g.id) });
           requireThat(app === clientId, 403);
           const guilds = candidates.filter((g) => ids.includes(g.id));
@@ -159,8 +137,6 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
             csrf: user.csrf,
             guilds,
             oauth: oauth.ready(),
-            single: !!user.guild,
-            setup: !!(user.owner && !oauth.ready() && Date.now() - user.created < 300000),
           });
         }
         const match = /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(toggle|announcements|channels))?$/.exec(path);
@@ -168,9 +144,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         const [, guild, op] = match;
         requireThat(op ? post : get, 405);
         const input = post ? await readBody(req, 14000) : undefined;
-        const allowed = user.guild
-          ? user.guild === guild
-          : (await oauth.guilds(user.access)).some((g) => g.id === guild);
+        const allowed = (await oauth.guilds(user.access)).some((g) => g.id === guild);
         requireThat(allowed && sessions.get(sid) === user, 403);
         return send(res, 200, await bot({ op: op || 'view', guild, actor, input }));
       } catch (e) {
