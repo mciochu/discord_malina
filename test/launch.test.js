@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, symlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+
+test(
+  'launch a real dashboard through the active release symlink',
+  { timeout: 10000, skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'malina-web-'));
+    symlinkSync(process.cwd(), join(dir, 'active'), 'dir');
+    const child = spawn(process.execPath, [join(dir, 'active/src/dashboard.js')], {
+      cwd: dir,
+      env: {
+        PUBLIC_ORIGIN: 'https://test.local',
+        DISCORD_CLIENT_ID: '145678901234567890',
+        MALINA_PORT: '0',
+        MALINA_RELEASE_ROOT: dir,
+      },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    t.after(() => {
+      child.kill();
+      rmSync(dir, { recursive: true });
+    });
+    const result = await Promise.race([once(child.stdout, 'data'), once(child, 'exit')]);
+    const match = /Malina panel ready (\d+)/.exec(String(result[0]));
+    assert.ok(match, 'Server must listen when started through the release symlink');
+    const { get } = await import('node:http');
+    for (const [path, status] of [
+      ['/', 200],
+      ['/app.js', 200],
+      ['/api/session', 200],
+      ['/api/status', 401],
+    ]) {
+      const res = await new Promise((resolve, reject) =>
+        get({ host: '127.0.0.1', port: Number(match[1]), path, headers: { Host: 'test.local' } }, resolve).on(
+          'error',
+          reject
+        )
+      );
+      res.resume();
+      assert.equal(res.statusCode, status);
+    }
+  }
+);

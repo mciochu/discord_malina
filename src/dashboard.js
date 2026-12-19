@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
 import { release } from './module-host.js';
 import { botCall } from './ipc.js';
 import { discordAuth } from './oauth.js';
@@ -188,8 +189,11 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
   server.on('close', () => clearInterval(cleanup));
   return server;
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
   const oauth = discordAuth({ origin, clientId, secret });
-  createPanel({ origin, clientId, oauth }).listen(8787, '127.0.0.1', () => console.log('Malina panel ready'));
+  const server = createPanel({ origin, clientId, oauth });
+  server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
+    console.log('Malina panel ready', server.address().port)
+  );
 }
