@@ -40,7 +40,20 @@ const cast = {
   Bezpieczeństwo: ['Judgement', 'judgement', 'Kontrola dostępu, uprawnienia i ochrona serwera.'],
   Ustawienia: ['Justice', 'justice', 'Dopasuj podstawowe zasady działania serwera.'],
 };
-const tabs = Object.keys(cast);
+const castOrder = ['Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia'];
+const tabs = ['Przegląd', ...castOrder];
+const subtitles = {
+  Przegląd: 'The Sour Demon',
+  Kanały: 'The Tired Demon',
+  Role: 'The Triple Demon',
+  Ogłoszenia: 'CEO of Hell',
+  Historia: 'The Curious Angel',
+  Bezpieczeństwo: 'The High Prosecutor',
+  Moduły: 'The Science Demon',
+  Ustawienia: 'The Awesome Demon',
+};
+const chapterNumber = (name) => String(tabs.indexOf(name) + 1).padStart(2, '0');
+
 const moduleCast = {
   inventory: 'Przegląd',
   changes: 'Historia',
@@ -55,6 +68,7 @@ function avatar(file, cls) {
   i.src = '/assets/' + file + '.png';
   i.alt = '';
   i.loading = 'lazy';
+  i.decoding = 'async';
   return i;
 }
 function context() {
@@ -268,8 +282,9 @@ async function load(id, fresh = false) {
   const n = ++revision;
   const data = await api('/api/guilds/' + id + (fresh ? '?fresh=1' : ''));
   if (n !== revision) return;
+  const preserveScroll = server?.id === id && root.querySelector('main')?.dataset.section === tab;
   server = data;
-  draw();
+  draw({ preserveScroll });
 }
 async function save(op, body, msg) {
   if (busy || !server) return;
@@ -290,7 +305,8 @@ function navigate(name) {
   tab = name;
   draw();
 }
-function draw() {
+function draw({ preserveScroll = false } = {}) {
+  const scrollY = preserveScroll ? window.scrollY : 0;
   const selector = el('select');
   selector.setAttribute('aria-label', 'Serwer');
   for (const g of session.guilds) selector.add(new Option(g.name, g.id, false, g.id === server.id));
@@ -309,54 +325,123 @@ function draw() {
   };
   const menu = el(
     'nav',
-    '',
+    'chapter-nav',
     ...tabs.map((t) => {
-      const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''));
-      b.replaceChildren(
-        avatar(cast[t][1], 'nav-character'),
-        el('span', 'nav-label', el('span', '', t), el('small', '', cast[t][0]))
-      );
+      const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t);
+      if (tab === t) b.setAttribute('aria-current', 'page');
       return b;
     })
   );
   menu.setAttribute('aria-label', 'Menu serwera');
-  menu.querySelector('.selected').setAttribute('aria-current', 'page');
-  const side = el(
-    'aside',
-    '',
-    brand(),
-    el('label', 'server-picker', 'Serwer', selector),
-    menu,
-    el('div', 'account', el('strong', '', session.username), button('Wyloguj', logout, 'ghost', 'Wyloguj'))
+  const home = button('', () => navigate('Przegląd'), 'home-brand');
+  home.replaceChildren(brand());
+  home.setAttribute('aria-label', 'Malina — centrum dowodzenia');
+  const header = el(
+    'header',
+    'command-header',
+    el(
+      'div',
+      'command-bar',
+      home,
+      el('label', 'server-picker', 'Serwer', selector),
+      el('div', 'account', el('strong', '', session.username), button('Wyloguj', logout, 'ghost', 'Wyloguj'))
+    ),
+    menu
   );
-  const content = [overview, modules, channels, roles, announcements, historyView, security, settings][
-    tabs.indexOf(tab)
-  ]();
-  const head = row(
-    el('div', '', tab !== 'Przegląd' ? el('div', 'eyebrow', server.name) : null, el('h1', '', tab)),
-    button('Odśwież', () => load(server.id, true), 'secondary refresh', 'Odśwież')
+  const view = {
+    Przegląd: overview,
+    Kanały: channels,
+    Role: roles,
+    Ogłoszenia: announcements,
+    Historia: historyView,
+    Bezpieczeństwo: security,
+    Moduły: modules,
+    Ustawienia: settings,
+  };
+  const content = el('div', 'chapter-content', view[tab]());
+  content.id = 'chapter-workspace';
+  const refresh = button('Odśwież dane', () => load(server.id, true), 'secondary hero-refresh', 'Odśwież');
+  const actions = el(
+    'div',
+    'hero-actions',
+    tab !== 'Przegląd'
+      ? button('Wszystkie sekcje', () => navigate('Przegląd'), 'hero-back', 'Przegląd')
+      : button(
+          'Wybierz sekcję',
+          () => document.querySelector('#cast-gallery')?.scrollIntoView({ block: 'start' }),
+          'primary hero-jump'
+        ),
+    tab !== 'Przegląd'
+      ? button('Przejdź do panelu', () => content.scrollIntoView({ block: 'start' }), 'primary hero-jump')
+      : null,
+    refresh
   );
-  const main = el('main', 'main', head, tab === 'Przegląd' ? null : character(el, ...cast[tab]), content);
-  head.querySelector('.refresh').setAttribute('aria-label', 'Odśwież');
+  const hero = character(el, ...cast[tab], {
+    section: tab,
+    number: chapterNumber(tab),
+    server: server.name,
+    actions,
+    status: tab === 'Przegląd' ? pill('Malina jest online') : null,
+  });
+  const main = el('main', 'main character-main', hero, content);
   main.dataset.section = tab;
-  root.replaceChildren(el('div', 'layout', side, main));
+  main.dataset.character = cast[tab][1];
+  root.replaceChildren(el('div', 'layout command-layout', header, main));
   document.title = tab + ' • Malina';
-  menu.querySelector('.selected').scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  window.scrollTo(0, 0);
+  const selected = menu.querySelector('.selected');
+  if (selected && typeof selected.scrollIntoView === 'function' && menu.scrollWidth > menu.clientWidth)
+    selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  window.scrollTo(0, scrollY);
 }
+
 const active = (name) => server.modules.some((m) => m.id === name && m.enabled);
 const textChannels = () =>
   server.inventory?.channels.filter((c) => ['GuildText', 'GuildAnnouncement'].includes(c.type)) ?? [];
+function gallery() {
+  const cards = castOrder.map((name) => {
+    const [person, file, description] = cast[name];
+    const b = button('', () => navigate(name), 'cast-card');
+    b.dataset.character = file;
+    b.setAttribute('aria-label', name + ' — ' + person);
+    const art = el(
+      'div',
+      'cast-art',
+      el('span', 'cast-index', chapterNumber(name)),
+      el('span', 'cast-art-title', subtitles[name]),
+      el('div', 'cast-halo'),
+      avatar(file, 'cast-portrait')
+    );
+    b.replaceChildren(
+      el('div', 'cast-heading', el('span', 'cast-person', person), el('strong', 'cast-section', name)),
+      art,
+      el(
+        'div',
+        'cast-copy',
+        el('p', 'cast-description', description),
+        el('span', 'cast-link', 'Otwórz sekcję', el('span', '', '↗'))
+      )
+    );
+    return b;
+  });
+  const section = el(
+    'section',
+    'cast-gallery',
+    el(
+      'div',
+      'section-heading',
+      el('div', '', el('span', 'section-kicker', 'CENTRUM DOWODZENIA'), title('Wybierz swoją ekipę')),
+      el('span', 'section-count', String(cards.length).padStart(2, '0') + ' SEKCJI')
+    ),
+    el('div', 'cast-grid', ...cards)
+  );
+  section.id = 'cast-gallery';
+  return section;
+}
 function overview() {
   const inv = server.inventory;
   const stat = (value, label) => el('div', 'stat', note(label), el('b', '', value ?? '—'));
   return block(
-    el(
-      'div',
-      'banner',
-      el('div', '', pill('Malina jest online'), title(server.name), note('Masz uprawnienia administratora.')),
-      portrait()
-    ),
+    gallery(),
     el(
       'div',
       'stats',
@@ -371,7 +456,7 @@ function overview() {
       'activity',
       box(
         row(
-          title('Moduły'),
+          title('Stan modułów'),
           button('Zarządzaj', () => navigate('Moduły'), 'ghost')
         ),
         ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
@@ -387,31 +472,61 @@ function state(m) {
   );
 }
 function modules() {
-  return block(
-    note(
-      'Zmiany dotyczą wyłącznie bieżącego serwera. Zmiany na Discordzie wymagają włączonego przeglądu i właściwego modułu. Moduły zapisu są domyślnie wyłączone.'
-    ),
-    ...server.modules.map((m) => {
-      const b = button(
-        m.enabled ? 'Wyłącz' : 'Włącz',
-        () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
-        m.enabled ? 'secondary' : 'primary'
-      );
-      const person = cast[moduleCast[m.id] || 'Moduły'];
-      return el(
-        'section',
-        'box module',
-        row(
-          el(
+  const groups = new Map();
+  for (const m of server.modules) {
+    const section = moduleCast[m.id] || 'Moduły';
+    if (!groups.has(section)) groups.set(section, []);
+    groups.get(section).push(m);
+  }
+  const cards = [...groups].map(([section, entries]) => {
+    const [person, file] = cast[section];
+    const card = el(
+      'section',
+      'module-cast-card',
+      el(
+        'div',
+        'module-art',
+        el('span', 'cast-index', chapterNumber(section)),
+        el('span', 'cast-art-title', subtitles[section]),
+        el('div', 'cast-halo'),
+        avatar(file, 'module-portrait')
+      ),
+      el(
+        'div',
+        'module-cast-copy',
+        el('span', 'cast-person', person),
+        title(section),
+        ...entries.map((m) => {
+          const toggle = button(
+            m.enabled ? 'Wyłącz' : 'Włącz',
+            () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
+            m.enabled ? 'secondary' : 'primary'
+          );
+          toggle.setAttribute('aria-label', (m.enabled ? 'Wyłącz ' : 'Włącz ') + m.name);
+          return el(
             'div',
-            'module-info',
-            avatar(person[1], 'module-character'),
-            block(title(m.name), note(person[0] + ' • ' + m.description))
-          ),
-          block(state(m), b)
-        )
-      );
-    })
+            'module-control',
+            el('strong', '', m.name),
+            note(m.description),
+            el('div', 'module-switch-row', state(m), toggle)
+          );
+        }),
+        section !== 'Moduły' ? button('Przejdź do sekcji', () => navigate(section), 'module-open') : null
+      )
+    );
+    card.dataset.character = file;
+    return card;
+  });
+  return block(
+    el(
+      'div',
+      'section-heading',
+      el('div', '', el('span', 'section-kicker', 'KONFIGURACJA FUNKCJI'), title('Laboratorium modułów'))
+    ),
+    note(
+      'Zmiany dotyczą wyłącznie bieżącego serwera. Moduły zapisu wymagają włączonego przeglądu i są domyślnie wyłączone.'
+    ),
+    el('div', 'module-cast-grid', ...cards)
   );
 }
 function disabled(name) {

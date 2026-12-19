@@ -43,20 +43,35 @@ export function patch(current, fields) {
   }
   return { previous, changes };
 }
-export function character(el, name, file, description) {
+export function character(el, name, file, description, { section, number, server, actions, status } = {}) {
   const image = el('img', 'character-image');
   image.src = '/assets/' + file + '.png';
   image.alt = '';
-  image.loading = 'lazy';
-  return el(
+  image.decoding = 'async';
+  image.fetchPriority = 'high';
+  const banner = el(
     'section',
     'character-banner',
     el(
       'div',
       'character-copy',
-      el('span', 'character-kicker', 'Helltaker • ' + name),
-      el('p', '', description)
+      el('div', 'character-kicker', el('span', '', 'MALINA / ' + number), el('span', '', section)),
+      el('div', 'character-name', name),
+      el('h1', 'chapter-title', section),
+      el('p', 'character-description', description),
+      status,
+      el('div', 'hero-server', 'SERWER', el('strong', '', server)),
+      actions
     ),
-    image
+    el(
+      'div',
+      'character-stage',
+      el('span', 'stage-watermark', number),
+      el('div', 'stage-halo'),
+      image,
+      el('span', 'stage-caption', name + ' / HELLTAKER')
+    )
   );
+  banner.dataset.character = file;
+  return banner;
 }
