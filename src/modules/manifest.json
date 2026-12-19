@@ -9,22 +9,43 @@
   {
     "id": "changes",
     "name": "Zdarzenia serwera",
-    "description": "Rejestruj utworzenie i usunięcie kanału lub roli w historii.",
+    "description": "Zapisuj utworzenie, edycję i usunięcie kanału lub roli w historii.",
     "defaultOn": false,
     "kind": "event"
   },
   {
     "id": "announcements",
     "name": "Ogłoszenia",
-    "description": "Publikuj przez Malinę na wybranym kanale tekstowym bez pingów.",
+    "description": "Publikuj na kanałach tekstowych i ogłoszeniowych bez pingów.",
     "defaultOn": false,
     "kind": "action"
   },
   {
     "id": "channels",
     "name": "Edycja kanałów",
-    "description": "Zmieniaj temat i tryb powolny kanałów tekstowych.",
+    "description": "Edytuj nazwy, tematy, tryb powolny, limity rozmówców i jakość dźwięku.",
     "defaultOn": false,
     "kind": "action"
+  },
+  {
+    "id": "structure",
+    "name": "Układ serwera",
+    "description": "Twórz kategorie oraz kanały tekstowe i głosowe. Zmieniaj ich kolejność i przenoś między kategoriami.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "roles",
+    "name": "Zarządzanie rolami",
+    "description": "Twórz role bez dodatkowych uprawnień. Zmieniaj ich nazwę, kolor i wyróżnienie na liście osób.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "settings",
+    "name": "Ustawienia serwera",
+    "description": "Zmieniaj nazwę serwera, kanał systemowy i ustawienia bezczynności.",
+    "kind": "action",
+    "defaultOn": false
   }
 ]

@@ -33,6 +33,14 @@ test(
     for (const [path, status, mime] of [
       ['/', 200],
       ['/app.js', 200],
+      ['/common.js', 200],
+      ['/channels.js', 200],
+      ['/admin.js', 200],
+      ['/workspace.css', 200],
+      ['/src/channel-order.js', 200],
+      ...['pandemonica', 'cerberus', 'azazel', 'justice', 'loremaster', 'lucifer', 'judgement'].map(
+        (name) => ['/assets/' + name + '.png', 200, 'image/png']
+      ),
       ['/assets/malina.png', 200, 'image/png'],
       ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
         '/assets/' + name + '.woff2',

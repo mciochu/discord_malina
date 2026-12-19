@@ -72,8 +72,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 client.on(Events.GuildCreate, register);
 client.on(Events.GuildDelete, (g) => host.invalidate(g.id));
-for (const type of ['channelCreate', 'channelDelete', 'roleCreate', 'roleDelete'])
-  client.on(type, (item) => host.event(type, item).catch(() => console.error('Event failed')));
+for (const type of [
+  'channelCreate',
+  'channelDelete',
+  'roleCreate',
+  'roleDelete',
+  'channelUpdate',
+  'roleUpdate',
+])
+  client.on(type, (item, updated) => {
+    const current = updated ?? item;
+    if (!current.guild?.id) return;
+    host.invalidate(current.guild.id);
+    host.event(type, current).catch(() => console.error('Event failed'));
+  });
+client.on(Events.GuildUpdate, (_, g) => host.invalidate(g.id));
 client.once(Events.ClientReady, async (ready) => {
   try {
     console.log('Bot ready. Guilds:', ready.guilds.cache.size);

@@ -1,3 +1,6 @@
+import { character } from './common.js';
+import { channelWorkspace } from './channels.js';
+import { roleWorkspace, guildSettings } from './admin.js';
 const root = document.querySelector('#app'),
   notice = document.querySelector('#notice');
 let session,
@@ -14,10 +17,65 @@ const icons = {
   Ogłoszenia: 'M3 9h6l11-5v16L9 15H3z M9 9v6 M5 15l2 6h4l-2-6',
   Historia: 'M3 10a9 9 0 1 1 2 8 M3 4v6h6 M12 7v5l3 2',
   Bezpieczeństwo: 'M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3',
+  Ustawienia:
+    'M12 2l2 3 4 1 1 4 3 2-3 2-1 4-4 1-2 3-2-3-4-1-1-4-3-2 3-2 1-4 4-1z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   Wyloguj: 'M10 4H4v16h6 M9 12h12l-4-4 M21 12l-4 4',
   Odśwież: 'M3 10a9 9 0 1 1 2 8 M3 4v6h6',
 };
-const tabs = Object.keys(icons).slice(0, 7);
+const cast = {
+  Przegląd: [
+    'Malina',
+    'malina',
+    'Twoje centrum dowodzenia. Wszystkie najważniejsze informacje w jednym miejscu.',
+  ],
+  Moduły: ['Loremaster', 'loremaster', 'Eksperymentuj z funkcjami i wybierz, które moduły mają działać.'],
+  Kanały: [
+    'Pandemonica',
+    'pandemonica',
+    'Perfekcyjny porządek. Kategorie, kanały i ustawienia w jednym miejscu.',
+  ],
+  Role: ['Cerberus', 'cerberus', 'Strażniczki porządku. Przegląd hierarchii i zarządzanie rolami.'],
+  Ogłoszenia: ['Lucifer', 'lucifer', 'Głos administracji. Przygotuj i opublikuj wiadomości.'],
+  Historia: ['Azazel', 'azazel', 'Obserwuj zdarzenia i sprawdzaj, co zmieniło się na serwerze.'],
+  Bezpieczeństwo: ['Judgement', 'judgement', 'Kontrola dostępu, uprawnienia i ochrona serwera.'],
+  Ustawienia: ['Justice', 'justice', 'Dopasuj podstawowe zasady działania serwera.'],
+};
+const tabs = Object.keys(cast);
+const moduleCast = {
+  inventory: 'Przegląd',
+  changes: 'Historia',
+  announcements: 'Ogłoszenia',
+  channels: 'Kanały',
+  structure: 'Kanały',
+  roles: 'Role',
+  settings: 'Ustawienia',
+};
+function avatar(file, cls) {
+  const i = el('img', cls);
+  i.src = '/assets/' + file + '.png';
+  i.alt = '';
+  i.loading = 'lazy';
+  return i;
+}
+function context() {
+  return {
+    el,
+    block,
+    box,
+    row,
+    field,
+    button,
+    title,
+    note,
+    pill,
+    server,
+    active,
+    save,
+    toast,
+    navigate,
+  };
+}
+
 function el(tag, cls, ...kids) {
   const x = document.createElement(tag);
   if (cls) x.className = cls;
@@ -124,11 +182,18 @@ async function api(url, body) {
   const opt = body
     ? {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session?.csrf || '' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': session?.csrf || '',
+        },
         body: JSON.stringify(body),
       }
     : {};
-  const r = await fetch(url, { ...opt, cache: 'no-store', signal: AbortSignal.timeout(22000) });
+  const r = await fetch(url, {
+    ...opt,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(22000),
+  });
   if (!r.ok) throw { status: r.status };
   return r.json();
 }
@@ -152,7 +217,7 @@ function login() {
     'entry',
     el('div', 'kicker', el('i', ''), 'Panel Discord', el('i', '')),
     el('h1', 'wordmark', 'Malina'),
-    note('Zarządzaj kanałami, ogłoszeniami i modułami bota na swoim serwerze.'),
+    note('Zarządzaj strukturą, rolami, ustawieniami i modułami swojego serwera Discord.'),
     session.oauth
       ? signIn
       : note('Logowanie przez Discord jest chwilowo niedostępne. Spróbuj ponownie później.'),
@@ -199,9 +264,9 @@ async function start() {
     )
   );
 }
-async function load(id) {
+async function load(id, fresh = false) {
   const n = ++revision;
-  const data = await api('/api/guilds/' + id);
+  const data = await api('/api/guilds/' + id + (fresh ? '?fresh=1' : ''));
   if (n !== revision) return;
   server = data;
   draw();
@@ -245,7 +310,14 @@ function draw() {
   const menu = el(
     'nav',
     '',
-    ...tabs.map((t) => button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t))
+    ...tabs.map((t) => {
+      const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''));
+      b.replaceChildren(
+        avatar(cast[t][1], 'nav-character'),
+        el('span', 'nav-label', el('span', '', t), el('small', '', cast[t][0]))
+      );
+      return b;
+    })
   );
   menu.setAttribute('aria-label', 'Menu serwera');
   menu.querySelector('.selected').setAttribute('aria-current', 'page');
@@ -257,14 +329,14 @@ function draw() {
     menu,
     el('div', 'account', el('strong', '', session.username), button('Wyloguj', logout, 'ghost', 'Wyloguj'))
   );
-  const content = [overview, modules, channels, roles, announcements, historyView, security][
+  const content = [overview, modules, channels, roles, announcements, historyView, security, settings][
     tabs.indexOf(tab)
   ]();
   const head = row(
     el('div', '', tab !== 'Przegląd' ? el('div', 'eyebrow', server.name) : null, el('h1', '', tab)),
-    button('Odśwież', () => load(server.id), 'secondary refresh', 'Odśwież')
+    button('Odśwież', () => load(server.id, true), 'secondary refresh', 'Odśwież')
   );
-  const main = el('main', 'main', head, content);
+  const main = el('main', 'main', head, tab === 'Przegląd' ? null : character(el, ...cast[tab]), content);
   head.querySelector('.refresh').setAttribute('aria-label', 'Odśwież');
   main.dataset.section = tab;
   root.replaceChildren(el('div', 'layout', side, main));
@@ -273,7 +345,8 @@ function draw() {
   window.scrollTo(0, 0);
 }
 const active = (name) => server.modules.some((m) => m.id === name && m.enabled);
-const textChannels = () => server.inventory?.channels.filter((c) => c.type === 'GuildText') ?? [];
+const textChannels = () =>
+  server.inventory?.channels.filter((c) => ['GuildText', 'GuildAnnouncement'].includes(c.type)) ?? [];
 function overview() {
   const inv = server.inventory;
   const stat = (value, label) => el('div', 'stat', note(label), el('b', '', value ?? '—'));
@@ -316,7 +389,7 @@ function state(m) {
 function modules() {
   return block(
     note(
-      'Zmiany dotyczą wyłącznie bieżącego serwera. Operacje na kanałach i ogłoszenia wymagają włączonego przeglądu serwera.'
+      'Zmiany dotyczą wyłącznie bieżącego serwera. Zmiany na Discordzie wymagają włączonego przeglądu i właściwego modułu. Moduły zapisu są domyślnie wyłączone.'
     ),
     ...server.modules.map((m) => {
       const b = button(
@@ -324,7 +397,20 @@ function modules() {
         () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
         m.enabled ? 'secondary' : 'primary'
       );
-      return el('section', 'box module', row(block(title(m.name), note(m.description)), block(state(m), b)));
+      const person = cast[moduleCast[m.id] || 'Moduły'];
+      return el(
+        'section',
+        'box module',
+        row(
+          el(
+            'div',
+            'module-info',
+            avatar(person[1], 'module-character'),
+            block(title(m.name), note(person[0] + ' • ' + m.description))
+          ),
+          block(state(m), b)
+        )
+      );
     })
   );
 }
@@ -335,93 +421,14 @@ function disabled(name) {
     button('Otwórz moduły', () => navigate('Moduły'))
   );
 }
-function editor(c) {
-  const topic = el('textarea');
-  topic.maxLength = 1024;
-  topic.value = c.topic;
-  const slow = el('input');
-  slow.type = 'number';
-  slow.min = '0';
-  slow.max = '21600';
-  slow.value = c.slowmode;
-  const apply = button(
-    'Zapisz zmiany',
-    async () => {
-      if (!slow.value || !slow.reportValidity()) return;
-      if (confirm('Zapisać ustawienia kanału #' + c.name + ' na Discordzie?'))
-        await save(
-          'channels',
-          {
-            channel: c.id,
-            topic: topic.value,
-            slowmode: Number(slow.value),
-            previousTopic: c.topic,
-            previousSlowmode: c.slowmode,
-          },
-          'Zmieniono ustawienia kanału.'
-        );
-    },
-    'primary'
-  );
-  return el(
-    'details',
-    '',
-    el('summary', '', 'Edytuj kanał'),
-    block(field('Temat', topic), field('Tryb powolny w sekundach (0–21600)', slow), apply)
-  );
-}
-function listing(items, render) {
-  const q = el('input');
-  q.type = 'search';
-  q.placeholder = 'Szukaj po nazwie';
-  q.setAttribute('aria-label', 'Szukaj po nazwie');
-  const list = el('div', 'list');
-  q.oninput = () => {
-    const rows = items
-      .filter((x) => x.name.toLocaleLowerCase().includes(q.value.toLocaleLowerCase()))
-      .map(render);
-    list.replaceChildren(...(rows.length ? rows : [note('Brak wyników.')]));
-  };
-  q.oninput();
-  return block(q, list);
-}
 function channels() {
-  if (!server.inventory) return disabled('Przegląd serwera');
-  return block(
-    note(
-      'Uprawnienia widoczne na liście dotyczą Maliny. Edycja jest dostępna dla zwykłych kanałów tekstowych.'
-    ),
-    listing(server.inventory.channels, (c) =>
-      box(
-        row(
-          el('strong', '', (c.type === 'GuildText' ? '# ' : '') + c.name),
-          pill(c.view ? (c.send ? 'Może pisać' : 'Odczyt') : 'Brak dostępu', c.view)
-        ),
-        c.type === 'GuildText' && c.view && c.manage && active('channels') ? editor(c) : null
-      )
-    )
-  );
+  return channelWorkspace(context());
 }
 function roles() {
-  if (!server.inventory) return disabled('Przegląd serwera');
-  return listing(
-    [...server.inventory.roles].sort((a, b) => b.position - a.position),
-    (r) =>
-      box(
-        row(
-          el('strong', '', r.name),
-          r.permissions.includes('Administrator')
-            ? pill('Administrator', false)
-            : note(r.permissions.length + ' uprawnień')
-        ),
-        el(
-          'details',
-          '',
-          el('summary', '', 'Uprawnienia'),
-          note(r.permissions.join(' · ') || 'Brak nadanych uprawnień')
-        )
-      )
-  );
+  return roleWorkspace(context());
+}
+function settings() {
+  return guildSettings(context());
 }
 function announcements() {
   if (!active('announcements') || !server.inventory) return disabled('Ogłoszenia i przegląd serwera');

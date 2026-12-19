@@ -23,6 +23,13 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ...['common', 'channels', 'admin'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
+  ['/workspace.css', ['workspace.css', 'text/css']],
+  ...['pandemonica', 'cerberus', 'lucifer', 'azazel', 'judgement', 'loremaster', 'justice'].map((name) => [
+    '/assets/' + name + '.png',
+    ['assets/' + name + '.png', 'image/png'],
+  ]),
   ['/assets/malina.png', ['assets/malina.png', 'image/png']],
   ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
     '/assets/' + name + '.woff2',
@@ -76,9 +83,10 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         const url = new URL(req.url, origin);
         const path = url.pathname;
         const get = req.method === 'GET';
+        const head = req.method === 'HEAD';
         const post = req.method === 'POST';
-        requireThat(get || post, 405);
-        if (get && assets.has(path)) {
+        requireThat(get || post || (head && assets.has(path)), 405);
+        if ((get || head) && assets.has(path)) {
           const [file, type] = assets.get(path);
           return send(res, 200, await readFile(join(await release(), 'web', file)), type);
         }
@@ -148,14 +156,26 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
             oauth: oauth.ready(),
           });
         }
-        const match = /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(toggle|announcements|channels))?$/.exec(path);
+        const match =
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(toggle|announcements|channels|structure|roles|settings))?$/.exec(
+            path
+          );
         requireThat(match, 404);
         const [, guild, op] = match;
         requireThat(op ? post : get, 405);
         const input = post ? await readBody(req, 14000) : undefined;
         const allowed = (await oauth.guilds(user.access)).some((g) => g.id === guild);
         requireThat(allowed && sessions.get(sid) === user, 403);
-        return send(res, 200, await bot({ op: op || 'view', guild, actor, input }));
+        return send(
+          res,
+          200,
+          await bot({
+            op: op || (url.searchParams.get('fresh') === '1' ? 'refresh' : 'view'),
+            guild,
+            actor,
+            input,
+          })
+        );
       } catch (e) {
         if (!res.headersSent) {
           if (e instanceof Failure && e.status === 401 && req.url.startsWith('/api/')) {

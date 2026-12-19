@@ -1,5 +1,6 @@
 import { ChannelType, PermissionsBitField } from 'discord.js';
 
+import { channelFields, guildFields, roleFields, editableRole } from './management.js';
 export function chooseGuild(guilds, id) {
   const all = [...guilds];
   if (id) {
@@ -21,7 +22,13 @@ export async function inspect(client, id) {
   const snapshot = {
     updatedAt: new Date().toISOString(),
     bot: { id: client.user.id, tag: client.user.tag },
-    server: { id: g.id, name: g.name, memberCount: g.memberCount },
+    server: {
+      id: g.id,
+      name: g.name,
+      memberCount: g.memberCount,
+      ...guildFields(g),
+      maxBitrate: g.maximumBitrate,
+    },
     permissions: me.permissions.toArray(),
     channels: [...channels.values()].filter(Boolean).map((c) => {
       const p = c.permissionsFor(me);
@@ -31,8 +38,9 @@ export async function inspect(client, id) {
         type: ChannelType[c.type],
         parentId: c.parentId,
         position: c.rawPosition ?? null,
-        topic: c.type === ChannelType.GuildText ? (c.topic ?? '') : null,
-        slowmode: c.type === ChannelType.GuildText ? (c.rateLimitPerUser ?? 0) : null,
+        ...channelFields(c),
+        nsfw: !!c.nsfw,
+        synced: c.permissionsLocked ?? null,
         manage: !!p?.has(PermissionsBitField.Flags.ManageChannels),
         view: !!p?.has(PermissionsBitField.Flags.ViewChannel),
         history: !!p?.has(PermissionsBitField.Flags.ReadMessageHistory),
@@ -41,7 +49,10 @@ export async function inspect(client, id) {
     }),
     roles: [...roles.values()].filter(Boolean).map((r) => ({
       id: r.id,
-      name: r.name,
+      ...roleFields(r),
+      managed: r.managed,
+      editable: editableRole(r, g, me),
+      multiColor: r.colors.secondaryColor != null,
       position: r.position,
       permissions: r.permissions.toArray(),
     })),

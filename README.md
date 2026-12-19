@@ -27,3 +27,9 @@ Jednostki w deploy/ używają kont malina-bot, malina-web i malina-build, a gnia
 Timer co ok. minutę pobiera main z publicznego repo bez kluczy SSH. Zaufany commit rdzenia jest zapisany przez administratora w /etc/malina/core. Tylko zmiany web/, src/modules/, test/ i README.md przechodzą automatycznie po testach. Aktywacja przez atomowy symlink /srv/malina/active. Moduły odświeżają się co 10 s bez restartu gateway. Zmiany rdzenia, bibliotek, jednostek i skryptów wymagają weryfikacji, aktualizacji punktu odniesienia i kontrolowanego restartu odpowiednich usług. Chroń main i konto GitHub przed nieautoryzowanym dostępem.
 
 Diagnostyka: `systemctl status discord-bot malina-dashboard malina-deploy.timer malina-https` i `journalctl -u malina-deploy`. Przy wycofaniu zatrzymaj timer, sprawdź zgodność schematu, przełącz active na zweryfikowane poprzednie wydanie i w razie zmiany rdzenia uruchom ponownie obie usługi. Przywróć odpowiedni punkt odniesienia przed wznowieniem timera.
+
+## Warsztat administracji Discordem
+
+Panel pokazuje kategorie i kanały z zachowaniem hierarchii i pozycji Discorda, wraz z filtrami, wyszukiwaniem i inspektorem wybranego elementu. Sekcje mają postacie przewodników z Helltakera; źródła grafik są w web/assets/SOURCES.md.
+
+Po włączeniu odpowiednich modułów administrator może tworzyć kategorie oraz kanały tekstowe/głosowe, zmieniać ich nazwy i ustawienia, przenosić je bez kopiowania uprawnień, zmieniać kolejność, tworzyć role bez dodatkowych uprawnień, zmieniać wygląd zwykłych ról i edytować podstawowe ustawienia serwera. Panel nie usuwa kanałów ani ról i nie zmienia nadanych uprawnień. Każda operacja jest sprawdzana po stronie bota i odnotowywana w historii; konflikty bieżących wartości są odrzucane. Moduły zapisu są domyślnie wyłączone. Testy korzystają z atrap Discorda i nie modyfikują prawdziwego serwera.

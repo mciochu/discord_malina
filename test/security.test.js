@@ -244,3 +244,18 @@ test(
     await assert.rejects(botCall({}, path), { status: 403 });
   }
 );
+
+test('new mutation routes require authentication, CSRF and live server authorization', async (t) => {
+  const { http, login, calls } = await fixture(t);
+  const credentials = await login();
+  for (const op of ['structure', 'roles', 'settings']) {
+    const path = '/api/guilds/' + guild + '/' + op;
+    assert.equal((await http(path, { body: {} })).status, 401);
+    assert.equal((await http(path, { cookie: credentials.cookie, body: {} })).status, 403);
+    assert.equal((await http('/api/guilds/' + other + '/' + op, { ...credentials, body: {} })).status, 403);
+    assert.equal((await http(path, { ...credentials, body: {} })).status, 200);
+    assert.equal(calls.at(-1).op, op);
+  }
+  await http('/api/guilds/' + guild + '?fresh=1', credentials);
+  assert.equal(calls.at(-1).op, 'refresh');
+});
