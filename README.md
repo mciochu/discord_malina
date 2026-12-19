@@ -12,3 +12,6 @@ This is a minimal development scaffold, not a feature-complete bot.
 - Logs: journalctl -u discord-bot.service
 - GitHub CI runs checks and tests without a Discord token.
 - No automatic production deploy is enabled yet.
+
+## Read-only server discovery
+The bot uses the Guilds gateway intent to inspect one server: channels, categories, roles, bot access permissions and aggregate member count. It does not collect messages, member profiles or voice activity. The snapshot is stored privately in `data/server-inventory.json` and refreshed every five minutes during normal operation. If the bot is on multiple servers, configure `DISCORD_GUILD_ID` in the local `.env`. Run `node --env-file=.env src/index.js --inventory-once` for a one-time discovery when the service is stopped. The bot must first be installed on a Discord server using a Guild Install invitation.
