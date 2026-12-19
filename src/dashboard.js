@@ -23,15 +23,14 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ['/malina.svg', ['malina.svg', 'image/svg+xml']],
-  ['/assets/malina.webp', ['assets/malina.webp', 'image/webp']],
+  ['/assets/malina.png', ['assets/malina.png', 'image/png']],
   ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
     '/assets/' + name + '.woff2',
     ['assets/' + name + '.woff2', 'font/woff2'],
   ]),
 ]);
 function send(res, status, value, type = 'application/json') {
-  const binary = type === 'image/webp' || type === 'font/woff2';
+  const binary = type === 'image/png' || type === 'font/woff2';
   res.writeHead(status, {
     ...headers,
     'Content-Type': binary ? type : type + '; charset=utf-8',

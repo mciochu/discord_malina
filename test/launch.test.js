@@ -33,7 +33,7 @@ test(
     for (const [path, status, mime] of [
       ['/', 200],
       ['/app.js', 200],
-      ['/assets/malina.webp', 200, 'image/webp'],
+      ['/assets/malina.png', 200, 'image/png'],
       ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
         '/assets/' + name + '.woff2',
         200,

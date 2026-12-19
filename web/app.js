@@ -40,12 +40,33 @@ const title = (x) => el('h2', '', x);
 const note = (x) => el('p', 'muted', x);
 const pill = (x, on = true) => el('span', on ? 'pill ok' : 'pill', x);
 const field = (label, input) => el('label', 'field', label, input);
-const brand = () => el('div', 'brand', mascot(), 'Malina');
-function mascot() {
-  const img = el('img');
-  img.src = '/malina.svg';
+function brand(label = 'Malina') {
+  const logo = el('span', 'crest', 'M');
+  logo.setAttribute('aria-hidden', 'true');
+  return el('div', 'brand', logo, el('span', '', label));
+}
+function portrait() {
+  const img = el('img', 'portrait');
+  img.src = '/assets/malina.png';
+  img.width = 437;
+  img.height = 550;
   img.alt = '';
+  img.fetchPriority = 'high';
   return img;
+}
+function discordMark() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 32 25');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('discord');
+  const p = document.createElementNS(svg.namespaceURI, 'path');
+  p.setAttribute('fill-rule', 'evenodd');
+  p.setAttribute(
+    'd',
+    'M7 3Q10 1.3 13 1L14 3.3Q16 3 18 3.3L19 1Q22 1.3 25 3Q31 10 31 20Q27 23 22 24L20 21L23 19.5L22 19Q16 22 10 19L9 19.5L12 21L10 24Q5 23 1 20Q1 10 7 3ZM8.1 13.4a2.8 3.3 0 1 0 5.6 0 2.8 3.3 0 1 0-5.6 0Zm10.2 0a2.8 3.3 0 1 0 5.6 0 2.8 3.3 0 1 0-5.6 0Z'
+  );
+  svg.append(p);
+  return svg;
 }
 function toast(msg, error = false) {
   clearTimeout(timer);
@@ -112,30 +133,28 @@ async function api(url, body) {
   return r.json();
 }
 function login() {
-  const art = el(
-    'div',
-    'art',
-    el('i', 'orbit'),
-    el('i', 'orbit second'),
-    mascot(),
-    el('span', 'spark s1', '✦'),
-    el('span', 'spark s2', '✦'),
-    el('span', 'spark s3', '✧')
-  );
+  document.title = 'Malina • Panel Discord';
+  const art = el('div', 'art', el('i', 'seal', el('i', 'diamonds')), portrait());
+  art.setAttribute('aria-hidden', 'true');
+  const signIn = link('Zaloguj przez Discord', '/auth/discord');
+  signIn.prepend(discordMark());
+  signIn.append(el('span', 'chevron'));
   const detail = el(
     'details',
     '',
     el('summary', '', 'Kto ma dostęp?'),
-    note('Właściciel serwera i administratorzy. Malina sprawdza uprawnienia w Discordzie przed każdą zmianą.')
+    note(
+      'Właściciele i administratorzy serwerów, na których jest Malina. Przed każdą zmianą bot sprawdza Twoje uprawnienia na Discordzie.'
+    )
   );
-  const panel = el(
-    'div',
+  const entry = el(
+    'section',
     'entry',
-    el('div', 'eyebrow', 'PANEL DISCORD'),
-    el('h1', '', 'Zaloguj się'),
-    note('Zarządzaj serwerem, kanałami i modułami Maliny.'),
+    el('div', 'kicker', el('i', ''), 'Panel Discord', el('i', '')),
+    el('h1', 'wordmark', 'Malina'),
+    note('Zarządzaj kanałami, ogłoszeniami i modułami bota na swoim serwerze.'),
     session.oauth
-      ? link('Zaloguj przez Discord', '/auth/discord')
+      ? signIn
       : note('Logowanie przez Discord jest chwilowo niedostępne. Spróbuj ponownie później.'),
     detail
   );
@@ -143,8 +162,8 @@ function login() {
     el(
       'main',
       'login',
-      el('header', '', brand(), el('span', 'safe', icon('Bezpieczeństwo'), 'Bezpieczne połączenie')),
-      el('div', 'stage', art, panel)
+      el('div', 'scene', art, entry),
+      el('footer', 'connection', icon('Bezpieczeństwo'), 'Połączenie szyfrowane')
     )
   );
   if (location.search) {
@@ -228,11 +247,13 @@ function draw() {
     '',
     ...tabs.map((t) => button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t))
   );
+  menu.setAttribute('aria-label', 'Menu serwera');
+  menu.querySelector('.selected').setAttribute('aria-current', 'page');
   const side = el(
     'aside',
     '',
     brand(),
-    selector,
+    el('label', 'server-picker', 'Serwer', selector),
     menu,
     el('div', 'account', el('strong', '', session.username), button('Wyloguj', logout, 'ghost', 'Wyloguj'))
   );
@@ -240,10 +261,12 @@ function draw() {
     tabs.indexOf(tab)
   ]();
   const head = row(
-    el('div', '', el('div', 'eyebrow', server.name), el('h1', '', tab)),
-    button('Odśwież', () => load(server.id), 'secondary', 'Odśwież')
+    el('div', '', tab !== 'Przegląd' ? el('div', 'eyebrow', server.name) : null, el('h1', '', tab)),
+    button('Odśwież', () => load(server.id), 'secondary refresh', 'Odśwież')
   );
   const main = el('main', 'main', head, content);
+  head.querySelector('.refresh').setAttribute('aria-label', 'Odśwież');
+  main.dataset.section = tab;
   root.replaceChildren(el('div', 'layout', side, main));
   document.title = tab + ' • Malina';
   menu.querySelector('.selected').scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -253,19 +276,13 @@ const active = (name) => server.modules.some((m) => m.id === name && m.enabled);
 const textChannels = () => server.inventory?.channels.filter((c) => c.type === 'GuildText') ?? [];
 function overview() {
   const inv = server.inventory;
-  const stat = (value, label) => el('div', 'stat', el('b', '', value ?? '—'), note(label));
+  const stat = (value, label) => el('div', 'stat', note(label), el('b', '', value ?? '—'));
   return block(
     el(
       'div',
       'banner',
-      el(
-        'div',
-        '',
-        pill('Malina jest online'),
-        title(server.name),
-        note('Zarządzasz tym serwerem jako administrator.')
-      ),
-      mascot()
+      el('div', '', pill('Malina jest online'), title(server.name), note('Masz uprawnienia administratora.')),
+      portrait()
     ),
     el(
       'div',
@@ -276,14 +293,18 @@ function overview() {
       stat(server.modules.filter((m) => m.enabled).length + ' / ' + server.modules.length, 'Aktywne moduły')
     ),
     server.administrator ? warning() : null,
-    box(
-      row(
-        title('Moduły'),
-        button('Zarządzaj', () => navigate('Moduły'), 'ghost')
+    el(
+      'div',
+      'activity',
+      box(
+        row(
+          title('Moduły'),
+          button('Zarządzaj', () => navigate('Moduły'), 'ghost')
+        ),
+        ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
       ),
-      ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
-    ),
-    historyView(4)
+      historyView(4)
+    )
   );
 }
 function state(m) {
@@ -303,7 +324,7 @@ function modules() {
         () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
         m.enabled ? 'secondary' : 'primary'
       );
-      return box(row(block(title(m.name), note(m.description)), block(state(m), b)));
+      return el('section', 'box module', row(block(title(m.name), note(m.description)), block(state(m), b)));
     })
   );
 }
@@ -451,7 +472,7 @@ function warning() {
   return el(
     'section',
     'warn',
-    title('Malina ma rolę administratora'),
+    el('h2', '', icon('Bezpieczeństwo'), 'Malina ma rolę administratora'),
     note(
       'Ogranicz uprawnienia bota w ustawieniach ról na Discordzie. Do edycji kanałów wystarczy „Zarządzanie kanałami”, a do ogłoszeń „Wyświetlanie kanałów” i „Wysyłanie wiadomości”.'
     )
