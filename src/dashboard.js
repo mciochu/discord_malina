@@ -17,16 +17,26 @@ const headers = {
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
 };
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/malina.svg', ['malina.svg', 'image/svg+xml']],
+  ['/assets/malina.webp', ['assets/malina.webp', 'image/webp']],
+  ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
+    '/assets/' + name + '.woff2',
+    ['assets/' + name + '.woff2', 'font/woff2'],
+  ]),
 ]);
 function send(res, status, value, type = 'application/json') {
-  res.writeHead(status, { ...headers, 'Content-Type': type + '; charset=utf-8' });
+  const binary = type === 'image/webp' || type === 'font/woff2';
+  res.writeHead(status, {
+    ...headers,
+    'Content-Type': binary ? type : type + '; charset=utf-8',
+    ...(binary ? { 'Cache-Control': 'public, max-age=3600' } : {}),
+  });
   res.end(type === 'application/json' ? JSON.stringify(value) : value);
 }
 function cookie(res, name, value, ttl) {

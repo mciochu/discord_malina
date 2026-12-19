@@ -30,9 +30,17 @@ test(
     const match = /Malina panel ready (\d+)/.exec(String(result[0]));
     assert.ok(match, 'Server must listen when started through the release symlink');
     const { get } = await import('node:http');
-    for (const [path, status] of [
+    for (const [path, status, mime] of [
       ['/', 200],
       ['/app.js', 200],
+      ['/assets/malina.webp', 200, 'image/webp'],
+      ...['archivo-latin', 'archivo-latin-ext', 'barlow-latin', 'barlow-latin-ext'].map((name) => [
+        '/assets/' + name + '.woff2',
+        200,
+        'font/woff2',
+      ]),
+      ['/assets/other.webp', 401],
+      ['/assets/OFL-archivo.txt', 401],
       ['/api/session', 200],
       ['/api/status', 401],
     ]) {
@@ -44,6 +52,11 @@ test(
       );
       res.resume();
       assert.equal(res.statusCode, status);
+      if (mime) {
+        assert.equal(res.headers['content-type'], mime);
+        assert.equal(res.headers['x-content-type-options'], 'nosniff');
+      } else assert.equal(res.headers['cache-control'], 'no-store');
+      assert.match(res.headers['content-security-policy'], /font-src 'self';/);
     }
   }
 );
