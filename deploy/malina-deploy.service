@@ -1,13 +1,37 @@
 [Unit]
-Description=Malina GitHub deployment
+Description=Test and release Malina modules
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=ubuntu
-WorkingDirectory=/home/ubuntu/projects/discord-bot
-ExecStart=/bin/bash /home/ubuntu/projects/discord-bot/scripts/deploy.sh
+User=malina-build
+WorkingDirectory=/srv/malina
+Environment=HOME=/var/lib/malina-build
+StateDirectory=malina-build
+StateDirectoryMode=0700
+ExecStart=/bin/bash /usr/local/lib/malina/deploy.sh
+ReadWritePaths=/srv/malina
 UMask=0077
 Nice=10
+MemoryMax=600M
 TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LimitCORE=0

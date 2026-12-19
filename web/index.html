@@ -1,8 +1,18 @@
 <!doctype html>
-<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Malina / Centrum zarządzania</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header><div class="brand"><span class="logo">M</span><div><strong>Malina</strong><small>TAWERNA · PANEL ADMINISTRACYJNY</small></div></div><span class="pill" id="health">Łączenie…</span></header>
-<main><aside><nav><a href="#overview">Przegląd</a><a href="#modules">Moduły</a><a href="#channels">Kanały</a><a href="#roles">Role</a></nav><p>Połączenie prywatne<br>przez tunel SSH</p></aside>
-<div class="content"><section id="overview"><div class="eyebrow">DISCORD / CENTRUM KONTROLI</div><h1 id="server">Malina</h1><p class="muted" id="updated">Pobieranie danych…</p><div class="metrics"><article><small>Członkowie</small><strong id="members">–</strong></article><article><small>Kanały i kategorie</small><strong id="channelCount">–</strong></article><article><small>Role</small><strong id="roleCount">–</strong></article><article><small>Wersja</small><strong class="version" id="version">–</strong></article></div><div class="notice" id="deploy">Status wdrożenia…</div></section>
-<section id="modules"><h2>Moduły</h2><p class="muted">Włączaj i wyłączaj funkcje bez restartowania połączenia Discord.</p><div id="moduleList" class="cards"></div><p id="feedback" role="status"></p></section>
-<section id="channels"><h2>Struktura serwera</h2><div class="table"><table><thead><tr><th>Kanał / kategoria</th><th>Typ</th><th>Dostęp</th></tr></thead><tbody id="channelRows"></tbody></table></div></section>
-<section id="roles"><h2>Role i uprawnienia</h2><div class="table"><table><thead><tr><th>Rola</th><th>Pozycja</th><th>Uprawnienia</th></tr></thead><tbody id="roleRows"></tbody></table></div></section></div></main></body></html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#101017" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Malina • Panel Discord</title>
+    <link rel="icon" href="/malina.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="app"><p class="loading">Łączenie z Maliną…</p></div>
+    <div role="status" id="notice" hidden></div>
+    <noscript>Włącz JavaScript, aby otworzyć panel.</noscript>
+  </body>
+</html>

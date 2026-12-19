@@ -1,4 +1,4 @@
-import { readFile, realpath, writeFile, rename } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -6,57 +6,125 @@ export function validateManifest(rows) {
   if (!Array.isArray(rows) || rows.length > 100) throw Error('Invalid manifest');
   const ids = new Set();
   for (const m of rows) {
-    if (!m || typeof m.id !== 'string' || !/^[a-z][a-z0-9-]{0,40}$/.test(m.id) || ids.has(m.id) ||
-        typeof m.name !== 'string' || typeof m.description !== 'string' ||
-        !Number.isInteger(m.intervalMs) || m.intervalMs < 10000 || m.intervalMs > 86400000) throw Error('Invalid module');
+    if (
+      !m ||
+      typeof m.id !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,40}$/.test(m.id) ||
+      ids.has(m.id) ||
+      typeof m.name !== 'string' ||
+      typeof m.description !== 'string' ||
+      (m.defaultOn !== undefined && typeof m.defaultOn !== 'boolean') ||
+      (m.kind === undefined
+        ? !Number.isInteger(m.intervalMs) || m.intervalMs < 10000 || m.intervalMs > 86400000
+        : !['event', 'action'].includes(m.kind))
+    )
+      throw Error('Invalid module');
     ids.add(m.id);
   }
   return rows;
 }
 export async function json(path, fallback) {
-  try { return JSON.parse(await readFile(path,'utf8')); }
-  catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
-}
-export async function atomic(path,value) {
-  const tmp=path+'.'+process.pid+'.tmp';
-  await writeFile(tmp, JSON.stringify(value,null,2)+'\n',{mode:0o600});
-  await rename(tmp,path);
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return fallback;
+    throw e;
+  }
 }
 export const releaseRoot = process.env.MALINA_RELEASE_ROOT || resolve('../discord-bot-runtime');
 export async function release() {
-  try { return await realpath(join(releaseRoot,'active')); }
-  catch(e) { if(e.code==='ENOENT') return resolve('.'); throw e; }
+  try {
+    return await realpath(join(releaseRoot, 'active'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return resolve('.');
+    throw e;
+  }
 }
+export async function loadModules(path) {
+  const manifest = validateManifest(await json(join(path, 'src/modules/manifest.json'), null));
+  return Promise.all(
+    manifest.map(async (m) => {
+      const mod = await import(pathToFileURL(join(path, 'src/modules', m.id + '.js')).href);
+      const handler = mod[m.kind ?? 'run'];
+      if (typeof handler !== 'function') throw Error('Invalid module export: ' + m.id);
+      return { ...m, handler };
+    })
+  );
+}
+
 export class ModuleHost {
-  constructor(context) { this.context=context; this.path=null; this.modules=[]; this.running=false; this.last=new Map(); }
+  constructor(client, store) {
+    this.client = client;
+    this.store = store;
+    this.modules = [];
+    this.results = new Map();
+    this.busy = false;
+  }
+  context(guildId) {
+    return { client: this.client, store: this.store, guildId };
+  }
+  configured(id) {
+    const settings = this.store.settings(id);
+    return this.modules.map((m) => ({
+      ...m,
+      enabled: Object.hasOwn(settings, m.id) ? settings[m.id] : m.defaultOn === true,
+    }));
+  }
+  list(id) {
+    return this.configured(id).map(({ handler, ...m }) => ({
+      ...m,
+      state: !m.enabled ? 'off' : m.kind ? 'ok' : (this.results.get(id + ':' + m.id)?.state ?? 'pending'),
+    }));
+  }
+  invalidate(id) {
+    for (const key of this.results.keys()) if (key.startsWith(id + ':')) this.results.delete(key);
+  }
+  async event(type, item) {
+    const id = item.guild?.id;
+    if (!id) return;
+    for (const m of this.configured(id).filter((m) => m.kind === 'event' && m.enabled)) {
+      try {
+        await m.handler(this.context(id), type, item);
+      } catch {
+        console.error('Event module failed', m.id);
+      }
+    }
+  }
   async tick() {
-    if(this.running) return;
-    this.running=true;
+    if (this.busy) return;
+    this.busy = true;
     try {
-      const path=await release();
-      if(path!==this.path) {
-        const manifest=validateManifest(await json(join(path,'src/modules/manifest.json'),null));
-        const loaded=await Promise.all(manifest.map(async m=>{
-          const mod=await import(pathToFileURL(join(path,'src/modules',m.id+'.js')).href);
-          if(typeof mod.run!=='function') throw Error('Invalid module export: '+m.id);
-          return {...m,run:mod.run};
-        }));
-        this.modules=loaded; this.path=path; this.last.clear();
-      }
-      const settings=await json('data/module-settings.json',{});
-      const rows=[];
-      for(const m of this.modules) {
-        const enabled=settings[m.id]!==false;
-        let last=this.last.get(m.id);
-        if(enabled && (!last || Date.now()-last.time>=m.intervalMs)) {
-          try { await m.run(this.context); last={time:Date.now(),state:'ok'}; }
-          catch { last={time:Date.now(),state:'error'}; console.error('Module failed: '+m.id); }
-          this.last.set(m.id,last);
+      try {
+        const path = await release();
+        if (path !== this.path) {
+          this.modules = await loadModules(path);
+          this.path = path;
+          this.results.clear();
         }
-        rows.push({id:m.id,name:m.name,description:m.description,enabled,state:enabled?(last?.state||'pending'):'disabled',lastRun:last?new Date(last.time).toISOString():null});
+      } catch {
+        console.error('Cannot load release, retaining existing modules');
       }
-      await atomic('data/module-status.json',{updatedAt:new Date().toISOString(),release:this.path.split('/').pop(),modules:rows});
-    } catch { console.error('Module host refresh failed; retaining last loaded modules'); }
-    finally { this.running=false; }
+      for (const [id, guild] of this.client.guilds.cache) {
+        if (!guild.available) continue;
+        for (const m of this.configured(id)) {
+          if (m.kind || !m.enabled) continue;
+          const key = id + ':' + m.id;
+          const last = this.results.get(key);
+          if (last && Date.now() - last.time < m.intervalMs) continue;
+          try {
+            const value = await m.handler(this.context(id));
+            if (this.client.guilds.cache.has(id))
+              this.results.set(key, { time: Date.now(), state: 'ok', value });
+          } catch {
+            this.results.set(key, { time: Date.now(), state: 'error' });
+            console.error('Periodic module failed', m.id);
+          }
+        }
+      }
+    } catch {
+      console.error('Module refresh failed');
+    } finally {
+      this.busy = false;
+    }
   }
 }

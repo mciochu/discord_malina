@@ -8,3 +8,6 @@ logs/
 *.log
 coverage/
 .DS_Store
+*.secret
+*.sqlite*
+*.sock

@@ -1,19 +1,44 @@
 [Unit]
-Description=Tawerna Discord bot
+Description=Malina Discord gateway
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=ubuntu
-WorkingDirectory=/home/ubuntu/projects/discord-bot
-ExecStart=/home/ubuntu/.nvm/versions/node/v22.18.0/bin/node --env-file=.env src/index.js
+User=malina-bot
+Group=malina-ipc
+RuntimeDirectory=malina-bot
+RuntimeDirectoryMode=0750
+LoadCredential=bot.env:/home/ubuntu/projects/discord-bot/.env
+StateDirectory=malina-bot
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/malina-bot
+EnvironmentFile=/etc/malina/public.env
+Environment=MALINA_RELEASE_ROOT=/srv/malina MALINA_SOCKET=/run/malina-bot/bridge.sock
+ExecStart=/usr/local/lib/malina/node --env-file=%d/bot.env /srv/malina/active/src/index.js
 Restart=on-failure
-RestartSec=10
+RestartSec=5
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LimitCORE=0
+MemoryMax=512M
 
 [Install]
 WantedBy=multi-user.target

@@ -1,8 +1,30 @@
 [
   {
     "id": "inventory",
-    "name": "Inwentaryzacja",
-    "description": "Kanały, kategorie, role i uprawnienia serwera.",
-    "intervalMs": 300000
+    "name": "Przegląd serwera",
+    "description": "Liczba członków, lista kanałów, role i dostęp Maliny.",
+    "intervalMs": 300000,
+    "defaultOn": true
+  },
+  {
+    "id": "changes",
+    "name": "Zdarzenia serwera",
+    "description": "Rejestruj utworzenie i usunięcie kanału lub roli w historii.",
+    "defaultOn": false,
+    "kind": "event"
+  },
+  {
+    "id": "announcements",
+    "name": "Ogłoszenia",
+    "description": "Publikuj przez Malinę na wybranym kanale tekstowym bez pingów.",
+    "defaultOn": false,
+    "kind": "action"
+  },
+  {
+    "id": "channels",
+    "name": "Edycja kanałów",
+    "description": "Zmieniaj temat i tryb powolny kanałów tekstowych.",
+    "defaultOn": false,
+    "kind": "action"
   }
 ]
