@@ -1,0 +1,19 @@
+[Unit]
+Description=Tawerna Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/discord-bot
+ExecStart=/home/ubuntu/.nvm/versions/node/v22.18.0/bin/node --env-file=.env src/index.js
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
