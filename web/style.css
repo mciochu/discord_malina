@@ -291,11 +291,6 @@ time {
 .entry .muted {
   font-size: 16px;
 }
-.entry .hint {
-  color: #d1cfdd;
-  line-height: 1.65;
-}
-.entry button,
 .entry a {
   width: 100%;
   min-height: 49px;
@@ -320,13 +315,6 @@ time {
   margin-bottom: 8px;
   overflow-wrap: anywhere;
 }
-code {
-  background: #492638;
-  color: #ffa6c0;
-  border-radius: 6px;
-  padding: 3px 7px;
-  font: 600 14px monospace;
-}
 summary {
   cursor: pointer;
   color: var(--muted);
@@ -334,20 +322,6 @@ summary {
 }
 details[open] summary {
   margin-bottom: 15px;
-}
-.separator {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  color: var(--muted);
-  font-size: 13px;
-}
-.separator::before,
-.separator::after {
-  content: '';
-  height: 1px;
-  background: var(--border);
-  flex: 1;
 }
 .layout {
   display: grid;
@@ -611,8 +585,7 @@ nav {
     border-radius: 20px;
     width: 100%;
   }
-  .entry .muted,
-  .entry .hint {
+  .entry .muted {
     font-size: 14px;
   }
   .entry .eyebrow {

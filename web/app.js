@@ -77,7 +77,7 @@ function link(text, href) {
 }
 const errors = {
   400: 'Sprawdź poprawność wpisanych danych.',
-  401: 'Kod wygasł lub sesja dobiegła końca.',
+  401: 'Sesja wygasła. Zaloguj się ponownie.',
   403: 'Brak dostępu. Sprawdź uprawnienia na Discordzie.',
   409: 'Dane się zmieniły. Odśwież widok przed zapisem.',
   413: 'Wiadomość jest za długa.',
@@ -112,30 +112,6 @@ async function api(url, body) {
   return r.json();
 }
 function login() {
-  const code = el('input');
-  code.placeholder = 'Wklej jednorazowy kod';
-  code.maxLength = 32;
-  code.autocomplete = 'one-time-code';
-  code.spellcheck = false;
-  code.autocapitalize = 'none';
-  code.required = true;
-  const submit = el('button', session.oauth ? 'secondary' : 'primary', 'Zaloguj kodem');
-  submit.type = 'submit';
-  const form = el('form', 'block', field('Kod z Discorda', code), submit);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = true;
-    try {
-      await api('/auth/code', { code: code.value.trim().toLowerCase() });
-      code.value = '';
-      await start();
-    } catch (error) {
-      issue(error);
-    } finally {
-      submit.disabled = false;
-    }
-  };
   const art = el(
     'div',
     'art',
@@ -150,9 +126,7 @@ function login() {
     'details',
     '',
     el('summary', '', 'Kto ma dostęp?'),
-    note(
-      'Właściciel serwera i administratorzy. Malina sprawdza uprawnienia w Discordzie przed każdą zmianą. Nigdy nie udostępniaj kodu logowania.'
-    )
+    note('Właściciel serwera i administratorzy. Malina sprawdza uprawnienia w Discordzie przed każdą zmianą.')
   );
   const panel = el(
     'div',
@@ -160,16 +134,9 @@ function login() {
     el('div', 'eyebrow', 'PANEL DISCORD'),
     el('h1', '', 'Zaloguj się'),
     note('Zarządzaj serwerem, kanałami i modułami Maliny.'),
-    session.oauth ? link('Zaloguj przez Discord', '/auth/discord') : null,
-    session.oauth ? el('div', 'separator', 'lub użyj kodu') : null,
-    el(
-      'p',
-      'hint',
-      'Na swoim serwerze Discord wpisz ',
-      el('code', '', '/malina'),
-      '. Skopiuj kod z prywatnej odpowiedzi. Jest ważny przez 90 sekund.'
-    ),
-    form,
+    session.oauth
+      ? link('Zaloguj przez Discord', '/auth/discord')
+      : note('Logowanie przez Discord jest chwilowo niedostępne. Spróbuj ponownie później.'),
     detail
   );
   root.replaceChildren(
@@ -300,7 +267,6 @@ function overview() {
       ),
       mascot()
     ),
-    session.setup ? setup() : null,
     el(
       'div',
       'stats',
@@ -491,44 +457,13 @@ function warning() {
     )
   );
 }
-function setup() {
-  const secret = el('input');
-  secret.type = 'password';
-  secret.autocomplete = 'off';
-  secret.maxLength = 128;
-  return box(
-    title('Włącz logowanie przez Discord'),
-    note(
-      'Tylko dla właściciela aplikacji. Zapisz w Discord Developer Portal adres przekierowania ' +
-        location.origin +
-        '/auth/callback. Wklej Client Secret z zakładki OAuth2. Ustawienie dotyczy całej aplikacji.'
-    ),
-    field('Client Secret', secret),
-    button(
-      'Sprawdź i zapisz na VPS',
-      async () => {
-        const value = secret.value.trim();
-        secret.value = '';
-        await api('/api/setup', { secret: value });
-        await start();
-        toast('OAuth2 włączone. Wyloguj się i wybierz logowanie przez Discord.');
-      },
-      'primary'
-    )
-  );
-}
 function security() {
   return block(
     box(
       title('Twoja sesja'),
-      note(
-        session.single
-          ? 'Kod Discord • dostęp do jednego serwera na 20 minut.'
-          : 'Discord OAuth2 • dostęp do administrowanych serwerów na maksymalnie godzinę.'
-      ),
+      note('Discord OAuth2 • dostęp do administrowanych serwerów na maksymalnie godzinę.'),
       button('Wyloguj się', logout)
     ),
-    session.setup ? setup() : null,
     server.administrator ? warning() : null,
     box(
       title('Uprawnienia Maliny'),
