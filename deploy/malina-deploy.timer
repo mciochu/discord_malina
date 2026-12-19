@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub main for Malina updates
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=malina-deploy.service
+
+[Install]
+WantedBy=timers.target

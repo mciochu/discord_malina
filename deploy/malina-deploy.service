@@ -1,0 +1,13 @@
+[Unit]
+Description=Malina GitHub deployment
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/projects/discord-bot
+ExecStart=/bin/bash /home/ubuntu/projects/discord-bot/scripts/deploy.sh
+UMask=0077
+Nice=10
+TimeoutStartSec=300

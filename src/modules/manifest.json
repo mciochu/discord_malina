@@ -1,0 +1,8 @@
+[
+  {
+    "id": "inventory",
+    "name": "Inwentaryzacja",
+    "description": "Kanały, kategorie, role i uprawnienia serwera.",
+    "intervalMs": 300000
+  }
+]
