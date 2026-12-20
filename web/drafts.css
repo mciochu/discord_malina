@@ -242,3 +242,48 @@
 .embed-card p {
   margin: 8px 0;
 }
+
+/* Genshin: explanations belong next to the controls. */
+.draft-field-help {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b7adbb;
+  margin: 6px 0 0;
+}
+.draft[data-draft='genshin'] .draft-grid,
+.draft[data-draft='sources'] .draft-grid,
+.draft[data-draft='coop'] .draft-grid {
+  align-items: start;
+}
+.genshin-build-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+.genshin-build-table .field {
+  font-size: 0;
+  gap: 0;
+}
+.genshin-build-table .field input {
+  font-size: 13px;
+  width: 100%;
+}
+.genshin-build-table > span {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.genshin-tools .draft-report[hidden] {
+  display: none;
+}
+@media (max-width: 500px) {
+  .genshin-build-table {
+    gap: 5px;
+  }
+  .genshin-build-table > span {
+    font-size: 11px;
+  }
+}
+#genshin-player-tools {
+  scroll-margin-top: 85px;
+}

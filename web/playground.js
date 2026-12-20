@@ -147,11 +147,33 @@ export function playground(ctx, id, get) {
     );
   }
   if (id === 'genshin') {
-    const uid = data(),
-      left = data('70 / 140 / 130 / 1800 / 100'),
-      right = data('75 / 155 / 110 / 1700 / 200');
+    const uid = data();
+    uid.placeholder = 'np. 612345678';
+    uid.inputMode = 'numeric';
+    const statsNames = [
+      'Szansa na krytyk (CR, %)',
+      'Obrażenia krytyczne (CD, %)',
+      'Odnawianie energii (ER, %)',
+      'Atak (ATK)',
+      'Mistrzostwo żywiołów (EM)',
+    ];
+    const build = (values) =>
+      values.map((v) => {
+        const f = data(v, 'number');
+        f.min = 0;
+        f.step = 'any';
+        f.required = true;
+        return f;
+      });
+    const left = build([70, 140, 130, 1800, 100]),
+      right = build([75, 155, 110, 1700, 200]);
+    const serialize = (fields) => fields.map((f) => f.value).join(' / ');
+    const fill = (fields, values) =>
+      fields.forEach((f, i) => {
+        f.value = values[i] ?? '';
+      });
     const current = data(0, 'number'),
-      goal = data(160, 'number'),
+      goal = data(200, 'number'),
       minutes = data(8, 'number'),
       pulls = data(0, 'number'),
       cap = data(90, 'number'),
@@ -159,7 +181,32 @@ export function playground(ctx, id, get) {
     const mats = data('Materiał / 4 / 10', 'area'),
       search = data(),
       cards = el('div', 'draft-grid');
-    const compare = tryIt('Porównaj statystyki', () => show(...compareBuilds(left.value, right.value)));
+    const localTool = (label, fn, result) =>
+      button(label, () => {
+        try {
+          result.replaceChildren(...fn().map((line) => el('p', '', line)));
+        } catch {
+          result.replaceChildren(
+            el('p', '', 'Sprawdź wszystkie pola: wpisz poprawne liczby lub uzupełnij wymagane wartości.')
+          );
+        }
+        result.hidden = false;
+      });
+    const output = () => {
+      const r = el('div', 'draft-report');
+      r.hidden = true;
+      r.setAttribute('aria-live', 'polite');
+      return r;
+    };
+    const comparison = output(),
+      resinResult = output(),
+      pityResult = output(),
+      materialResult = output();
+    const compare = localTool(
+      'Porównaj statystyki',
+      () => compareBuilds(serialize(left), serialize(right)),
+      comparison
+    );
     const query = async (value) => {
       cards.replaceChildren();
       let r;
@@ -200,7 +247,7 @@ export function playground(ctx, id, get) {
           box(
             title(a.name),
             note('Poziom ' + (a.level ?? '—')),
-            note(stats),
+            note(statsNames.map((name, i) => name + ': ' + stats.split(' / ')[i]).join(' • ')),
             ...a.equipment.map((i) =>
               el(
                 'details',
@@ -210,57 +257,109 @@ export function playground(ctx, id, get) {
               )
             ),
             row(
-              button('Do A', () => (left.value = stats)),
-              button('Do B', () => (right.value = stats))
+              button('Wstaw do buildu A', () => fill(left, stats.split(' / '))),
+              button('Wstaw do buildu B', () => fill(right, stats.split(' / ')))
             )
           )
         );
       }
     };
-    return panel(
-      'Narzędzia gracza',
+    const profilePanel = panel(
+      '1. Profil gracza i katalog postaci',
       note(
-        'Wyszukiwanie UID wysyła numer do Enka.Network i pobiera dane publiczne. UID nie trafia do szkicu. Podaj tylko swój numer lub numer udostępniony za zgodą gracza.'
+        'Wpisz UID z ekranu gry (nie nazwę Discorda). Enka pobiera tylko publiczną wizytówkę; w grze trzeba udostępnić szczegóły postaci. UID nie trafia do szkicu.'
       ),
       row(
         field('Publiczny UID', uid),
         button('Pobierz profil', () =>
-          /^[1-9]\d{8,9}$/.test(uid.value) ? query(uid.value) : show('Wpisz poprawny UID.')
+          /^[1-9]\d{8,9}$/.test(uid.value.trim())
+            ? query(uid.value.trim())
+            : show('Wpisz poprawny UID (9 lub 10 cyfr).')
         )
       ),
+      note(
+        'Katalog postaci nie wymaga UID. Możesz wyszukiwać według angielskiej nazwy, żywiołu lub rodzaju broni.'
+      ),
       row(
-        field('Postać, żywioł lub broń • nazwa angielska', search),
+        field('Nazwa postaci, żywioł lub broń', search),
         button('Przeszukaj katalog', () => query(''))
       ),
-      cards,
-      title('Porównanie buildów'),
-      note('CR / CD / ER / ATK / EM. Wartości początkowe są przykładowe.'),
-      field('Build A', left),
-      field('Build B', right),
-      compare,
-      title('Kalkulatory'),
+      cards
+    );
+    const builds = box(
+      title('2. Porównanie dwóch buildów'),
       note(
-        'Wpisz bieżące parametry z gry. Licznik bannera dotyczy progu rzadkości. Wynik nie przewiduje losowania.'
+        'Porównaj dwa zestawy statystyk tej samej postaci, np. przed i po zmianie artefaktu. Wpisz liczby z gry lub użyj przycisków Wstaw do buildu A/B przy pobranym profilu. Wartości startowe są przykładowe.'
+      ),
+      el(
+        'div',
+        'genshin-build-table',
+        el('strong', '', 'Statystyka'),
+        el('strong', '', 'Build A'),
+        el('strong', '', 'Build B'),
+        ...statsNames.flatMap((name, i) => [
+          el('span', '', name),
+          field('A – ' + name, left[i]),
+          field('B – ' + name, right[i]),
+        ])
+      ),
+      compare,
+      comparison,
+      note(
+        'Różnice B minus A nie są symulacją DPS ani oceną najlepszego buildu. Wymagania zależą od postaci i drużyny.'
+      )
+    );
+    const resin = box(
+      title('3. Kalkulator żywicy'),
+      note(
+        'Wpisz aktualną liczbę Original Resin, docelową liczbę oraz czas regeneracji jednej jednostki. Przykład: 120 → 200 przy 8 min = 10 godz. 40 min.'
       ),
       row(field('Żywica teraz', current), field('Cel', goal), field('Minuty na 1 pkt', minutes)),
-      tryIt('Policz regenerację', () => {
-        const n = resinTime(current.valueAsNumber, goal.valueAsNumber, minutes.valueAsNumber);
-        show(Math.floor(n / 60) + ' godz. ' + (n % 60) + ' min od pełnego cyklu');
-      }),
+      localTool(
+        'Policz regenerację',
+        () => {
+          const n = resinTime(current.valueAsNumber, goal.valueAsNumber, minutes.valueAsNumber);
+          return ['Szacowany czas: ' + Math.floor(n / 60) + ' godz. ' + (n % 60) + ' min.'];
+        },
+        resinResult
+      ),
+      resinResult
+    );
+    const wish = box(
+      title('4. Licznik pity (życzenia)'),
+      note(
+        'Wpisz liczbę losowań od ostatniej nagrody danej rzadkości na odpowiednim rodzaju banera. Próg wpisujesz zgodnie z zasadami banera. Zaznacz gwarancję tylko wtedy, gdy kolejna nagroda tej rzadkości rzeczywiście musi być wybranym celem.'
+      ),
       row(field('Losowania od ostatniej nagrody', pulls), field('Próg bannera', cap)),
       el('label', 'draft-check', guaranteed, 'Mam gwarancję wybranego celu'),
-      tryIt('Policz do progu', () => {
-        const p = pity(pulls.valueAsNumber, cap.valueAsNumber, guaranteed.checked);
-        show(
-          'Do progu: ' + p.toRarity,
-          p.toTarget
-            ? 'Przy podanej gwarancji do celu maks. ' + p.toTarget
-            : 'Brak potwierdzonej gwarancji celu'
-        );
-      }),
-      field('Materiały i talenty • nazwa / posiadane / wymagane', mats),
-      tryIt('Podlicz braki', () => show(...materials(mats.value)))
+      localTool(
+        'Policz do progu',
+        () => {
+          const p = pity(pulls.valueAsNumber, cap.valueAsNumber, guaranteed.checked);
+          return [
+            'Do progu: ' + p.toRarity,
+            p.toTarget
+              ? 'Przy podanej gwarancji do celu maks. ' + p.toTarget
+              : 'Brak potwierdzonej gwarancji celu',
+            'To nie przewidywanie wyniku losowania.',
+          ];
+        },
+        pityResult
+      ),
+      pityResult
     );
+    const materialsPanel = box(
+      title('5. Lista brakujących materiałów'),
+      note(
+        'W każdym wierszu wpisz nazwę materiału, ile masz i ile potrzebujesz. Przykład: Mora / 10000 / 25000. Kalkulator odejmuje posiadaną ilość od wymaganej.'
+      ),
+      field('Materiały i talenty • nazwa / posiadane / wymagane', mats),
+      localTool('Podlicz braki', () => materials(mats.value), materialResult),
+      materialResult
+    );
+    const tools = el('div', 'block genshin-tools', profilePanel, builds, resin, wish, materialsPanel);
+    tools.id = 'genshin-player-tools';
+    return tools;
   }
   if (id === 'stream-studio') {
     const studio = makeStudio(),

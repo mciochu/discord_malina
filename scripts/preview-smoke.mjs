@@ -282,6 +282,10 @@ try {
         if (pages.length > 1) await pick('.draft-tabs button', d.name);
         assert.equal(await run('document.querySelector(".draft").dataset.draft'), key);
         assert.ok((await run('document.documentElement.scrollWidth')) <= width + 1, key + ' overflow');
+        if (key === 'genshin') {
+          assert.equal(await run('document.querySelectorAll(".genshin-build-table input").length'), 10);
+          assert.equal(await run('document.querySelectorAll(".draft-field-help").length'), 12);
+        }
         const tasks = {
           adventures: [
             ['Rozpocznij próbę', 'ranga 1'],
@@ -300,6 +304,8 @@ try {
           ],
           genshin: [
             ['Porównaj statystyki', 'ATK'],
+            ['Policz regenerację', '26 godz. 40 min'],
+            ['Policz do progu', 'Do progu: 90'],
             ['Podlicz braki', 'brakuje 6'],
           ],
           'stream-studio': [

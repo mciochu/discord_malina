@@ -58,7 +58,55 @@ function options(f, inv) {
           ]);
   return groups.filter(([, a]) => a.length);
 }
-function control(ctx, f, value) {
+const genshinHelp = {
+  genshin: {
+    codes:
+      'Kanał, na którym docelowo będą publikowane zatwierdzone kody na Primogemy i inne nagrody. Nie wybrano = bez publikacji.',
+    news: 'Oficjalne informacje HoYoverse: zapowiedzi aktualizacji, postaci i transmisji.',
+    coop: 'Miejsce na prośby o pomoc w grze, bossów i wspólne farmienie.',
+    events: 'Miejsce na harmonogram wydarzeń, przypomnienia i terminy zakończenia.',
+    builds: 'Kanał przeznaczony na zgłoszenia widzów do oceny postaci i artefaktów podczas streamu.',
+    spoilers: 'Oddzielny kanał dla niepotwierdzonych przecieków. Nie używaj kanału oficjalnych wiadomości.',
+    region: 'Domyślny serwer gry społeczności. Nie jest to strefa czasowa ani region serwera Discord.',
+    interval:
+      'Planowana częstotliwość sprawdzania źródeł. 60 = raz na godzinę. Obecnie nie uruchamia zadania cyklicznego.',
+    approval:
+      'Wymagaj zatwierdzenia = plan ręcznej akceptacji przed publikacją. Tylko lista propozycji = bez planowanej publikacji.',
+    birthday: 'Uwzględnij urodziny postaci w przyszłym kalendarzu.',
+    eventsOnly: 'Ogranicz planowany strumień informacji do wydarzeń; nie zmienia narzędzi gracza poniżej.',
+    optin: 'Zaproponuj dobrowolne zapisanie UID przez graczy. Nie pobiera danych automatycznie.',
+  },
+  sources: {
+    source:
+      'Wybierz rodzaj materiału. Spoiler oznacza treść niepotwierdzoną, oddzieloną od oficjalnych ogłoszeń.',
+    url: 'Wklej adres konkretnego artykułu HTTPS, np. z oficjalnej strony Genshin Impact. Sam adres nie pobiera treści.',
+    title: 'Nazwa widoczna w planowanym ogłoszeniu, np. Transmisja specjalna.',
+    code: 'Opcjonalny kod promocyjny przepisany ze źródła. Nie oznacza sprawdzenia ważności ani odebrania nagrody.',
+    start: 'Data i godzina wydarzenia według wybranej strefy, np. 2026-12-25 12:00.',
+    zone: 'Strefa, w której wpisujesz godzinę. Dla czasu polskiego wybierz Europe/Warsaw.',
+    remind: 'Zapisz w szkicu zamiar przypomnienia. Nie uruchamia powiadomień.',
+    before: 'Ile minut przed wydarzeniem miałoby pojawić się przypomnienie. 30 = pół godziny wcześniej.',
+    approval: 'Określ planowany sposób zatwierdzania materiału. Nic nie jest publikowane.',
+  },
+  coop: {
+    channel: 'Docelowy kanał Discord z ogłoszeniami o wspólnym graniu.',
+    region: 'Gracze muszą grać na tym samym serwerze Genshin.',
+    mode: 'Powód zebrania drużyny, np. pokonanie bossa albo farmienie materiałów.',
+    world:
+      'Poziom świata gospodarza. Test dobiera osoby z co najmniej takim poziomem; nie sprawdza blokad fabularnych.',
+    size: 'Łączna liczba graczy, wliczając gospodarza.',
+    goal: 'Co dokładnie chcecie zrobić, np. trzy walki z bossem.',
+    expires: 'Po ilu minutach planowane ogłoszenie miałoby wygasnąć. Obecnie to tylko ustawienie szkicu.',
+  },
+};
+const genshinIntro = {
+  genshin:
+    'Najpierw wybierz docelowe kanały i zasady, potem zapisz szkic. Narzędzia gracza poniżej działają niezależnie od konfiguracji kanałów.',
+  sources:
+    'Zaplanuj jeden konkretny komunikat albo wydarzenie. Zapisujesz jego źródło, termin oraz zasady publikacji, nie wysyłasz wiadomości.',
+  coop: 'Ustaw wymagania gospodarza, a następnie wypróbuj dobieranie uczestników na przykładowych danych.',
+};
+function control(ctx, f, value, help) {
   const { el, field, server } = ctx;
   const wrap = el('div', 'draft-field');
   let c,
@@ -134,6 +182,12 @@ function control(ctx, f, value) {
     read ??= () => c.value;
     wrap.append(field(f.label, c));
   }
+  if (help) {
+    const hint = el('p', 'draft-field-help', help);
+    hint.id = 'hint-' + f.key;
+    c.setAttribute('aria-describedby', hint.id);
+    wrap.append(hint);
+  }
   c.dataset.key = f.key;
   return { wrap, read, valid };
 }
@@ -144,7 +198,9 @@ export function draftView(ctx, section, wanted, seed) {
   const [id, d] = subset.find(([k]) => k === wanted) ?? subset[0];
   let saved = server.drafts[id],
     base = { ...Object.fromEntries(d.fields.map((f) => [f.key, f.value])), ...saved?.values };
-  const controls = d.fields.map((f) => control(ctx, f, seed?.[f.key] ?? base[f.key]));
+  const controls = d.fields.map((f) =>
+    control(ctx, f, seed?.[f.key] ?? base[f.key], genshinHelp[id]?.[f.key])
+  );
   const grid = el('div', 'draft-grid', ...controls.map((x) => x.wrap));
   const get = () => Object.fromEntries(d.fields.map((f, i) => [f.key, controls[i].read()]));
   const stamp = note(''),
@@ -188,6 +244,22 @@ export function draftView(ctx, section, wanted, seed) {
             b.setAttribute('aria-pressed', String(key === id));
             return b;
           })
+        )
+      : null,
+    section === 'Genshin'
+      ? box(
+          title('Jak korzystać ze Studio Genshin'),
+          el('p', '', genshinIntro[id]),
+          note(
+            'TRYB PODGLĄDU: zapis ustawień nie zmienia Discorda. Testy są lokalne; wyszukiwanie profilu pobiera publiczne dane z Enka.'
+          ),
+          id === 'genshin'
+            ? button(
+                'Przejdź do narzędzi gracza',
+                () => document.getElementById('genshin-player-tools')?.scrollIntoView({ block: 'start' }),
+                'primary'
+              )
+            : null
         )
       : null,
     box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, older, grid, diff, toolbar),
