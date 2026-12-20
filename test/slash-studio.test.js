@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openStore } from '../src/store.js';
+import { genshinCommand, streamCommand, viewerStreamActions } from '../web/command-catalog.js';
+import { runGenshin, genshinLocal, handleGenshin, registerGenshin } from '../src/genshin.js';
+import { runStream, streamerAccess, handleStream, registerStream } from '../src/stream-studio.js';
+import { slashRegistry } from '../src/slash-registry.js';
+import { action as studioAdmin } from '../src/modules/stream-studio.js';
+const g = '123456789012345678',
+  u = '223456789012345678',
+  r = '323456789012345678',
+  other = '423456789012345678';
+const store = (t) => {
+  const s = openStore(':memory:');
+  t.after(() => s.close());
+  return s;
+};
+const options = (data) => ({
+  getString: (k) => data[k] ?? null,
+  getInteger: (k) => data[k] ?? null,
+  getBoolean: (k) => data[k] ?? null,
+  getUser: (k) => data[k] ?? null,
+  getSubcommand: () => data.action,
+});
+test('native subcommands have unique names, typed options and required options first', () => {
+  for (const def of [genshinCommand, streamCommand]) {
+    assert.ok(def.options.length <= 25);
+    assert.equal(new Set(def.options.map((c) => c.name)).size, def.options.length);
+    for (const c of def.options) {
+      assert.equal(c.type, 1);
+      assert.match(c.name, /^[a-z0-9-]+$/);
+      assert.ok(c.description.length <= 100);
+      let optional = false;
+      for (const o of c.options) {
+        if (!o.required) optional = true;
+        else assert.equal(optional, false);
+      }
+    }
+  }
+  assert.equal(genshinCommand.options.length, 18);
+  assert.deepEqual(viewerStreamActions, ['ankieta', 'glos']);
+});
+test('registry refuses foreign commands and binds correct guild/application', async () => {
+  const reg = slashRegistry(genshinCommand, 'old'),
+    app = 'app';
+  const guild = { id: g, available: true, client: { user: { id: app } } };
+  const good = { ...genshinCommand, id: 'new', guildId: g, applicationId: app, type: 1 };
+  let writes = 0;
+  guild.commands = {
+    create: async () => {
+      writes++;
+      return good;
+    },
+  };
+  await reg.register(guild, [{ ...good, applicationId: 'foreign' }]);
+  assert.equal(writes, 0);
+  await reg.register(guild, []);
+  assert.equal(writes, 1);
+  const interaction = { guild, guildId: g, applicationId: app, commandId: 'new', commandName: 'genshin' };
+  assert.equal(reg.accepts(interaction), true);
+  assert.equal(reg.accepts({ ...interaction, guildId: other }), false);
+  assert.equal(reg.accepts({ ...interaction, applicationId: 'foreign' }), false);
+  reg.forget(g);
+  assert.equal(reg.accepts(interaction), false);
+});
+test('ordinary members can use typed calculators, no role or external lookup required', async (t) => {
+  const s = store(t);
+  const run = (action, data) =>
+    runGenshin({ guildId: g, user: { id: u }, options: options(data) }, s, action, () => {
+      throw Error('Unexpected request');
+    });
+  assert.match(await run('resin', { aktualna: 120 }), /10 h 40 min/);
+  assert.match(await run('pity', { losowania: 40, prog: 90, gwarancja: true }), /50/);
+  assert.match(await run('materialy', { nazwa: 'Mora', masz: 10000, potrzebujesz: 25000 }), /15000/);
+  assert.match(await run('komendy', {}), /\/genshin build/);
+  await assert.rejects(run('resin', { aktualna: 201 }));
+  await assert.rejects(run('pity', { losowania: 90, prog: 90 }));
+});
+test('profile comparison uses the same public character and explicit UID', async (t) => {
+  const s = store(t),
+    lookup = async ({ uid }) => ({
+      nickname: uid,
+      showcase: [
+        {
+          id: 1,
+          name: 'Venti',
+          crit: uid === '612345678' ? 50 : 60,
+          damage: 120,
+          er: 140,
+          atk: 1500,
+          em: 100,
+          equipment: [],
+        },
+      ],
+    });
+  const result = await runGenshin(
+    {
+      guildId: g,
+      user: { id: u },
+      options: options({ 'uid-a': '612345678', 'uid-b': '623456789', postac: 'Venti' }),
+    },
+    s,
+    'porownaj',
+    lookup
+  );
+  assert.match(result, /CR.*50 → 60/);
+});
+test('streamer role is shared; ordinary viewers cannot manage sessions; role revocation takes effect', async (t) => {
+  const s = store(t);
+  let role = false,
+    admin = false;
+  const guild = {
+    id: g,
+    ownerId: other,
+    members: {
+      fetch: async () => ({
+        user: { bot: false },
+        isCommunicationDisabled: () => false,
+        permissions: { has: () => admin },
+        roles: { cache: { has: (id) => role && id === r } },
+      }),
+    },
+    roles: { fetch: async (id) => ({ id, guild: { id: g }, managed: false }) },
+  };
+  assert.equal(await streamerAccess(guild, u, s), false);
+  await assert.rejects(studioAdmin({ guild, store: s, input: { action: 'access', role: g } }));
+  await studioAdmin({ guild, store: s, input: { action: 'access', role: r } });
+  role = true;
+  assert.equal(await streamerAccess(guild, u, s), true);
+  role = false;
+  assert.equal(await streamerAccess(guild, u, s), false);
+  admin = true;
+  assert.equal(await streamerAccess(guild, u, s), true);
+});
+test('stream queue preserves UID privacy, next is non-destructive, finish selects one member', (t) => {
+  const s = store(t);
+  genshinLocal(s, g, u, 'uid', '612345678');
+  genshinLocal(s, g, u, 'kolejka', 'Ocena');
+  assert.doesNotMatch(genshinLocal(s, g, other, 'kolejka'), /612345678/);
+  assert.match(runStream(s, g, other, 'nastepny', options({})), /612345678/);
+  assert.equal(s.list(g, 'genshin-queue').length, 1);
+  runStream(s, g, other, 'zakoncz-ocene', options({ gracz: { id: u } }));
+  assert.match(runStream(s, g, other, 'kolejka', options({})), /Brak/);
+});
+test('preview and disabled modules cannot execute actual Discord commands', async (t) => {
+  const s = store(t),
+    guild = { id: g, available: true, client: { user: { id: 'app' } } };
+  let replies = 0;
+  guild.commands = {
+    create: async (def) => ({ ...def, id: def.name, guildId: g, applicationId: 'app', type: 1 }),
+  };
+  await registerGenshin(guild, []);
+  await registerStream(guild, []);
+  for (const [name, handler, action] of [
+    ['genshin', handleGenshin, 'uid'],
+    ['stream', handleStream, 'start'],
+  ]) {
+    const i = {
+      guild,
+      guildId: g,
+      user: { id: u },
+      applicationId: 'app',
+      commandId: name,
+      commandName: name,
+      options: options({ action, uid: '612345678' }),
+      reply: async () => replies++,
+    };
+    await handler(i, { preview: true }, s);
+    assert.equal(replies, 0);
+    await handler(i, { preview: false, configured: () => [] }, s);
+    assert.equal(replies, 1);
+    replies = 0;
+  }
+  assert.equal(s.get(g, 'genshin-users', u), null);
+  assert.equal(s.get(g, 'stream-studio', 'session'), null);
+});

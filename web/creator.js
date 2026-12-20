@@ -1,3 +1,4 @@
+import {commandGuide} from './command-guide.js';
 import {input,select} from './common.js';
 export function creatorView(ctx,section){
   const {el,box,block,row,title,note,field,button,server,active,save,navigate,call}=ctx;
@@ -13,11 +14,12 @@ export function creatorView(ctx,section){
       button('Zapisz kod',()=>save('genshin',{action:'code-add',code:code.value.trim().toUpperCase(),reward:reward.value,source:source.value,expires:expires.value?new Date(expires.value).getTime():null},'Zapisano kod.'),'primary'),
       field('Kanał publikacji',channel),...data.codes.map(x=>row(block(el('strong','',x.code),note(x.reward)),button('Publikuj',()=>{if(channel.value&&confirm('Opublikować kod '+x.code+'?'))return save('genshin',{action:'code-publish',channel:channel.value,code:x.code},'Opublikowano.');}),button('Usuń',()=>{if(confirm('Usunąć kod?'))return save('genshin',{action:'code-delete',code:x.code},'Usunięto.');})))),
       box(title('Kolejka oceny kont'),note('Gracze zgłaszają się dobrowolnie przez /genshin kolejka.'),...data.queue.map((x,i)=>row(block(el('strong','',(i+1)+'. UID '+x.data.uid),note(x.data.description)),button('Zakończ',()=>save('genshin',{action:'queue-done',user:x.key},'Zakończono.')))),!data.queue.length?note('Brak zgłoszeń.'):null),
-      box(title('Komendy graczy'),note('/genshin uid, profil, build, kody, coop, pomoc, kolejka, anuluj, quiz, odpowiedz, druzyna, resin, usun. Profile pochodzą z publicznej wizytówki Enka.')));
+      commandGuide(ctx,true));
   }
   if(!active('stream-studio'))return disabled('stream-studio');
   const data=server.suite?.stream||{},cfg=data.config||{},s=data.session;
   const autoLive=input(!!cfg.autoLive,'checkbox');
+  const streamerRole=select([['','Tylko administratorzy'],...(server.inventory?.roles||[]).filter(r=>r.id!==server.id&&!r.managed).map(r=>[r.id,r.name])],data.access?.role||'');
   const handle=input(cfg.handle||data.suggestedHandle||'','text',{maxLength:24,placeholder:'Nazwa bez @'}),channel=pickChannel('streamy',cfg.channel);
   const question=input('','text',{maxLength:100}),options=input('','text',{placeholder:'A | B | C',maxLength:180}),marker=input('','text',{maxLength:100});
   const counters=note(''),pollResults=el('div',''),feedTime=note('');
@@ -36,6 +38,8 @@ export function creatorView(ctx,section){
     setTimeout(refresh,15000);
   }
   return block(
+    box(title('Dostęp do studia'),note('Jedna rola streamera dla zarządzania sesjami, kolejką i głosowaniami. Widzowie mogą głosować bez tej roli.'),field('Rola streamera',streamerRole),button('Zapisz rolę',()=>save('stream-studio',{action:'access',role:streamerRole.value||null},'Zapisano rolę.'))),
+    commandGuide(ctx,false),
     box(title('Studio TikTok'),note('Sesja ręczna lub na podstawie pierwszego zdarzenia LIVE z TikFinity. Most musi działać na komputerze twórcy. Brak danych nie dowodzi zakończenia transmisji.'),
       field('TikTok @',handle),field('Kanał streamy',channel),field('Ogłaszaj automatycznie po wykryciu aktywności LIVE',autoLive),button('Zapisz',()=>save('stream-studio',{action:'configure',handle:handle.value.trim().replace(/^@/,''),channel:channel.value||null,autoLive:autoLive.checked},'Zapisano.')),
       note(data.relayConfigured?'Skonfigurowano identyfikator serwera mostu.':'Most nie jest jeszcze skonfigurowany.')),

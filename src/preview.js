@@ -52,7 +52,7 @@ export function validateDraft(input, inventory) {
           requireThat(snowflake(id));
           requireThat(
             f.type === 'role'
-              ? inventory?.roles.some((r) => r.id === id)
+              ? inventory?.roles.some((r) => r.id === id && (f.key!=='streamerRole'||(id!==inventory.server.id&&!r.managed)))
               : inventory?.channels.some((c) => c.id === id && accepts(f.type, c)),
             409
           );

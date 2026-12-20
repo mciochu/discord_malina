@@ -287,3 +287,27 @@
 #genshin-player-tools {
   scroll-margin-top: 85px;
 }
+.command-help {
+  border: 1px solid #473440;
+  border-radius: 8px;
+  padding: 12px;
+  background: #17151e;
+}
+.command-help summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.command-guide-row {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid #473440;
+  margin-top: 8px;
+  min-width: 0;
+}
+.command-guide-row code {
+  color: #f4c1ca;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

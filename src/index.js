@@ -19,8 +19,8 @@ import {runRules,riskIncreased} from './rules-engine.js';
 import {exportBackup} from './backup-export.js';
 import { scheduler } from './scheduler.js';
 import { registerCommunity, handleCommunity } from './community.js';
-import {registerStream,handleStream} from './stream-studio.js';
-import {registerGenshin,handleGenshin} from './genshin.js';
+import {registerStream,handleStream,forgetStream} from './stream-studio.js';
+import {registerGenshin,handleGenshin,forgetGenshin} from './genshin.js';
 import { serveBot } from './ipc.js';
 
 process.umask(0o077);
@@ -138,7 +138,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 client.on(Events.GuildCreate, register);
-client.on(Events.GuildDelete, (g) => {commandsByGuild.forget(g.id);host.invalidate(g.id)});
+client.on(Events.GuildDelete, (g) => {commandsByGuild.forget(g.id);forgetGenshin(g.id);forgetStream(g.id);host.invalidate(g.id)});
 for (const type of [
   'channelCreate',
   'channelDelete',
@@ -164,7 +164,7 @@ client.once(Events.ClientReady, async (ready) => {
       return stop(0);
     }
     await host.tick();
-    const dispatch=operations(client,host,store);
+    const dispatch=operations(client,host,store,register);
     server = serveBot(dispatch);
     const backup=async()=>{
       let event='backup-ok';

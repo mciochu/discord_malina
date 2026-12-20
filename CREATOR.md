@@ -9,3 +9,9 @@ W kodzie rozwojowym dostępna jest obsługa lokalnego mostu TikFinity, ankiet, z
 - [Enka](https://enka.network/)
 
 Kanały, połączenia z profilami oraz role wybiera się dla konkretnego serwera. Nie wymagamy hasła do gry. Sprawdzenie kodu nie oznacza odebrania nagrody.
+
+## Podkomendy i dostęp
+- Po przyszłej aktywacji modułu /genshin jest dostępny dla wszystkich członków; nie ma konfiguracji uprawnień każdej podkomendy. Discord pokazuje typowane parametry.
+- /stream ankieta i /stream glos dla widzów. Pozostałe podkomendy /stream wymagają właściciela, administratora albo jednej roli streamera zapisanej w ustawieniach studia; rola nie daje dostępu do administracji Discordem.
+- Komendy mają prywatne odpowiedzi Embed. UID kolejki jest widoczny jedynie dla uprawnionych osób. /stream nastepny nie usuwa zgłoszenia, /stream zakoncz-ocene kończy zgłoszenie wskazanego gracza.
+- W trybie podglądu role i kanały zapisują się jako szkice, nie są stosowane na Discordzie. Rejestracja i obsługa komend są blokowane w tym trybie. Brak automatycznych wiadomości, banerów i kalendarza na tym etapie.

@@ -25,7 +25,7 @@ export async function administrator(guild, actor) {
   return member;
 }
 
-export function operations(client, host, store) {
+export function operations(client, host, store, onToggle = async () => {}) {
   const limits = new Expiring();
   const locks = new Set();
   return async (request) => {
@@ -94,7 +94,7 @@ export function operations(client, host, store) {
           activity:{draft:activityDraft(store,id),active:activityActive(store,id),messageEvents:process.env.MALINA_ENABLE_MESSAGE_EVENTS==='1',messageContent:process.env.MALINA_ENABLE_MESSAGE_CONTENT==='1',giveaways:store.list(id,'activity-giveaways',100).map(({key,data})=>({key,prize:data.prize,ends:data.ends,state:data.state,participants:data.participants??Object.keys(data.entries||{}).length,winners:data.winners||[]}))},
           onboarding:{draft:onboardingDraft(store,id),active:onboardingCurrent(store,id),memberIntent:process.env.MALINA_ENABLE_MEMBER_INTENT==='1'},
           genshin:{codes:activeCodes(store,id),queue:store.list(id,'genshin-queue',100).filter(x=>x.data.expires>Date.now()).sort((a,b)=>a.data.created-b.data.created)},
-          stream:{config:store.get(id,'stream-studio','config'),suggestedHandle:null,signal:store.get(id,'stream-studio','signal'),session:studioView(store,id),relayConfigured:id===process.env.MALINA_STREAM_GUILD},
+          stream:{access:store.get(id,'stream-studio','access'),config:store.get(id,'stream-studio','config'),suggestedHandle:null,signal:store.get(id,'stream-studio','signal'),session:studioView(store,id),relayConfigured:id===process.env.MALINA_STREAM_GUILD},
           snapshots: store.list(id,'snapshots',20).map(({key,data,updated})=>({key,name:data.name,updated})),
           undo: store.list(id,'undo',30).map(({key,data,updated})=>({key,op:data.op,target:data.target,updated})),
           community: store.get(id,'community','settings') || {},
@@ -157,6 +157,7 @@ export function operations(client, host, store) {
         requireThat(typeof input.enabled === 'boolean' && host.modules.some((m) => m.id === input.id));
         store.toggle(id, actor, input.id, input.enabled);
         if (input.id === 'inventory') host.invalidate(id);
+        if(input.enabled && ['genshin','stream-studio'].includes(input.id)) await onToggle(guild);
         return { ok: true };
       }
       const draftOnly=['onboarding','activity','automod','music','economy'].includes(op)&&input?.action==='draft';

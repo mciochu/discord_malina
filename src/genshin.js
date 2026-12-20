@@ -1,83 +1,276 @@
-import {ApplicationCommandOptionType as O,MessageFlags} from 'discord.js';
-import {Expiring,requireThat} from './policy.js';
-import {randomInt} from 'node:crypto';
-import {validUid,enka} from './enka-profile.js';
-export {validUid,enka};
-export const quiz=[
-  ['Jaki żywioł reprezentuje Venti?',['Anemo','Geo','Hydro'],0],
-  ['W którym regionie znajduje się Liyue Harbor?',['Mondstadt','Liyue','Inazuma'],1],
-  ['Jaka reakcja powstaje z Hydro i Cryo?',['Freeze','Swirl','Overload'],0],
-  ['Który żywioł jest związany z Nahidą?',['Pyro','Electro','Dendro'],2],
-  ['Jak nazywa się towarzyszka Podróżnika?',['Paimon','Katheryne','Amber'],0],
-  ['Który żywioł wywołuje reakcję Swirl?',['Geo','Anemo','Dendro'],1],
-  ['Jaka reakcja łączy Pyro i Cryo?',['Melt','Bloom','Crystallize'],0]
+import { MessageFlags } from 'discord.js';
+import { genshinCommand as command } from '../web/command-catalog.js';
+import { slashRegistry } from './slash-registry.js';
+import { compareBuilds, pity, materials, resinTime } from '../web/lab.js';
+import { Expiring, requireThat } from './policy.js';
+import { randomInt } from 'node:crypto';
+import { validUid, enka, profileLookup } from './enka-profile.js';
+export { validUid, enka };
+export const quiz = [
+  ['Jaki żywioł reprezentuje Venti?', ['Anemo', 'Geo', 'Hydro'], 0],
+  ['W którym regionie znajduje się Liyue Harbor?', ['Mondstadt', 'Liyue', 'Inazuma'], 1],
+  ['Jaka reakcja powstaje z Hydro i Cryo?', ['Freeze', 'Swirl', 'Overload'], 0],
+  ['Który żywioł jest związany z Nahidą?', ['Pyro', 'Electro', 'Dendro'], 2],
+  ['Jak nazywa się towarzyszka Podróżnika?', ['Paimon', 'Katheryne', 'Amber'], 0],
+  ['Który żywioł wywołuje reakcję Swirl?', ['Geo', 'Anemo', 'Dendro'], 1],
+  ['Jaka reakcja łączy Pyro i Cryo?', ['Melt', 'Bloom', 'Crystallize'], 0],
 ];
-const actions=['uid','usun','profil','build','kody','coop','pomoc','quiz','odpowiedz','druzyna','kolejka','anuluj','resin'];
-const command={name:'genshin',description:'Malina • narzędzia Genshin Impact',options:[
-  {type:O.String,name:'akcja',description:'Wybierz funkcję',required:true,choices:actions.map(value=>({name:value,value}))},
-  {type:O.String,name:'tekst',description:'UID, opis, odpowiedź lub lista postaci',maxLength:180,required:false}
-]};
-const registered=new Set(),limits=new Expiring(10000);
-export async function registerGenshin(g,commands){
-  const old=commands.find(c=>c.name===command.name);
-  if(!old){const c=await g.commands.create(command);registered.add(c.id);}
-  else if(old.description===command.description){registered.add(old.id);if(JSON.stringify(old.options?.[0]?.choices?.map(c=>c.value))!==JSON.stringify(actions))await old.edit(command);}
+const registry = slashRegistry(command, 'Malina • narzędzia Genshin Impact'),
+  limits = new Expiring(10000);
+export const registerGenshin = registry.register;
+export const forgetGenshin = registry.forget;
+export function activeCodes(store, g, now = Date.now()) {
+  return store
+    .list(g, 'genshin-codes', 100)
+    .map((x) => x.data)
+    .filter((x) => !x.expires || x.expires > now);
 }
-export function activeCodes(store,g,now=Date.now()){
-  return store.list(g,'genshin-codes',100).map(x=>x.data).filter(x=>!x.expires||x.expires>now);
-}
-export function genshinLocal(store,g,u,action,arg='',now=Date.now(),pick=randomInt){
-  if(action==='usun'){store.remove(g,'genshin-users',u);store.remove(g,'genshin-queue',u);store.remove(g,'genshin-coop',u);store.remove(g,'genshin-quiz',u);return 'Usunięto Twoje dane Genshin z Maliny.';}
-  if(action==='uid'){
-    requireThat(validUid(arg));store.put(g,'genshin-users',u,{uid:arg},5000);
+export function genshinLocal(store, g, u, action, arg = '', now = Date.now(), pick = randomInt) {
+  if (action === 'usun') {
+    store.remove(g, 'genshin-users', u);
+    store.remove(g, 'genshin-queue', u);
+    store.remove(g, 'genshin-coop', u);
+    store.remove(g, 'genshin-quiz', u);
+    return 'Usunięto Twoje dane Genshin z Maliny.';
+  }
+  if (action === 'uid') {
+    requireThat(validUid(arg));
+    store.put(g, 'genshin-users', u, { uid: arg }, 5000);
     return 'Zapisano Twój UID. Profil możesz wyświetlić komendą profil.';
   }
-  if(action==='kody')return activeCodes(store,g,now).map(x=>x.code+' • '+x.reward+' • https://genshin.hoyoverse.com/en/gift?code='+encodeURIComponent(x.code)).slice(0,10).join('\n')||'Brak kodów zatwierdzonych przez administrację.';
-  if(action==='resin'){
-    requireThat(/^\d{1,3}$/.test(arg));const n=Number(arg);requireThat(n>=0&&n<=200);
-    const min=(200-n)*8;return 'Do 200 żywicy: około '+Math.floor(min/60)+' h '+min%60+' min (zakładając regenerację 1/8 min).';
+  if (action === 'kody')
+    return (
+      activeCodes(store, g, now)
+        .map(
+          (x) =>
+            x.code +
+            ' • ' +
+            x.reward +
+            ' • https://genshin.hoyoverse.com/en/gift?code=' +
+            encodeURIComponent(x.code)
+        )
+        .slice(0, 10)
+        .join('\n') || 'Brak kodów zatwierdzonych przez administrację.'
+    );
+  if (action === 'resin') {
+    requireThat(/^\d{1,3}$/.test(arg));
+    const n = Number(arg);
+    requireThat(n >= 0 && n <= 200);
+    const min = (200 - n) * 8;
+    return (
+      'Do 200 żywicy: około ' +
+      Math.floor(min / 60) +
+      ' h ' +
+      (min % 60) +
+      ' min (zakładając regenerację 1/8 min).'
+    );
   }
-  if(action==='druzyna'){
-    const a=[...new Set(arg.split(',').map(x=>x.trim()).filter(Boolean))];requireThat(a.length>=4&&a.length<=30&&a.every(x=>x.length<=40));
-    const result=[];for(let i=0;i<4;i++)result.push(a.splice(pick(a.length),1)[0]);
-    return 'Wylosowana drużyna: '+result.join(' • ');
+  if (action === 'druzyna') {
+    const a = [
+      ...new Set(
+        arg
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+      ),
+    ];
+    requireThat(a.length >= 4 && a.length <= 30 && a.every((x) => x.length <= 40));
+    const result = [];
+    for (let i = 0; i < 4; i++) result.push(a.splice(pick(a.length), 1)[0]);
+    return 'Wylosowana drużyna: ' + result.join(' • ');
   }
-  if(action==='quiz'||action==='odpowiedz'){
-    const day=Math.floor(now/86400000),q=quiz[day%quiz.length],old=store.get(g,'genshin-quiz',u);
-    if(action==='quiz')return q[0]+'\n'+q[1].map((x,i)=>(i+1)+'. '+x).join('\n')+'\nOdpowiedz: /genshin akcja:odpowiedz tekst:1';
+  if (action === 'quiz' || action === 'odpowiedz') {
+    const day = Math.floor(now / 86400000),
+      q = quiz[day % quiz.length],
+      old = store.get(g, 'genshin-quiz', u);
+    if (action === 'quiz')
+      return (
+        q[0] +
+        '\n' +
+        q[1].map((x, i) => i + 1 + '. ' + x).join('\n') +
+        '\nOdpowiedz: /genshin odpowiedz numer:1'
+      );
     requireThat(/^[123]$/.test(arg));
-    if(old?.day===day)return 'Dzisiaj już odpowiadałeś.';
-    const correct=Number(arg)-1===q[2];
-    store.put(g,'genshin-quiz',u,{day,score:(old?.score||0)+Number(correct)},5000);
-    return (correct?'Dobrze!':'Nie tym razem.')+' Poprawna odpowiedź: '+q[1][q[2]]+'.';
+    if (old?.day === day) return 'Dzisiaj już odpowiadałeś.';
+    const correct = Number(arg) - 1 === q[2];
+    store.put(g, 'genshin-quiz', u, { day, score: (old?.score || 0) + Number(correct) }, 5000);
+    return (correct ? 'Dobrze!' : 'Nie tym razem.') + ' Poprawna odpowiedź: ' + q[1][q[2]] + '.';
   }
-  if(action==='anuluj'){store.remove(g,'genshin-queue',u);store.remove(g,'genshin-coop',u);return 'Wycofano Twoje zgłoszenia.';}
-  if(action==='kolejka'||action==='coop'||action==='pomoc'){
-    const ns=action==='kolejka'?'genshin-queue':'genshin-coop',ttl=action==='kolejka'?86400000:21600000;
-    for(const x of store.list(g,ns,100))if(x.data.expires<=now)store.remove(g,ns,x.key);
-    if(!arg.trim())return store.list(g,ns,100).sort((a,b)=>a.data.created-b.data.created).slice(0,12).map((x,i)=>(i+1)+'. '+(ns==='genshin-coop'?'<@'+x.key+'> • ':'')+x.data.description).join('\n')||'Brak aktywnych zgłoszeń.';
-    const uid=store.get(g,'genshin-users',u)?.uid;
-    requireThat(uid&&arg.trim().length<=160);
-    store.put(g,ns,u,{uid,description:arg.trim(),created:now,expires:now+ttl},100);
+  if (action === 'anuluj') {
+    store.remove(g, 'genshin-queue', u);
+    store.remove(g, 'genshin-coop', u);
+    return 'Wycofano Twoje zgłoszenia.';
+  }
+  if (action === 'kolejka' || action === 'coop' || action === 'pomoc') {
+    const ns = action === 'kolejka' ? 'genshin-queue' : 'genshin-coop',
+      ttl = action === 'kolejka' ? 86400000 : 21600000;
+    for (const x of store.list(g, ns, 100)) if (x.data.expires <= now) store.remove(g, ns, x.key);
+    if (!arg.trim())
+      return (
+        store
+          .list(g, ns, 100)
+          .sort((a, b) => a.data.created - b.data.created)
+          .slice(0, 12)
+          .map(
+            (x, i) => i + 1 + '. ' + (ns === 'genshin-coop' ? '<@' + x.key + '> • ' : '') + x.data.description
+          )
+          .join('\n') || 'Brak aktywnych zgłoszeń.'
+      );
+    const uid = store.get(g, 'genshin-users', u)?.uid;
+    requireThat(uid && arg.trim().length <= 160);
+    store.put(g, ns, u, { uid, description: arg.trim(), created: now, expires: now + ttl }, 100);
     return 'Zapisano zgłoszenie. Opis jest widoczny dla członków serwera; przy coop i pomocy widoczny jest też Twój Discord, aby można było się z Tobą skontaktować. UID jest dostępny w kolejce oceny kont administratora.';
   }
   return null;
 }
-export async function handleGenshin(i,host,store){
-  if(!registered.has(i.commandId))return;
-  try{
-    limits.hit(i.guildId+':'+i.user.id,8);
-    const action=i.options.getString('akcja',true),arg=i.options.getString('tekst')||'';
-    requireThat(action==='usun'||host.configured(i.guildId).some(m=>m.id==='genshin'&&m.enabled),403);
-    await i.deferReply({flags:MessageFlags.Ephemeral});
-    let result=genshinLocal(store,i.guildId,i.user.id,action,arg);
-    if(result===null){
-      requireThat(['profil','build'].includes(action));
-      const uid=arg||store.get(i.guildId,'genshin-users',i.user.id)?.uid;
-      const p=await enka(uid);
-      result=action==='profil'?p.nickname+' • AR '+(p.ar??'—')+' • WL '+(p.world??'—')+' • osiągnięcia '+(p.achievements??'—')+'\nhttps://enka.network/u/'+uid:
-        p.showcase.map(a=>'Postać ID '+a.id+' • lvl '+(a.level??'—')+' • CR '+a.crit+'% • CD '+a.damage+'% • ER '+a.er+'% • ATK '+a.atk+' • EM '+a.em).join('\n')||'Brak publicznych buildów. Włącz szczegóły wizytówki w grze.';
-    }
-    await i.editReply({content:result.slice(0,1900),allowedMentions:{parse:[]}});
-  }catch{const content='Funkcja niedostępna, błędne dane lub limit zapytań. Sprawdź UID, widoczność profilu i konfigurację.';if(i.deferred)await i.editReply(content).catch(()=>{});else await i.reply({content,flags:MessageFlags.Ephemeral}).catch(()=>{});}
+export function genshinArgs(o, action) {
+  const key = {
+    uid: 'uid',
+    profil: 'uid',
+    build: 'uid',
+    coop: 'opis',
+    pomoc: 'opis',
+    kolejka: 'opis',
+    druzyna: 'postacie',
+  }[action];
+  if (action === 'odpowiedz') return String(o.getInteger('numer', true));
+  return key ? o.getString(key) || '' : '';
+}
+const stats = (a) => [a.crit, a.damage, a.er, a.atk, a.em].join(' / ');
+const find = (p, name) =>
+  p.showcase.find((a) => String(a.id) === name || String(a.name ?? '').toLowerCase() === name.toLowerCase());
+export async function runGenshin(i, store, action, lookup = profileLookup) {
+  const o = i.options,
+    g = i.guildId,
+    u = i.user.id,
+    arg = genshinArgs(o, action);
+  if (action === 'komendy')
+    return command.options.map((x) => '/genshin ' + x.name + ' — ' + x.description).join('\n');
+  if (action === 'resin') {
+    const a = o.getInteger('aktualna', true),
+      b = o.getInteger('cel') ?? 200;
+    requireThat(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b <= 200 && b >= a);
+    const n = resinTime(a, b, 8);
+    return 'Do ' + b + ' żywicy: około ' + Math.floor(n / 60) + ' h ' + (n % 60) + ' min (1/8 min).';
+  }
+  if (action === 'pity') {
+    const p = pity(
+      o.getInteger('losowania', true),
+      o.getInteger('prog', true),
+      o.getBoolean('gwarancja') === true
+    );
+    return (
+      'Do progu: ' +
+      p.toRarity +
+      ' losowań. ' +
+      (p.toTarget
+        ? 'Przy podanej gwarancji do celu maks. ' + p.toTarget + '.'
+        : 'Brak potwierdzonej gwarancji celu.') +
+      ' Nie jest to prognoza wyniku.'
+    );
+  }
+  if (action === 'materialy')
+    return materials(
+      o.getString('nazwa', true) +
+        ' / ' +
+        o.getInteger('masz', true) +
+        ' / ' +
+        o.getInteger('potrzebujesz', true)
+    ).join('\n');
+  if (action === 'postac') {
+    const q = o.getString('nazwa', true).trim().toLowerCase();
+    requireThat(q.length > 0);
+    const { rows } = await lookup({ uid: '' });
+    return (
+      rows
+        .filter((x) => [x.name, x.element, x.weapon].join(' ').toLowerCase().includes(q))
+        .slice(0, 12)
+        .map((x) => x.name + ' • ' + x.element + ' • ' + x.weapon)
+        .join('\n') || 'Nie znaleziono postaci.'
+    );
+  }
+  if (action === 'porownaj') {
+    const a = o.getString('uid-a', true),
+      b = o.getString('uid-b', true),
+      name = o.getString('postac', true).trim();
+    requireThat(validUid(a) && validUid(b) && name);
+    const [left, right] = await Promise.all([lookup({ uid: a }), lookup({ uid: b })]);
+    const l = find(left, name),
+      r = find(right, name);
+    if (!l || !r) return 'Oba profile muszą publicznie udostępniać tę samą postać.';
+    return (
+      l.name +
+      ' • ' +
+      left.nickname +
+      ' → ' +
+      right.nickname +
+      '\n' +
+      compareBuilds(stats(l), stats(r)).join('\n') +
+      '\nPorównanie statystyk, nie symulacja DPS.'
+    );
+  }
+  let result = genshinLocal(store, g, u, action, arg);
+  if (result !== null) return result;
+  requireThat(['profil', 'build'].includes(action));
+  const uid = arg || store.get(g, 'genshin-users', u)?.uid;
+  if (!validUid(uid)) return 'Podaj publiczny UID lub zapisz własny przez /genshin uid.';
+  const p = await lookup({ uid });
+  if (action === 'profil')
+    return (
+      p.nickname +
+      ' • AR ' +
+      (p.ar ?? '—') +
+      ' • WL ' +
+      (p.world ?? '—') +
+      ' • osiągnięcia ' +
+      (p.achievements ?? '—') +
+      '\nhttps://enka.network/u/' +
+      uid
+    );
+  const name = o.getString('postac')?.trim(),
+    rows = name ? [find(p, name)].filter(Boolean) : p.showcase;
+  return (
+    rows
+      .map(
+        (a) =>
+          a.name +
+          ' • lvl ' +
+          (a.level ?? '—') +
+          '\nCR ' +
+          a.crit +
+          '% • CD ' +
+          a.damage +
+          '% • ER ' +
+          a.er +
+          '% • ATK ' +
+          a.atk +
+          ' • EM ' +
+          a.em +
+          '\n' +
+          a.equipment.map((e) => e.name + ' (lvl ' + (e.level ?? '—') + ')').join(', ')
+      )
+      .join('\n\n') || 'Brak publicznego buildu tej postaci. Włącz szczegóły wizytówki w grze.'
+  );
+}
+export async function handleGenshin(i, host, store) {
+  if (host.preview !== false || !registry.accepts(i)) return;
+  try {
+    limits.hit(i.guildId + ':' + i.user.id, 8);
+    const action = i.options.getSubcommand();
+    requireThat(
+      action === 'usun' || host.configured(i.guildId).some((m) => m.id === 'genshin' && m.enabled),
+      403
+    );
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await runGenshin(i, store, action);
+    await i.editReply({
+      embeds: [{ title: 'Genshin Impact • ' + action, description: result.slice(0, 4000), color: 0xb64056 }],
+      allowedMentions: { parse: [] },
+    });
+  } catch {
+    const content =
+      'Funkcja niedostępna, błędne dane lub limit zapytań. Sprawdź UID, widoczność profilu i konfigurację.';
+    if (i.deferred) await i.editReply(content).catch(() => {});
+    else await i.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
 }

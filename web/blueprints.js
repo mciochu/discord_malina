@@ -298,6 +298,7 @@ define(
   'Sygnały TikFinity, filmy i alerty są oddzielne. Brak sygnału nie oznacza końca transmisji.',
   [
     text('handle', 'Nazwa twórcy bez @', '', 32),
+    ref('streamerRole','Rola streamera (jedna dla całego studia)','role'),
     ch,
     ref('videos', 'Nowe filmy'),
     ref('questions', 'Pytania po akceptacji'),

@@ -286,6 +286,12 @@ try {
           assert.equal(await run('document.querySelectorAll(".genshin-build-table input").length'), 10);
           assert.equal(await run('document.querySelectorAll(".draft-field-help").length'), 12);
         }
+        if (key === 'genshin')
+          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 18);
+        if (key === 'stream-studio') {
+          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 10);
+          assert.ok(await run('!!document.querySelector("[data-key=streamerRole]")'));
+        }
         const tasks = {
           adventures: [
             ['Rozpocznij próbę', 'ranga 1'],

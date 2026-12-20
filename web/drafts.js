@@ -1,3 +1,4 @@
+import { commandGuide } from './command-guide.js';
 import { catalog, accepts } from './blueprints.js';
 import { arrange } from '../src/channel-order.js';
 import { report } from './simulations.js';
@@ -39,7 +40,14 @@ export function historySearch(ctx) {
 function options(f, inv) {
   const groups =
     f.type === 'role'
-      ? [['Role', [...(inv?.roles ?? [])].sort((a, b) => b.position - a.position)]]
+      ? [
+          [
+            'Role',
+            [...(inv?.roles ?? [])]
+              .filter((r) => f.key !== 'streamerRole' || (r.id !== inv.server.id && !r.managed))
+              .sort((a, b) => b.position - a.position),
+          ],
+        ]
       : f.type === 'category'
         ? [
             [
@@ -199,7 +207,15 @@ export function draftView(ctx, section, wanted, seed) {
   let saved = server.drafts[id],
     base = { ...Object.fromEntries(d.fields.map((f) => [f.key, f.value])), ...saved?.values };
   const controls = d.fields.map((f) =>
-    control(ctx, f, seed?.[f.key] ?? base[f.key], genshinHelp[id]?.[f.key])
+    control(
+      ctx,
+      f,
+      seed?.[f.key] ?? base[f.key],
+      genshinHelp[id]?.[f.key] ??
+        (id === 'stream-studio' && f.key === 'streamerRole'
+          ? 'Jedna rola do prowadzenia transmisji i kolejki. Administratorzy mają dostęp automatycznie. Widzowie nie potrzebują tej roli.'
+          : undefined)
+    )
   );
   const grid = el('div', 'draft-grid', ...controls.map((x) => x.wrap));
   const get = () => Object.fromEntries(d.fields.map((f, i) => [f.key, controls[i].read()]));
@@ -264,6 +280,7 @@ export function draftView(ctx, section, wanted, seed) {
       : null,
     box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, older, grid, diff, toolbar),
     box(title('Podgląd zmian'), result),
+    id === 'genshin' || id === 'stream-studio' ? commandGuide(ctx, id === 'genshin') : null,
     test
   );
   shell.classList.add('draft');

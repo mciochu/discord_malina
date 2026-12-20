@@ -50,7 +50,7 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | activity | Aktywność | Poziomy i aktywność | 14 |
 | automod | AutoMod | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
-| stream-studio | TikTok LIVE | Studio transmisji | 12 |
+| stream-studio | TikTok LIVE | Studio transmisji | 13 |
 | community | Tawerna | Rozrywka | 7 |
 | music | Muzyka | Muzyka i Last.fm | 6 |
 | economy | Skarbiec | Ekonomia i kolekcje | 7 |
