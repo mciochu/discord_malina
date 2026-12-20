@@ -18,12 +18,15 @@ const command={name:'tawerna',description:'Malina • dobrowolna rozrywka w tawe
 ]};
 const limiter=new Expiring(10000);
 const cards=[['Pandemonica','common'],['Cerberus','common'],['Malina','rare'],['Justice','rare'],['Azazel','common'],['Lucifer','epic'],['Judgement','epic'],['Loremaster','legendary']];
+const commandsByGuild=new Map();
 export async function registerCommunity(guild,commands) {
   const found=commands.find(c=>c.name===command.name);
-  if (!found) await guild.commands.create(command);
-  else if (found.description===command.description) {
+  commandsByGuild.delete(guild.id);
+  if (!found) {const c=await guild.commands.create(command);commandsByGuild.set(guild.id,c.id);}
+  else if (found.description===command.description&&found.applicationId===guild.client.user.id&&found.guildId===guild.id&&found.type===1) {
     const actual=found.options?.[0]?.choices?.map(c=>c.value) || [];
-    if(JSON.stringify(actual)!==JSON.stringify(actions)) await found.edit(command);
+    if(JSON.stringify(actual)!==JSON.stringify(actions))return;
+    commandsByGuild.set(guild.id,found.id);
   }
 }
 export function play(store,guild,user,action,text='',now=Date.now(),pick=randomInt) {
@@ -71,6 +74,7 @@ export function play(store,guild,user,action,text='',now=Date.now(),pick=randomI
   return 'Profil: poziom '+(1+Math.floor(p.xp/100))+' • '+p.xp+' XP • '+p.coins+' monet • '+Object.keys(p.cards).length+'/'+cards.length+' kart.';
 }
 export async function handleCommunity(i,host,store) {
+  if(host.preview||!i.commandId||commandsByGuild.get(i.guildId)!==i.commandId)return;
   try {
     limiter.hit(i.guildId+':'+i.user.id,8);
     const action=i.options.getString('akcja',true);

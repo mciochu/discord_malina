@@ -1,3 +1,5 @@
+import {commandScope,registerEnabled} from './command-scope.js';
+import {finishContests} from './contest.js';
 import {memberRolesChanged} from './leases.js';
 import {registerEconomy,handleEconomy} from './economy.js';
 import {registerAudio,handleAudio,audioTick,shutdownAudio} from './audio.js';
@@ -47,23 +49,17 @@ const command = {
   description: 'Otwórz panel zarządzania Maliną',
   defaultMemberPermissions: PermissionFlagsBits.Administrator,
 };
+const commandsByGuild=commandScope();
 async function register(guild) {
-  if(host.preview)return;
   try {
     if (!guild.available || !process.env.PUBLIC_ORIGIN) return;
-    const commands = await guild.commands.fetch();
-    await registerCommunity(guild,commands);
-    await registerGenshin(guild,commands);
-    await registerStream(guild,commands);
-    await registerActivity(guild,commands);
-    await registerMusic(guild,commands);
-    await registerAudio(guild,commands);
-    await registerEconomy(guild,commands);
-    await registerServerTools(guild,commands);
-    const old = commands.find((c) => c.name === command.name);
-    if (!old) await guild.commands.create(command);
-    else if (old.description === 'Pobierz prywatny kod do panelu tego serwera') await old.edit(command);
-    else if (old.description !== command.description) console.warn('Existing command name is in use');
+    await commandsByGuild.sync(guild,client.user.id,host.preview,command,async commands=>{
+    await registerEnabled(host,guild,commands,[
+      ['community',registerCommunity],['genshin',registerGenshin],['stream-studio',registerStream],
+      ['activity',registerActivity],['music',registerMusic],['music',registerAudio],
+      ['economy',registerEconomy],['servertools',registerServerTools]
+    ]);
+    });
   } catch {
     console.error('Panel command unavailable');
   }
@@ -120,7 +116,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if (
     !process.env.PUBLIC_ORIGIN ||
     !interaction.isChatInputCommand() ||
-    interaction.commandName !== command.name ||
+    !commandsByGuild.accepts(interaction,client.user.id) ||
     !interaction.inCachedGuild()
   )
     return;
@@ -142,7 +138,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 client.on(Events.GuildCreate, register);
-client.on(Events.GuildDelete, (g) => host.invalidate(g.id));
+client.on(Events.GuildDelete, (g) => {commandsByGuild.forget(g.id);host.invalidate(g.id)});
 for (const type of [
   'channelCreate',
   'channelDelete',
@@ -182,6 +178,7 @@ client.once(Events.ClientReady, async (ready) => {
     await backup();
     const runJobs=scheduler(client,host,store,dispatch);
     if(!host.preview)timers.push(
+      setInterval(()=>finishContests(client,host,store).catch(()=>console.error('Contest cleanup failed')),60000),
       setInterval(()=>audioTick(client,host,store),30000),
       setInterval(()=>runJobs().catch(()=>console.error('Scheduler failed')),10000),
       setInterval(()=>cleanupRooms(client,host,store).catch(()=>console.error('Room cleanup failed')),60000),

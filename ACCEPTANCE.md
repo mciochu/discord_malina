@@ -16,11 +16,13 @@ Polecenie `npm run verify` sprawdza składnię i uruchamia testy. Do testu inter
 
 W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. „Widok” oznacza sprawdzony formularz lub prezentację. „Próba” oznacza działanie lokalne na danych przykładowych. „Kod” wskazuje implementację poza aktywnym wydaniem Discord. Zakres po prawej pozostaje otwarty, także gdy istnieje częściowa implementacja.
 
+[Katalog modułów i formularzy](MODULES.md) zawiera odnośniki do kodu i testów oraz zakresy uprawnień. Generuje go `node scripts/catalog.mjs`.
+
 ## Fundament i bezpieczeństwo
 
 | Wymaganie | Stan i dowód | Braki lub warunek |
 |---|---|---|
-| P0.1 Separacja WWW od gateway | src/scope.js, dashboard.js, preview.js, index.js, module-host.js, scheduler.js. Testy security, preview, launch | Test docelowej sesji właściciela, audyt przed jakąkolwiek aktywacją |
+| P0.1 Separacja WWW od gateway | src/scope.js, dashboard.js, preview.js, index.js, command-scope.js, module-host.js, scheduler.js. Testy security, preview, launch, commands | Test docelowej sesji właściciela, audyt przed jakąkolwiek aktywacją |
 | P0.1 Szkice | Osobny SQLite, walidacja identyfikatorów i typów, kontrola wersji, historia. Testy preview, lab, security | Docelowe mapowanie szkiców na aktywne konfiguracje per funkcja |
 | P0.2 OAuth | Szyfrowane sesje do 30 dni. Testy security obejmują ponowne otwarcie bazy, odnowienie oraz odwołanie dostępu na atrapach | Rzeczywiste logowanie, upływ ważności, restart i cofnięcie zgody na koncie testowym |
 | P0.2 Odzyskiwanie | scripts/restore-rehearsal.mjs, test leases. Weryfikacja integralności, odtworzenie i porównanie wszystkich rekordów historii oraz modułów w kopii v1 → v2 | Prywatna kopia produkcyjna i niezależny nośnik, retencja, test pełnego odtworzenia. Nie zastępuj v1 plikiem v2 |
@@ -50,7 +52,7 @@ W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. 
 | templates | Własny wzór kategorii i kanałów, import i eksport bez zapisu na Discord. preview, suite2 | Mapowanie ról i nadpisań, odtwarzanie po konflikcie |
 | rules | Zdarzenia, warunki i skutki w edytorze, lokalna próba warunku. suite2, preview | Podłączenie wszystkich źródeł i bezpiecznych skutków, trwałe ograniczenia częstotliwości |
 | onboarding | Podgląd powitań, pożegnań, ulepszeń, wyboru ról i weryfikacji. replacement, preview | Test przycisków, reakcji, menu, hierarchii i membership screening na serwerze testowym |
-| activity | Ustawienia XP, progów, logów i alertów, kontrola sald. replacement, lab | Zweryfikowany import, agregaty i automatyczne zakończenie konkursów, test antyspamowy |
+| activity | Ustawienia XP, progów, logów i alertów, kontrola sald. replacement, lab | Automatyczne zakończenie sprawdzone na atrapach w commands. Pozostają import, agregaty i testy na izolowanym serwerze |
 | automod | Lokalna próba słów, wzmianek, serii wiadomości i linków. preview | Odczyt rzeczywistych reguł i konfliktów, pozostałe filtry oraz wyjątki |
 | Dodatki | Kontrola obrazka emoji, zapisy z rezerwą, ankieta z wycofaniem głosu i zamknięciem, konkurs. adventure, smoke | Natywne wydarzenia, emoji i ankiety oraz przypomnienia opt-in na serwerze testowym |
 
