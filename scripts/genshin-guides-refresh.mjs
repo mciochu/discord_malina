@@ -12,36 +12,6 @@ const changes = [
     '1584222380971139194',
     'Wpisz sam UID (potwierdź przyciskiem) lub użyj formularza. Paszport: /genshin paszport. Dane zapisywane dobrowolnie.',
   ],
-  [
-    'genshin',
-    '1584222383101841503',
-    'Quiz dnia — kliknij odpowiedź lub wpisz 1/2/3 podczas otwartej rundy. /genshin menu • postacie, losowanie drużyny i kalkulatory.',
-  ],
-  [
-    'pomoc',
-    '1584222386704613408',
-    'Poproś o pomoc przez formularz. Region, poziom świata, 2–4 graczy. /genshin pomoc • lista zgłoszeń.',
-  ],
-  [
-    'flex',
-    '1584222390089683069',
-    'FLEX: wybierz postać z wizytówki i pokaż broń, artefakty, CV oraz statystyki. /genshin flex • /genshin porownaj.',
-  ],
-  [
-    'kody',
-    '1584222392727769243',
-    'Kody zatwierdzone przez administrację: /genshin kody. Daty ważności, odbiór nagród, ręczne zarządzanie bez automatycznych postów.',
-  ],
-  [
-    'nowosci',
-    '1584222397588840661',
-    'Kalendarz zatwierdzonych wydarzeń: /genshin wydarzenia. Oficjalne źródła: /genshin nowosci. Bez automatycznych postów.',
-  ],
-  [
-    'coop',
-    '1584222399799500842',
-    'Utwórz drużynę 2–4 osób przez formularz lub /genshin coop. Ustaw region i poziom świata w paszporcie, aby dołączyć.',
-  ],
 ];
 for (const [key, message, oldTopic] of changes) {
   const room = rooms.find((r) => r.key === key),

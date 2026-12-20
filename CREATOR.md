@@ -32,3 +32,6 @@ Quiz dnia otwiera jedną wspólną kartę na kanale Genshin, tylko na żądanie.
 - Kody oraz kalendarz (/genshin wydarzenia) mają ręczny zapis/usuwanie przez administratora, z oficjalnym źródłem i datą ISO z offsetem. Nie ma automatycznego pobierania lub publikowania, ani potwierdzania skuteczności kodu. Dane są w bazie usługi komend, nie w szkicach WWW.
 
 Zasada UX: żadnych nowych funkcji tylko dla zwiększania ich liczby. Najczęstsze działania bez komendy, jedno krótkie okno maksymalnie, opcjonalne dane zapamiętywane. Zarządzanie kodami i wydarzeniami jest widoczne wyłącznie dla administratorów w prywatnym wyniku. Nie dodawać obowiązkowej rejestracji do funkcji niezwiązanych z profilem gry.
+
+### Naturalne wyszukiwanie UID
+Wpisanie numeru na kanale UID wyświetla publiczną wizytówkę z Enka.Network (nick, AR, poziom świata, osiągnięcia i dostępne postacie). Nie zmienia zapisanych danych. Przycisk „To moje konto” pod wynikiem jest dostępny dla autora zapytania przez 10 minut; dopiero kliknięcie zapisuje UID. Nie jest to weryfikacja własności konta. Błąd pobierania nie tworzy powiązania. Dotychczas zapisany UID pozostaje przy wyszukiwaniu innych profili.

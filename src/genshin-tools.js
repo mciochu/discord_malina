@@ -42,24 +42,64 @@ export function parseUidMessage(m) {
   const uid = String(m.content ?? '').trim();
   return validUid(uid) ? uid : null;
 }
-export async function offerUid(m, store) {
+export function uidPreview(profile, uid) {
+  const clean = (value) =>
+    String(value ?? '')
+      .replace(/[@`*_~|<>\[\]\\]/g, '')
+      .slice(0, 100);
+  const fields = [
+    { name: 'Adventure Rank', value: clean(profile.ar) || '—', inline: true },
+    { name: 'Poziom świata', value: clean(profile.world) || '—', inline: true },
+    { name: 'Osiągnięcia', value: clean(profile.achievements) || '—', inline: true },
+  ];
+  if (profile.abyss != null)
+    fields.push({ name: 'Spiral Abyss • piętro', value: clean(profile.abyss) || '—', inline: true });
+  const characters = (profile.showcase ?? [])
+    .slice(0, 12)
+    .map((a) => clean(a.name) + ' • lvl ' + (clean(a.level) || '—'));
+  fields.push({
+    name: 'Publiczne postacie',
+    value: characters.join('\n').slice(0, 1024) || 'Brak udostępnionych szczegółów postaci.',
+  });
+  return {
+    ...embed(
+      '✦ ' + (clean(profile.nickname) || 'Podróżnik'),
+      'UID: **' + uid + '**\nPubliczne dane z gry. Samo wyszukanie niczego nie przypisuje.',
+      fields
+    ),
+    footer: { text: 'Enka.Network • przypisanie dobrowolne, bez weryfikacji własności konta' },
+  };
+}
+export async function offerUid(m, store, lookup = profileLookup) {
   const uid = parseUidMessage(m);
   if (!uid) return false;
   limits.hit('uid:' + m.guildId + ':' + m.author.id, 2, 60000);
-  if (store.get(m.guildId, 'genshin-users', m.author.id)?.uid === uid) {
-    await m.react('✅').catch(() => {});
+  let profile;
+  try {
+    profile = await lookup({ uid });
+  } catch {
+    await m.reply({
+      content:
+        'Nie udało się pobrać publicznej wizytówki dla UID ' +
+        uid +
+        '. Sprawdź numer lub spróbuj później. Nie zapisano żadnych zmian.',
+      allowedMentions: { parse: [], repliedUser: false },
+    });
     return true;
   }
-  const id = randomBytes(9).toString('hex');
-  pending.set(id, { guild: m.guildId, channel: m.channelId, user: m.author.id, uid }, 600000);
+  const saved = store.get(m.guildId, 'genshin-users', m.author.id)?.uid === uid;
+  const buttons = [link('https://enka.network/u/' + uid, 'Pełny profil')];
+  if (!saved) {
+    const id = randomBytes(9).toString('hex');
+    pending.set(id, { guild: m.guildId, channel: m.channelId, user: m.author.id, uid }, 600000);
+    buttons.unshift(button('uid-confirm:' + id, 'To moje konto', ButtonStyle.Success));
+  }
+  const card = uidPreview(profile, uid);
+  if (saved) card.description += '\n✅ Masz już ten UID zapisany.';
+  else card.description += '\nJeśli to Twoje konto, możesz przypisać je przyciskiem.';
   await m.reply({
-    embeds: [
-      embed(
-        'Zapisać UID?',
-        'Kliknij poniżej, aby powiązać podany numer ze swoim kontem Discord. Potwierdzenie jest prywatne. Nie zapisuję UID bez Twojej zgody.'
-      ),
-    ],
-    components: [row(button('uid-confirm:' + id, 'Zapisz mój UID', ButtonStyle.Success))],
+    embeds: [card],
+    components: [row(...buttons)],
     allowedMentions: { parse: [], repliedUser: false },
   });
   return true;
@@ -264,7 +304,13 @@ export async function handleTools(i, store, erase) {
       requireThat(p && p.guild === i.guildId && p.channel === i.channelId && p.user === i.user.id, 403);
       pending.take(id);
       genshinLocal(store, i.guildId, i.user.id, 'uid', p.uid);
-      await i.reply({ ...passport(store, i.guildId, i.user.id), content: '✅ Zapisano UID.' });
+      await i.reply({
+        ...flags,
+        content:
+          '✅ Przypisano UID ' +
+          p.uid +
+          ' do Twojego konta Discord. Malina użyje go w przyszłych komendach. Możesz zmienić UID, wyszukując inny profil i ponownie klikając To moje konto.',
+      });
       return true;
     }
     if (action === 'passport') {

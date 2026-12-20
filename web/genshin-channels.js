@@ -5,14 +5,13 @@ export const rooms = [
   {
     key: 'uid',
     id: '1583615863322312776',
-    title: 'Paszport podróżnika',
+    title: 'Wyszukiwarka UID',
     topic:
-      'Wpisz sam UID (potwierdź przyciskiem) lub użyj formularza. Paszport: /genshin paszport. Dane zapisywane dobrowolnie.',
-    body: 'Wpisz sam UID i potwierdź zapis albo kliknij Rejestruj. Od tej pory możesz wyświetlać profil i buildy bez wpisywania numeru. Paszport zawiera ustawienia i możliwość usunięcia danych.',
+      'Wpisz sam UID dowolnego gracza, aby zobaczyć jego profil. Kliknij To moje konto tylko przy własnym UID. Nic nie zapisuje się automatycznie.',
+    body: 'Wpisz sam UID dowolnego gracza. Malina pokaże publiczny profil i postacie. **To moje konto** przypisuje UID tylko wtedy, gdy klikniesz przycisk pod własnym wyszukiwaniem. Możesz oglądać cudze konta bez zapisywania ich. Zapisany UID pozwala używać FLEX bez ponownego wpisywania numeru.',
     buttons: [
-      ['uid', 'Rejestruj / zmień UID'],
       ['profil', 'Mój profil'],
-      ['passport', 'Mój paszport'],
+      ['passport', 'Moje ustawienia'],
     ],
   },
   {

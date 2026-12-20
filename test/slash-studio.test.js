@@ -320,7 +320,18 @@ test('passport and typed UID confirmation remain scoped and voluntary', async (t
   };
   assert.equal(parseUidMessage({ ...m, channelId: r }), null);
   assert.equal(parseUidMessage({ ...m, content: 'UID 612345678' }), null);
-  assert.equal(await offerUid(m, s), true);
+  const lookup = async ({ uid }) => ({
+    uid,
+    nickname: 'Podróżnik testowy',
+    ar: 60,
+    world: 9,
+    achievements: 1000,
+    showcase: [{ name: 'Amber', level: 90 }],
+  });
+  assert.equal(await offerUid(m, s, lookup), true);
+  assert.match(payload.embeds[0].title, /Podróżnik testowy/);
+  assert.match(payload.embeds[0].fields.at(-1).value, /Amber/);
+  assert.equal(payload.components[0].toJSON().components[0].label, 'To moje konto');
   assert.equal(s.get(communityGuild, 'genshin-users', u), null);
   const customId = payload.components[0].toJSON().components[0].custom_id;
   let reply;
@@ -337,6 +348,9 @@ test('passport and typed UID confirmation remain scoped and voluntary', async (t
   assert.equal(s.get(communityGuild, 'genshin-users', other), null);
   await handleTools({ ...i, user: { id: u } }, s);
   assert.equal(s.get(communityGuild, 'genshin-users', u).uid, '612345678');
+  await offerUid({ ...m, content: '699999999' }, s, lookup);
+  assert.equal(s.get(communityGuild, 'genshin-users', u).uid, '612345678');
+  assert.match(payload.embeds[0].description, /699999999/);
   savePassport(s, communityGuild, u, 'eu', 8);
   genshinLocal(s, communityGuild, u, 'uid', '623456789');
   assert.equal(s.get(communityGuild, 'genshin-users', u).region, 'eu');
