@@ -1,5 +1,6 @@
 // Local, deterministic dialogue policy. No LLM, external API or transcript storage.
 import { fold, recognize } from './natural.js';
+import { responsePacks, extraIntents } from './brain-responses.js';
 const entry = (examples, replies) => ({ examples, replies });
 export const dialogue = {
   hello: entry(
@@ -323,10 +324,28 @@ export const dialogue = {
     ['Spoko. Innym razem.']
   ),
 };
+// Keep the initial examples, extending them with curated, complete utterances.
+for (const [intent, pack] of Object.entries(responsePacks)) {
+  if (intent !== 'unknown') {
+    if (!Object.hasOwn(dialogue, intent)) throw Error('Unknown response pack: ' + intent);
+    dialogue[intent].replies.push(...pack);
+  }
+}
+for (const [intent, record] of Object.entries(extraIntents)) {
+  if (Object.hasOwn(dialogue, intent)) throw Error('Duplicate intent: ' + intent);
+  dialogue[intent] = entry([...record.examples], [...record.replies]);
+}
+// More specific account questions take precedence over the generic profile topic.
+dialogue.profile.examples = dialogue.profile.examples.filter(
+  (x) => !['jak zmienic uid', 'jak usunac uid'].includes(x)
+);
+dialogue.uid_change.examples.push('jak zmienic uid');
+dialogue.uid_remove.examples.push('jak usunac uid');
 export const fallback = [
   'Tego jeszcze nie umiem dobrze rozpoznać. Możesz napisać trochę konkretniej?',
   'Nie jestem pewna, o co chodzi. Spróbuj inaczej to ująć.',
   'Na razie nie mam odpowiedzi na to pytanie. Nie będę zgadywać.',
+  ...responsePacks.unknown,
 ];
 const norm = (s) =>
   fold(s)
@@ -402,7 +421,7 @@ export function classify(text) {
 export const brainStats = {
   intents: Object.keys(dialogue).length,
   examples: index.length,
-  replies: Object.values(dialogue).reduce((n, x) => n + x.replies.length, 0) + fallback.length,
+  replies: new Set([...Object.values(dialogue).flatMap((x) => x.replies), ...fallback].map(norm)).size,
 };
 export function address(text, botId) {
   const raw = String(text ?? '').trim();
@@ -459,7 +478,9 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
 }
 export function chooseReply(intent, last, random = Math.random) {
   const options = dialogue[intent]?.replies ?? fallback;
-  const pool = options.filter((s) => s !== last);
-  const list = pool.length ? pool : options;
+  const recent = new Set(Array.isArray(last) ? last : [last]);
+  const pool = options.filter((s) => !recent.has(s));
+  const list = pool.length ? pool : options.filter((s) => s !== (Array.isArray(last) ? last.at(-1) : last));
+  if (!list.length) return options[0];
   return list[Math.floor(random() * list.length)] ?? list[0];
 }

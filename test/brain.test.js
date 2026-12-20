@@ -131,3 +131,62 @@ test('separate chat channel redirects tool requests without moving or publishing
   assert.match(messages[0].content, new RegExp(config.channels.genshin));
   brain.clear();
 });
+
+test('authored response expansion has at least 1000 different substantive texts and every pack is reachable', async () => {
+  const { responsePacks, extraIntents } = await import('../web/brain-responses.js');
+  const { dialogue, fallback } = await import('../web/brain.js');
+  const { fold } = await import('../web/natural.js');
+  const raw = [
+    ...Object.values(responsePacks).flat(),
+    ...Object.values(extraIntents).flatMap((x) => x.replies),
+  ];
+  const normalize = (x) =>
+    fold(x)
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  assert.ok(new Set(raw.map(normalize)).size >= 1000);
+  assert.ok(
+    raw.every(
+      (x) => typeof x === 'string' && x.length >= 12 && x.length <= 400 && !/<@|@everyone|@here/.test(x)
+    )
+  );
+  assert.equal(
+    brainStats.replies,
+    new Set([...Object.values(dialogue).flatMap((x) => x.replies), ...fallback].map(normalize)).size
+  );
+  for (const [intent, pack] of Object.entries(extraIntents)) {
+    for (const phrase of pack.examples) assert.equal(classify(phrase)?.intent, intent, phrase);
+    assert.ok(dialogue[intent].replies.length >= 20, intent);
+  }
+  for (const [intent, pack] of Object.entries(responsePacks)) {
+    const pool = intent === 'unknown' ? fallback : dialogue[intent].replies;
+    for (const value of pack) assert.ok(pool.includes(value), intent);
+  }
+  for (const text of ['jak usunąć uid', 'jak zmienić uid'])
+    assert.ok(['uid_remove', 'uid_change'].includes(classify(text)?.intent));
+});
+test('recent variants do not repeat across simultaneous users in the same room', async () => {
+  const { brain, msg, messages } = setup();
+  await Promise.all(
+    Array.from({ length: 10 }, (_, i) =>
+      brain.message(msg('Malina, hej', { author: { id: String(100000000000000000n + BigInt(i)) } }))
+    )
+  );
+  assert.equal(messages.length, 10);
+  assert.equal(new Set(messages.map((x) => x.content)).size, 10);
+  brain.clear();
+});
+test('new reactions remain local to the configured channel and direct address', async () => {
+  const { brain, msg, messages, config } = setup();
+  assert.equal(await brain.message(msg('mam zero żywicy')), false);
+  assert.equal(
+    await brain.message(msg('Malina, mam zero żywicy', { channelId: config.channels.uid })),
+    false
+  );
+  assert.equal(await brain.message(msg('Malina, mam zero żywicy')), true);
+  assert.match(messages[0].content, /żywicy/);
+  assert.equal(await brain.message(msg('Malina, artefakt poszedł w defa')), true);
+  assert.match(messages[1].content, /Artefakty/);
+  brain.clear();
+});

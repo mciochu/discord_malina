@@ -5,7 +5,8 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
   const memory = new Expiring(1000),
     seen = new Expiring(3000),
     limits = new Expiring(3000),
-    busy = new Set();
+    busy = new Set(),
+    recent = new Expiring(500);
   const channelFor = (c) => c.brainChannel || c.channels.genshin;
   async function message(m) {
     const c = config();
@@ -64,7 +65,14 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         memory.take(k);
         return (await dispatch(m, key, p.action)) !== false;
       }
-      const text = p.reply ?? chooseReply(p.intent, old?.last, random);
+      const recentKey = m.channelId + ':' + p.intent;
+      const used = recent.get(recentKey) ?? [];
+      const text = p.reply ?? chooseReply(p.intent, [...used, old?.last], random);
+      // Reserve the choice before awaiting Discord so parallel conversations
+      // in the same room don't accidentally choose the same variant.
+      if (!p.reply) {
+        recent.set(recentKey, [...used.filter((x) => x !== text), text].slice(-10), 120000);
+      }
       const sent = await m.reply({ ...quiet, content: text });
       if (p.intent === 'stop') memory.take(k);
       else
@@ -89,11 +97,13 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       memory.prune();
       seen.prune();
       limits.prune();
+      recent.prune();
     },
     clear() {
       memory.items.clear();
       seen.items.clear();
       limits.items.clear();
+      recent.items.clear();
     },
   };
 }
