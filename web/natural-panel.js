@@ -182,18 +182,21 @@ export function naturalView(ctx) {
   const hints = el('div', 'nat-hints'),
     out = el('div', 'nat-out');
   out.setAttribute('aria-live', 'polite');
+  let variant = 0;
   const render = () => {
     const k = room.value;
+    let canVary = false;
     let mock = simulate(k, text.value, state.checked, server.enka?.rows);
     const addressed = address(text.value);
     const help = !mock && helpPlan(addressed.text, { room: k, direct: addressed.direct });
     if (help) mock = { data: embed('Malina', helpAnswer(help, { random: () => 0 }).text), buttons: [] };
     if (!mock && k === 'genshin' && addressed.direct) {
       const p = planDialogue(address(text.value).text);
+      canVary = !p.action && !p.reply;
       mock = {
         data: embed(
           'Malina',
-          p.reply ?? (p.action ? 'Uruchomię: ' + p.action.type : chooseReply(p.intent, null, () => 0))
+          p.reply ?? (p.action ? 'Uruchomię: ' + p.action.type : chooseReply(p.intent, null, () => variant))
         ),
         buttons: [],
       };
@@ -247,10 +250,21 @@ export function naturalView(ctx) {
     out.replaceChildren(
       row(avatar, el('strong', '', 'Malina'), el('span', 'nat-badge', 'APP'), pill(status, !!enabled)),
       msg,
-      el('div', 'nat-buttons', ...buttons.map((x) => el('span', '', x)))
+      el('div', 'nat-buttons', ...buttons.map((x) => el('span', '', x))),
+      canVary
+        ? button(
+            'Inny wariant odpowiedzi',
+            () => {
+              variant = (variant + 0.38196601125) % 1;
+              render();
+            },
+            'secondary'
+          )
+        : null
     );
   };
   const change = () => {
+    variant = 0;
     const key = room.value;
     state.checked = key === 'stream';
     mode.hidden = !['stream', 'genshin'].includes(key);
@@ -265,6 +279,8 @@ export function naturalView(ctx) {
             'Malina, co potrafisz?',
             'Malina, nudzi mi się',
             'Malina, opowiedz żart',
+            'Malina, dogryź mi',
+            'Malina, wyzywam cię na pojedynek',
             'Co to jest pity?',
           ]
         : [
@@ -283,6 +299,7 @@ export function naturalView(ctx) {
           x,
           () => {
             text.value = x;
+            variant = 0;
             render();
           },
           'secondary'
@@ -292,7 +309,10 @@ export function naturalView(ctx) {
     render();
   };
   room.onchange = change;
-  text.oninput = state.onchange = render;
+  text.oninput = state.onchange = () => {
+    variant = 0;
+    render();
+  };
   change();
   const catalog = server.enka;
   const syncStatus =
@@ -399,7 +419,11 @@ export function naturalView(ctx) {
         brainStats.examples +
         ' przykładów · ' +
         brainStats.replies +
-        ' odpowiedzi rozmownych. ' +
+        ' gotowych odpowiedzi rozmownych + ' +
+        brainStats.composed +
+        ' unikalnych kombinacji w ' +
+        brainStats.composedTopics +
+        ' sytuacjach. ' +
         helpStats.topics +
         ' tematów pomocy · ' +
         helpStats.replies +

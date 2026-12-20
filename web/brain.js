@@ -2,6 +2,12 @@
 import { fold, recognize } from './natural.js';
 import { responsePacks, extraIntents } from './brain-responses.js';
 import { socialPacks, socialAliases } from './brain-social.js';
+import {
+  composerIntents,
+  composerAliases,
+  compileCompositions,
+  selectComposition,
+} from './brain-composer.js';
 const entry = (examples, replies) => ({ examples, replies });
 export const dialogue = {
   hello: entry(
@@ -341,6 +347,14 @@ for (const [id, p] of Object.entries(socialPacks)) {
   dialogue[id] = entry(p.examples, p.replies);
 }
 for (const [id, examples] of Object.entries(socialAliases)) dialogue[id].examples.push(...examples);
+for (const [id, p] of Object.entries(composerIntents)) {
+  if (Object.hasOwn(dialogue, id)) throw Error('Duplicate composed intent: ' + id);
+  dialogue[id] = entry(p.examples, p.replies);
+}
+for (const [id, examples] of Object.entries(composerAliases)) {
+  if (!Object.hasOwn(dialogue, id)) throw Error('Unknown composed alias: ' + id);
+  dialogue[id].examples.push(...examples);
+}
 // More specific account questions take precedence over the generic profile topic.
 dialogue.profile.examples = dialogue.profile.examples.filter(
   (x) => !['jak zmienic uid', 'jak usunac uid'].includes(x)
@@ -437,11 +451,19 @@ export function classify(text) {
     return null;
   return { intent: first[0], score: first[1] };
 }
+const authoredReplies = [...Object.values(dialogue).flatMap((x) => x.replies), ...fallback];
+export const compositions = compileCompositions(norm, authoredReplies);
+for (const id of Object.keys(compositions.byIntent))
+  if (!Object.hasOwn(dialogue, id)) throw Error('Unknown composition intent: ' + id);
 export const brainStats = {
   intents: Object.keys(dialogue).length,
   examples: index.length,
-  replies: new Set([...Object.values(dialogue).flatMap((x) => x.replies), ...fallback].map(norm)).size,
+  replies: new Set(authoredReplies.map(norm)).size,
+  composed: compositions.count,
+  composedTopics: compositions.topics,
+  fragments: compositions.fragments,
 };
+brainStats.totalReplies = brainStats.replies + brainStats.composed;
 export function address(text, botId) {
   const raw = String(text ?? '').trim();
   const mention = botId && /^\d+$/.test(botId) ? new RegExp('^<@!?' + botId + '>[\\s,!:.-]*', 'i') : null;
@@ -528,6 +550,17 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
 export function chooseReply(intent, last, random = Math.random) {
   const options = dialogue[intent]?.replies ?? fallback;
   const recent = new Set(Array.isArray(last) ? last : [last]);
+  const composed = compositions.byIntent[intent];
+  let draw = random();
+  // Keep the original brief, curated replies prominent. Generated sentences
+  // are a second pool, not additional chatbot turns or automatic messages.
+  if (composed?.length) {
+    if (draw >= 0.55) {
+      const combined = selectComposition(composed, [...recent], (draw - 0.55) / 0.45);
+      if (combined) return combined;
+      draw = (draw - 0.55) / 0.45;
+    } else draw /= 0.55;
+  }
   const pool = options.filter((s) => !recent.has(s));
   const list = pool.length ? pool : options.filter((s) => s !== (Array.isArray(last) ? last.at(-1) : last));
   if (!list.length) return options[0];
@@ -545,7 +578,7 @@ export function chooseReply(intent, last, random = Math.random) {
     'food',
     'music',
   ]);
-  if (technical.has(intent)) return list[Math.floor(random() * list.length)] ?? list[0];
+  if (technical.has(intent)) return list[Math.floor(draw * list.length)] ?? list[0];
   const weights = list.map((x) =>
     Math.max(
       0.15,
@@ -557,7 +590,7 @@ export function chooseReply(intent, last, random = Math.random) {
           : 1)
     )
   );
-  let draw = random() * weights.reduce((a, b) => a + b, 0);
+  draw *= weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < list.length; i++) {
     draw -= weights[i];
     if (draw < 0) return list[i];
