@@ -15,3 +15,6 @@ Kanały, połączenia z profilami oraz role wybiera się dla konkretnego serwera
 - /stream ankieta i /stream glos dla widzów. Pozostałe podkomendy /stream wymagają właściciela, administratora albo jednej roli streamera zapisanej w ustawieniach studia; rola nie daje dostępu do administracji Discordem.
 - Komendy mają prywatne odpowiedzi Embed. UID kolejki jest widoczny jedynie dla uprawnionych osób. /stream nastepny nie usuwa zgłoszenia, /stream zakoncz-ocene kończy zgłoszenie wskazanego gracza.
 - W trybie podglądu role i kanały zapisują się jako szkice, nie są stosowane na Discordzie. Rejestracja i obsługa komend są blokowane w tym trybie. Brak automatycznych wiadomości, banerów i kalendarza na tym etapie.
+
+### Tryb samych komend na żywym serwerze
+Osobna usługa command-only uruchamia wyłącznie /genshin i /stream w jawnie wskazanej gildii. Nie rejestruje innych komend, nie przetwarza wiadomości, nie wykonuje harmonogramów ani akcji na kanałach. Odpowiedzi są prywatne. Ma własną bazę SQLite; szkice WWW nie są stosowane, a zarządzanie studiem jest domyślnie dostępne administratorom. Danych komend nie należy jeszcze traktować jako zsynchronizowanych z panelem. Przed pełnym przełączeniem bota konieczne jest zatrzymanie usługi i migracja danych.

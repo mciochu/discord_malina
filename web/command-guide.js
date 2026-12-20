@@ -34,13 +34,13 @@ export function commandGuide(ctx, isGenshin) {
     title('Komendy Discord • /' + command.name),
     note(
       server.preview
-        ? 'Przygotowane komendy. W tym trybie nie są rejestrowane na Discordzie.'
+        ? 'Tryb szkiców nie uruchamia automatyzacji. Komendy mogą być udostępnione oddzielnie w trybie samych odpowiedzi na Discordzie.'
         : 'Po włączeniu modułu Discord podpowiada komendy i ich parametry.'
     ),
     note(
       isGenshin
         ? 'Każdy członek serwera może korzystać z Genshina. Nie trzeba nadawać osobnych uprawnień.'
-        : 'Widzowie głosują, streamer i administratorzy zarządzają. Wybierz jedną rolę streamera w ustawieniach studia.'
+        : 'Widzowie głosują. W trybie samych komend zarządzają administratorzy; przypisanie roli streamera ze szkicu nie jest jeszcze stosowane.'
     ),
     ...blocks
   );

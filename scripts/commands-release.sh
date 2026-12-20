@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Install only the reviewed command-only gateway, not the full Discord bot.
+set -euo pipefail
+mode=${1:?stage or activate}
+sha=${2:?reviewed commit}
+guild=${3:?explicit Discord guild ID}
+[[ $sha =~ ^[0-9a-f]{40}$ && $guild =~ ^[1-9][0-9]{16,19}$ ]]
+test "$(git rev-parse HEAD)" = "$sha"
+test -z "$(git status --porcelain)"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+base=/opt/malina-commands/releases
+dest=$base/$sha
+unit=malina-commands.service
+node=/usr/local/lib/malina/node
+list=(package.json package-lock.json src/command-only.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
+if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
+mkdir "$tmp/site"
+git archive "$sha" -- "${list[@]}"|tar -xf - -C "$tmp/site"
+(cd "$tmp/site"; npm ci --no-fund --no-audit --ignore-scripts; "$node" --check src/command-only.js; "$node" --input-type=module -e "await import('./src/genshin.js');await import('./src/stream-studio.js');")
+echo "Isolated command gateway stage passed."
+[[ $mode == stage ]] && exit 0
+[[ $mode == activate ]]
+test "$(git ls-remote --heads origin refs/heads/malina/panel-preview|cut -f1)" = "$sha"
+test ! -e "$dest"
+test ! -e "/etc/systemd/system/$unit"
+active=$(readlink /srv/malina/active)
+bot=$(systemctl show discord-bot.service -p MainPID --value)
+test "$bot" -gt 0
+cat > "$tmp/$unit" <<UNIT
+[Unit]
+Description=Malina opt-in Discord commands only
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=malina-commands
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/malina-commands
+LoadCredential=bot.env:/home/ubuntu/projects/discord-bot/.env
+Environment=MALINA_COMMAND_GUILD=$guild
+ExecStart=$node --env-file=\${CREDENTIALS_DIRECTORY}/bot.env $dest/src/command-only.js
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LimitCORE=0
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo -n install -d -o root -g root -m 755 "$base" "$dest"
+sudo -n cp -R --no-preserve=mode,ownership "$tmp/site/." "$dest/"
+sudo -n chmod -R u=rwX,go=rX "$dest"
+diff -qr "$tmp/site" "$dest"
+sudo -n install -o root -g root -m 644 "$tmp/$unit" "/etc/systemd/system/$unit"
+sudo -n systemctl daemon-reload
+sudo -n systemctl enable --now "$unit"
+healthy=0
+for i in $(seq 1 20); do
+ if journalctl -u "$unit" -b --no-pager -o cat | grep -q 'COMMAND ONLY READY';then healthy=1;break;fi
+ sleep 1
+done
+if [[ $healthy != 1 ]];then
+ journalctl -u "$unit" -n 25 --no-pager -o cat
+ sudo -n systemctl disable --now "$unit"
+ echo 'Command gateway did not become ready; disabled.' >&2
+ exit 1
+fi
+test "$(readlink /srv/malina/active)" = "$active"
+test "$(systemctl show discord-bot.service -p MainPID --value)" = "$bot"
+systemctl is-active "$unit" discord-bot.service malina-dashboard.service
+journalctl -u "$unit" -n 12 --no-pager -o cat
+echo 'Original bot unchanged.'
