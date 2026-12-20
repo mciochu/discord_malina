@@ -13,10 +13,15 @@ base=/opt/malina-commands/releases
 dest=$base/$sha
 unit=malina-commands.service
 node=/usr/local/lib/malina/node
-list=(src/brain-live.js web/brain.js web/brain-responses.js web/brain-help.js web/brain-faq.js web/brain-social.js web/brain-composer.js src/genshin-news.js src/natural-config.js src/natural-live.js web/natural.js web/natural-cards.js package.json package-lock.json src/command-only.js src/genshin-community.js src/genshin-quiz-live.js src/genshin-tools.js src/modules/genshin.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json web/command-catalog.js web/lab.js web/simulations.js)
+list=(src/brain-jokes.js src/brain-jokes-manifest.json web/brain-joke-intent.js src/brain-live.js web/brain.js web/brain-responses.js web/brain-help.js web/brain-faq.js web/brain-social.js web/brain-composer.js src/genshin-news.js src/natural-config.js src/natural-live.js web/natural.js web/natural-cards.js package.json package-lock.json src/command-only.js src/genshin-community.js src/genshin-quiz-live.js src/genshin-tools.js src/modules/genshin.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json web/command-catalog.js web/lab.js web/simulations.js)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}"|tar -xf - -C "$tmp/site"
+# Local reviewed source data is not redistributed in Git. Its exact bytes are
+# verified against the committed manifest before activation.
+mkdir -p "$tmp/site/data"
+install -m 644 data/brain-jokes.json "$tmp/site/data/brain-jokes.json"
+(cd "$tmp/site"; "$node" --input-type=module -e "import {localJokes,jokeStats} from './src/brain-jokes.js';if(localJokes.length!==jokeStats.count)throw Error('Missing reviewed joke corpus');console.log('Reviewed jokes:',localJokes.length);")
 (cd "$tmp/site"; npm ci --no-fund --no-audit --ignore-scripts; "$node" --check src/command-only.js; "$node" --input-type=module -e "await import('./src/natural-live.js');await import('./src/natural-config.js');await import('./src/genshin.js');await import('./src/stream-studio.js');await import('./src/genshin-quiz-live.js');")
 echo "Isolated command gateway stage passed."
 [[ $mode == stage ]] && exit 0

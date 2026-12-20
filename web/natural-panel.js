@@ -192,7 +192,7 @@ export function naturalView(ctx) {
     if (help) mock = { data: embed('Malina', helpAnswer(help, { random: () => 0 }).text), buttons: [] };
     if (!mock && k === 'genshin' && addressed.direct) {
       const p = planDialogue(address(text.value).text);
-      canVary = !p.action && !p.reply;
+      canVary = !p.action && !p.reply && p.intent !== 'joke';
       mock = {
         data: embed(
           'Malina',
@@ -429,7 +429,7 @@ export function naturalView(ctx) {
         helpStats.replies +
         ' wyjaśnień, w tym ' +
         faqStats.questions +
-        ' szczegółowych pytań. Rozmowa uwzględnia krótkie kontynuacje, a prośba o ciszę zatrzymuje wątek. Kontekst wygasa po 2 minutach; brak zapisu rozmów.'
+        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Rozmowa uwzględnia krótkie kontynuacje, a prośba o ciszę zatrzymuje wątek. Kontekst wygasa po 2 minutach; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

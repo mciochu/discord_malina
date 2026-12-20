@@ -1,0 +1,485 @@
+{
+  "source": "https://huggingface.co/datasets/JonaszPotoniec/dowcipy-polish-jokes-dataset",
+  "original": "https://dowcipy.jeja.pl/",
+  "declaredDatasetLicense": "MIT",
+  "rightsNote": "Dataset publisher declares MIT. The underlying community submissions have not been independently rights-cleared. Do not redistribute raw corpus in Git.",
+  "count": 95,
+  "sha256": "436f7425c3c15123580239d32a5ba4b65ebff2aedb9ba201c2023a1572296c0f",
+  "entries": [
+    {
+      "id": 2,
+      "category": "szkola",
+      "sha256": "9fd4b7014a45008133f5f9ed58c9f7c52ad32bb358c32b8ca70c8e9c4ed0ec70"
+    },
+    {
+      "id": 19,
+      "category": "rodzina",
+      "sha256": "a4b1de8174e29bcb3094a2e093762b5aecae197d4477c06992b91f720ec19775"
+    },
+    {
+      "id": 20,
+      "category": "rodzina",
+      "sha256": "5fbf2c6c45cb4973963b603f4022badbd0f1af0d3478a4eb5abf29a909426b36"
+    },
+    {
+      "id": 26,
+      "category": "rodzina",
+      "sha256": "182fe86a258b4e99518b8efc7f983ffcc1bd88dfa6748ee048f828aa8a31916c"
+    },
+    {
+      "id": 43,
+      "category": "szkola",
+      "sha256": "38c509b89453eff8a6b5e6fcc9ebaf7e584777cd413563de51c38032c27f2dcd"
+    },
+    {
+      "id": 47,
+      "category": "rodzina",
+      "sha256": "0bcfdd2f1c2b782b12cb3b121a802847ecb29162cb3fa59f3ca843ae972d5b04"
+    },
+    {
+      "id": 60,
+      "category": "szkola",
+      "sha256": "4d7fee875dfdbc60bcb8dd68f64140fbf71b959133bc7362e900680a4147e808"
+    },
+    {
+      "id": 61,
+      "category": "rodzina",
+      "sha256": "10b292913137f1621aaffe6e8248d24878ae57af2abb256cabf73ded48e7ce46"
+    },
+    {
+      "id": 73,
+      "category": "rodzina",
+      "sha256": "d8e0e1e0c34700439c49a654fbaa8821f33b3e6f029f37c116e37c1a42f749cb"
+    },
+    {
+      "id": 88,
+      "category": "szkola",
+      "sha256": "4ffc56b35aec22e0506c99ceb09223349370b4d34747e1cc16b30320138e413c"
+    },
+    {
+      "id": 94,
+      "category": "szkola",
+      "sha256": "7668074902c5527fec8c9986ec718be2fabd21e77d35129c9a5039ab46752ad6"
+    },
+    {
+      "id": 95,
+      "category": "szkola",
+      "sha256": "efde26b20239753153504b80ab96032acda60cf478675a25dc779f94ebaded74"
+    },
+    {
+      "id": 139,
+      "category": "rodzina",
+      "sha256": "7fcc6054a1d4457ebb65c11eaf9214c30feb193b9e355f8ddf9b9ad5414f895e"
+    },
+    {
+      "id": 141,
+      "category": "szkola",
+      "sha256": "cd3208a17b9e695f535e6223891b620d2b5fadd89ba58ba1ff71bb7a988aef84"
+    },
+    {
+      "id": 164,
+      "category": "szkola",
+      "sha256": "279e1b5052013fac9aa6ebd53e95139cdf775d5d4e8c6b05c5c642fbc5a6f70d"
+    },
+    {
+      "id": 170,
+      "category": "rodzina",
+      "sha256": "347ae230cf7148b89ca440881b075258c2599963956e2ad44343bb06bb02a9d4"
+    },
+    {
+      "id": 171,
+      "category": "rodzina",
+      "sha256": "c1d4b69a7d38fbb6d450bf1391bc0d16ba05f8d3fad5007b783c557fe7046d69"
+    },
+    {
+      "id": 175,
+      "category": "szkola",
+      "sha256": "3efed1499880b738338cab633e8d94911a67338a83da9c4a783120e515a04853"
+    },
+    {
+      "id": 185,
+      "category": "rodzina",
+      "sha256": "1826e931f3a8c57dd0f2c6fc6ec3df801fce1b8cbe236c48b1be11f004074cf7"
+    },
+    {
+      "id": 193,
+      "category": "szkola",
+      "sha256": "f4460c9eb93d9d7a9f1d3e1bb85a647a6b80ec398878d014c50930dd7016a2c0"
+    },
+    {
+      "id": 195,
+      "category": "suchar",
+      "sha256": "47454c7d3e090b312d70bf1a857356b5626f017436e1219a6e5292a006f65fd8"
+    },
+    {
+      "id": 200,
+      "category": "rodzina",
+      "sha256": "f14aa6d5dc0e575e9470d82444beb35cd5847ebb3df0e21e31e98771c61fd92b"
+    },
+    {
+      "id": 217,
+      "category": "rodzina",
+      "sha256": "31bae21ac1ac5be6fd99e7c1e5a1e02c82756fe0afc8d791e34dfb5a04bdd0ba"
+    },
+    {
+      "id": 220,
+      "category": "suchar",
+      "sha256": "546099bdab1eb55bc5ae65816702ea75e0336b4084d5c24f6caad4d2a9ba68f3"
+    },
+    {
+      "id": 227,
+      "category": "szkola",
+      "sha256": "b9a2dd1cebffaadccd9d3102204bfa3c806f98f9ef47f4cbf21ca05b9f4b780d"
+    },
+    {
+      "id": 228,
+      "category": "szkola",
+      "sha256": "ea49d7826df4f45eacae2780fcb6edbbb58f1673d393f14aa2aecdd96a8fddf4"
+    },
+    {
+      "id": 241,
+      "category": "szkola",
+      "sha256": "4dd2968d988b9996df4bf9ce4807914b673e4677f35b14279cbf4f7ddaf09682"
+    },
+    {
+      "id": 242,
+      "category": "suchar",
+      "sha256": "7342e25003d34499576903b0ad0cae4a036558d00da11028065b4fc6138e5eca"
+    },
+    {
+      "id": 256,
+      "category": "szkola",
+      "sha256": "f27876a5fc968f51b0a8b6c306574738caa1731918033c918babf956c18c4865"
+    },
+    {
+      "id": 259,
+      "category": "sytuacyjne",
+      "sha256": "abfec42501c6fecf0948417f88d3870058eadd7bda7b214c3bd6283d3431f9b5"
+    },
+    {
+      "id": 269,
+      "category": "praca",
+      "sha256": "0e1df119451a09007405392317bcaa2c48a5cfaa7d20dee513ed46abed78c336"
+    },
+    {
+      "id": 277,
+      "category": "rodzina",
+      "sha256": "151b2ccc612b9445da0ba9f494e5199f5bf606f42471d22c33d8212782bed403"
+    },
+    {
+      "id": 290,
+      "category": "praca",
+      "sha256": "c4c8334073fac024280f56806df9593dc271e33c4448eb00ba8a3a6290869aac"
+    },
+    {
+      "id": 332,
+      "category": "szkola",
+      "sha256": "341544f9f81023a0a9f155da114a942cfa6f830744e1630e9a620a14a375ef8b"
+    },
+    {
+      "id": 333,
+      "category": "rodzina",
+      "sha256": "2ba0ba5817206037c7dcfb6a51eebc1d20e61d65fe66c74044e85ed6ec8254fe"
+    },
+    {
+      "id": 346,
+      "category": "szkola",
+      "sha256": "5e7137a7d24dcc04e23813ccc926de9d97bd41581f93223f8b466b68e2907bff"
+    },
+    {
+      "id": 348,
+      "category": "rodzina",
+      "sha256": "cf2b9799ec8ca164eb782fb284995d990e4a774bb03906ab551e3d948e2f0999"
+    },
+    {
+      "id": 364,
+      "category": "sytuacyjne",
+      "sha256": "90597afad05ee3ce964f5ef046db22f176c8670850550253d8f2983a28814f70"
+    },
+    {
+      "id": 381,
+      "category": "szkola",
+      "sha256": "d84dec13070679b553e9b5cab32becbd2bb8bf58e5eebec3748cebac8f195e17"
+    },
+    {
+      "id": 383,
+      "category": "szkola",
+      "sha256": "e2569c925f2b19cbf0fe76ebbd68e9e9c058bdb2a6be0d64910c56258a39c676"
+    },
+    {
+      "id": 400,
+      "category": "szkola",
+      "sha256": "8c7a01fa8725e608a18994e85cedf090e1a0bbafe26b043a2069b983aacdd500"
+    },
+    {
+      "id": 401,
+      "category": "sytuacyjne",
+      "sha256": "355a3cef515dd3c62a57177e648bc37f03c455fc837384fe54231cc3f5998537"
+    },
+    {
+      "id": 409,
+      "category": "sytuacyjne",
+      "sha256": "f20e4cc57de3e5602acf89dd371717bbf2fa9700df328ea0bf70ce6c522b92d8"
+    },
+    {
+      "id": 410,
+      "category": "praca",
+      "sha256": "694368db440b7e4da656b8203b5fb66688b01384ce6c6b22a6688763b90e1049"
+    },
+    {
+      "id": 418,
+      "category": "szkola",
+      "sha256": "2ce36b41ca630fa4ef1b0093e0a261d7932dfe061ec68fc7916e421893562b0d"
+    },
+    {
+      "id": 419,
+      "category": "rodzina",
+      "sha256": "8b0e33943a9b7644515b2438d8dc8e6cf0aa631caec7bc716c7efbbd3f2da782"
+    },
+    {
+      "id": 442,
+      "category": "sytuacyjne",
+      "sha256": "dfc7e3fd9afa3c75be385ffbc3078f38744e55fc930bd89599c740c691acf56f"
+    },
+    {
+      "id": 450,
+      "category": "sytuacyjne",
+      "sha256": "f270f3c910fcb0867e7f0facb110a242418c1141f89e2e5de6f18cffeb9327da"
+    },
+    {
+      "id": 452,
+      "category": "rodzina",
+      "sha256": "300a5ff4d5b4123c3f29e8ae48401c710702ee94c1c7ed58007c576318914fc9"
+    },
+    {
+      "id": 454,
+      "category": "szkola",
+      "sha256": "9cf62929f56a4b9f967dd3b4fc93d494e9f7bdd60ba3fce6ade8a58677bfa8ba"
+    },
+    {
+      "id": 456,
+      "category": "sytuacyjne",
+      "sha256": "fc903d7084a9bad8ee4366d6448d7a6a0ebf536d7606e2b24b6524627e0d911d"
+    },
+    {
+      "id": 462,
+      "category": "sytuacyjne",
+      "sha256": "a3f75c622b9bbead25afa5a7b1c938c2c5743501facaadcacedfd610a3f03055"
+    },
+    {
+      "id": 473,
+      "category": "praca",
+      "sha256": "1d078c539a976c0bd843232214a7a09b0feddd0421dca3ea5d937bb210c8fbca"
+    },
+    {
+      "id": 482,
+      "category": "szkola",
+      "sha256": "e3fb33440c0bc8bcaf1eaecb712ad0a27b16d3a253d962af3b39ef29f2898854"
+    },
+    {
+      "id": 493,
+      "category": "szkola",
+      "sha256": "09abb1d90d67748e3bec85a066c6c95be74c3ff5ae54f0ae37fd57c2805097b3"
+    },
+    {
+      "id": 501,
+      "category": "suchar",
+      "sha256": "488304e6c6748f85921964c9dd224519bb65a1d15c576895fb728a2dd45d361f"
+    },
+    {
+      "id": 511,
+      "category": "suchar",
+      "sha256": "e9fded49472612be4a1c76eb6ee591c84c04769b283e579fbcc0b628ed793b7d"
+    },
+    {
+      "id": 526,
+      "category": "szkola",
+      "sha256": "fa4d0abb1214ab124c1e8ac3655eb4f554d647210e85a176107a0f55d0d0bb75"
+    },
+    {
+      "id": 527,
+      "category": "praca",
+      "sha256": "a2cc1fad9fb821524919854588dfd11ef985dd3750c8434112ad478bf53db45f"
+    },
+    {
+      "id": 544,
+      "category": "sytuacyjne",
+      "sha256": "246a96f80b3228ce9dd0029ceee9aa4c498f2fc20a7604321d0c20401676a54a"
+    },
+    {
+      "id": 545,
+      "category": "szkola",
+      "sha256": "4ca0690c94a936ec404527e8a6796b996a115ea32552cba72b91a5c965bd3387"
+    },
+    {
+      "id": 555,
+      "category": "praca",
+      "sha256": "1701d16c987b63e15c55a67fde266df76e828ade3265335277e9269b0a41d3c0"
+    },
+    {
+      "id": 557,
+      "category": "sytuacyjne",
+      "sha256": "4d0e3087e684195d7ee25be41f72cf403c87bcb631be5e05cf33398df667d4b1"
+    },
+    {
+      "id": 563,
+      "category": "sytuacyjne",
+      "sha256": "be4443819db2cf5267e78f8e9e793d7d9ff53e406af0f1cfd53ccb75486c828e"
+    },
+    {
+      "id": 571,
+      "category": "szkola",
+      "sha256": "052cc01712ae6d10ec9006184672d14b36777ae51ec31d210a9981187669c5fc"
+    },
+    {
+      "id": 572,
+      "category": "sytuacyjne",
+      "sha256": "94c15e0d7623805ce1d0a6e931e52dae0571121c3e41bcb2eced06b3f97800c2"
+    },
+    {
+      "id": 583,
+      "category": "suchar",
+      "sha256": "3f4a4f2dbc32dcc5d6538753e50311c69eb52ab87da881794b0e07b88ba05228"
+    },
+    {
+      "id": 585,
+      "category": "praca",
+      "sha256": "6faf586b040f88e4af3aea041986aee0425a134ec3f4832eed75a8b01e1af565"
+    },
+    {
+      "id": 601,
+      "category": "informatyka",
+      "sha256": "77a0fb01eecff8e8aa7afbb225e3ff13ab498f9f3157f274de53a8c17876a217"
+    },
+    {
+      "id": 654,
+      "category": "informatyka",
+      "sha256": "4c7218d1aae64ed3e81d5341669936a3924f4918f3a94848f30d338c93b40dac"
+    },
+    {
+      "id": 663,
+      "category": "informatyka",
+      "sha256": "96f65c4f9336fc132dc26b2b36186e4d783e408602f2f230b26bf068658dce12"
+    },
+    {
+      "id": 665,
+      "category": "informatyka",
+      "sha256": "6b252d74ae5c7035add752c2a219f40dd105135ff44bbe3ef336832e89acd8cc"
+    },
+    {
+      "id": 675,
+      "category": "sytuacyjne",
+      "sha256": "26a9011d22ccdbbca077747df879203756241c2779dfac66d88fe3119188d371"
+    },
+    {
+      "id": 681,
+      "category": "praca",
+      "sha256": "525620fd5a1b6a9221759b122e25f007bdf23e03384475c6ddaf525e6fa8a39b"
+    },
+    {
+      "id": 689,
+      "category": "rodzina",
+      "sha256": "08a9cbad7cee99a17f31edba718579f3da75b4d4178eef224f1a50d3448b6770"
+    },
+    {
+      "id": 693,
+      "category": "sytuacyjne",
+      "sha256": "c300f28bcac63d28004299522c959ff9403e4869e0105215444c71188a6834f0"
+    },
+    {
+      "id": 696,
+      "category": "suchar",
+      "sha256": "2eed44d1919b77a1ae299bb08954729a7b24ea727b1bb9bebdeae6c17f7842ec"
+    },
+    {
+      "id": 701,
+      "category": "szkola",
+      "sha256": "daad3ce9aed1843a51cd67ab2778b6470f50e30c7d0366d1fea071d7575a8ea3"
+    },
+    {
+      "id": 702,
+      "category": "informatyka",
+      "sha256": "c1db43cbc15e369314512e737833725384178893941821b5239eaba560b27799"
+    },
+    {
+      "id": 733,
+      "category": "sytuacyjne",
+      "sha256": "6304598679bf784cc8b7f530ec3ce42dddf089847e4d01fb486d55d585469fb4"
+    },
+    {
+      "id": 742,
+      "category": "suchar",
+      "sha256": "26e3fde54b0c2c4597665fef7da2ee17c8543d4cc1afd56b3caba39a7ca46835"
+    },
+    {
+      "id": 745,
+      "category": "sytuacyjne",
+      "sha256": "14f7182838e53e7a1f9efc1f552c692243987ad712fbad3a128d2879a35f2685"
+    },
+    {
+      "id": 747,
+      "category": "rodzina",
+      "sha256": "fa31afad0eae867d5783a0f33504726a72c81c789ef1ad43903b5da5d46ad7eb"
+    },
+    {
+      "id": 748,
+      "category": "sytuacyjne",
+      "sha256": "163ef5fec0f0939b579969f4f8f445ebaf9a60d984fe4050b7f492ee3704f0b1"
+    },
+    {
+      "id": 749,
+      "category": "suchar",
+      "sha256": "cd7ed1ce647c6e154dd39d7b4ff66a9fb2502a4b5b33ac0cd01b97393e6f8389"
+    },
+    {
+      "id": 758,
+      "category": "suchar",
+      "sha256": "e201149b2f76af814d9b3d517496ded620e6cc4c2a216507002ee9642a9d2e2e"
+    },
+    {
+      "id": 759,
+      "category": "sytuacyjne",
+      "sha256": "d5b65341d67f0953e7592f4ca16f2dd97f9db66e41880132e938dd8ae6402107"
+    },
+    {
+      "id": 766,
+      "category": "informatyka",
+      "sha256": "bab1c9d48d2932b4c9821cd3571e00970dde1f4e7be422e0c92ac70a647982a9"
+    },
+    {
+      "id": 771,
+      "category": "szkola",
+      "sha256": "042f1c74a17daf9349202187cee4455d5842f26337a6452093406069c0243d5d"
+    },
+    {
+      "id": 777,
+      "category": "rodzina",
+      "sha256": "de64722311ad9c2fa27d15686cd23eb78389ed80c20ba3b729aa7f3360198f9d"
+    },
+    {
+      "id": 778,
+      "category": "sytuacyjne",
+      "sha256": "fe745a9b14ebf833eddf1269db4fd8d6fff71b6f49a17a473fc9b30590f57e2b"
+    },
+    {
+      "id": 780,
+      "category": "sytuacyjne",
+      "sha256": "f795f318f7ba23780469655269bdfebf20216700121d8e381fbe06483e5bc50d"
+    },
+    {
+      "id": 784,
+      "category": "sytuacyjne",
+      "sha256": "5152493865fa5a2bd49553d9c81795591cc420b039b3436e07cdf89cc1c07cde"
+    },
+    {
+      "id": 789,
+      "category": "suchar",
+      "sha256": "46caa5f8ef56658024a8001a8a798cb7384ef0fe915d678ed16741e926ecbc19"
+    },
+    {
+      "id": 790,
+      "category": "informatyka",
+      "sha256": "e1fe10e11c0b421edb4f409fc8b162816ce3186e77fececd535e3cf251e0c108"
+    }
+  ]
+}

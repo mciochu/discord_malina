@@ -5,6 +5,7 @@ import { faq, matchFaq, faqStats } from '../web/brain-faq.js';
 import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
 import { socialPacks } from '../web/brain-social.js';
 import { brainStats, classify } from '../web/brain.js';
+import { jokeStats } from '../src/brain-jokes.js';
 
 test('fixed 106-case conversation audit including unrelated chat and precise guidance', () => {
   const r = evaluate();
@@ -29,7 +30,9 @@ test('all new precise question examples and every variant are valid', () => {
       assert.ok(got === id || (id === 'quiet' && got === 'stop'), s + ': ' + got);
     }
   assert.ok(brainStats.intents >= 61);
-  assert.ok(brainStats.replies >= 1300);
+  // The artificial joke pack has deliberately been replaced by the reviewed local corpus.
+  assert.ok(brainStats.replies + jokeStats.count >= 1300);
+  assert.ok(brainStats.replies >= 1295);
 });
 test('pronouns and elliptical questions only use a matching previous topic', () => {
   for (const [q, faq] of [

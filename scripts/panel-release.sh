@@ -27,7 +27,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }
@@ -67,7 +67,7 @@ sudo -n systemctl restart "$unit"
 sleep 1
 url="https://$host"
 curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/api/session" | grep -Fx '{"loggedIn":false,"oauth":true}'
-for file in app.js natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
+for file in app.js natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
  curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
 done
 test "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$url/auth/discord")" = 303

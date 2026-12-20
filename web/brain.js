@@ -1,3 +1,4 @@
+import { jokeExamples, jokeRequest } from './brain-joke-intent.js';
 // Local, deterministic dialogue policy. No LLM, external API or transcript storage.
 import { fold, recognize } from './natural.js';
 import { responsePacks, extraIntents } from './brain-responses.js';
@@ -193,12 +194,9 @@ export const dialogue = {
       'daj dowcip',
       'powiedz cos smiesznego',
       'chce zart',
+      ...jokeExamples,
     ],
-    [
-      'Mój plan na oszczędzanie primogemów? Nie otwierać ekranu życzeń. Plan zawiódł na pierwszym kroku.',
-      'Najrzadszy artefakt w Teyvacie? Taki, który ulepsza się w statystyki, których potrzebujesz.',
-      'Co mówi gracz przed losowaniem? Tylko jedno. Co mówi po losowaniu? Jeszcze jedno.',
-    ]
+    []
   ),
   compliment: entry(
     [
@@ -483,6 +481,10 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
   const s = norm(text);
   const hit = classify(text);
   if (['stop', 'quiet', 'annoyed_bot'].includes(hit?.intent)) return { intent: 'stop', next: null };
+  const request = jokeRequest(text, previous);
+  if (request) return { intent: 'joke', next: 'joke', jokeCategory: request.category };
+  if (hit?.intent === 'joke') return { intent: 'unknown', next: null };
+
   if (previous.last && hit?.intent === 'repeat')
     return {
       intent: 'repeat',
@@ -548,6 +550,7 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
   };
 }
 export function chooseReply(intent, last, random = Math.random) {
+  if (intent === 'joke') return 'Dowcip losuję z osobnej bazy na Discordzie.';
   const options = dialogue[intent]?.replies ?? fallback;
   const recent = new Set(Array.isArray(last) ? last : [last]);
   const composed = compositions.byIntent[intent];

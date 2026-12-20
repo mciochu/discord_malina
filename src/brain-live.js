@@ -1,15 +1,18 @@
+import { createJokeDeck, localJokes } from './brain-jokes.js';
+import { jokeFollow, jokeRequest } from '../web/brain-joke-intent.js';
 import { Expiring } from './policy.js';
 import { address, planDialogue, chooseReply } from '../web/brain.js';
 import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
 import { fold } from '../web/natural.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
-export function createBrain({ guild, config, allowed, dispatch, random = Math.random }) {
+export function createBrain({ guild, config, allowed, dispatch, random = Math.random, jokes = localJokes }) {
   const memory = new Expiring(1000),
     seen = new Expiring(3000),
     limits = new Expiring(3000),
     busy = new Set(),
     recent = new Expiring(500),
     muted = new Expiring(1000);
+  const jokeDeck = createJokeDeck(jokes);
   const channelFor = (c) => c.brainChannel || c.channels.genshin;
   async function message(m) {
     const c = config();
@@ -144,12 +147,14 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     const follow =
       old?.await &&
       old.await !== 'help' &&
-      (old.await === 'pity'
-        ? /^(?:(?:mam )?\d{1,2}(?: pity)?|nie|nie dzi[eę]ki)$/i
-        : old.await === 'mood'
-          ? /^(?:u mnie )?(?:dobrze|super|git|spoko|świetnie|całkiem dobrze|nieźle|źle|kiepsko|słabo|fatalnie|tak sobie|średnio|nie najlepiej)[!. ]*$/i
-          : /^(?:(?:dawaj|poprosz[eę]|chc[eę]) )?(?:quiz|dru[zż]yn[aeę]|team|wyzwanie)$|^(?:tak|jasne|dobra|nie|nie dzi[eę]ki)$/i
-      ).test(m.content.trim());
+      (old.await === 'joke'
+        ? jokeFollow(a.text) || !!jokeRequest(a.text, old)
+        : (old.await === 'pity'
+            ? /^(?:(?:mam )?\d{1,2}(?: pity)?|nie|nie dzi[eę]ki)$/i
+            : old.await === 'mood'
+              ? /^(?:u mnie )?(?:dobrze|super|git|spoko|świetnie|całkiem dobrze|nieźle|źle|kiepsko|słabo|fatalnie|tak sobie|średnio|nie najlepiej)[!. ]*$/i
+              : /^(?:(?:dawaj|poprosz[eę]|chc[eę]) )?(?:quiz|dru[zż]yn[aeę]|team|wyzwanie)$|^(?:tak|jasne|dobra|nie|nie dzi[eę]ki)$/i
+          ).test(m.content.trim()));
     if (!help && !a.direct && !reply && !follow) return false;
     if (busy.has(k)) return false;
     seen.set(m.id, true, 120000);
@@ -187,6 +192,25 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         return true;
       }
       const p = planDialogue(a.text, old ?? {}, key);
+      if (p.intent === 'joke') {
+        const row = jokeDeck.take(m.channelId, p.jokeCategory, random);
+        const text = row?.text ?? 'Nie mam teraz dostępnego dowcipu w tej kategorii.';
+        const sent = await m.reply({ ...quiet, content: text });
+        if (row)
+          memory.set(
+            k,
+            {
+              version: c.version,
+              await: 'joke',
+              jokeCategory: p.jokeCategory,
+              message: sent?.id,
+              last: text,
+            },
+            120000
+          );
+        else memory.take(k);
+        return true;
+      }
       if (p.intent === 'action') {
         if (key !== 'genshin') {
           const target = c.channels.genshin;
@@ -262,6 +286,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       limits.items.clear();
       recent.items.clear();
       muted.items.clear();
+      jokeDeck.clear();
     },
   };
 }
