@@ -14,3 +14,7 @@ coverage/
 
 # Local dashboard sessions
 sessions.sqlite*
+
+# Enka game metadata cached at runtime
+/enka-gi-v1.json*
+/src/enka-index.json.tmp

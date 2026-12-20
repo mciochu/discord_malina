@@ -62,6 +62,17 @@
   margin: 8px 0 14px;
   color: #ededef;
 }
+.nat-catalog {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #49484f;
+  overflow-wrap: anywhere;
+}
+.nat-catalog .pill {
+  white-space: normal;
+  font-size: 11px;
+}
+.nat-catalog .row,
 .nat-out > .row {
   display: flex;
   align-items: center;

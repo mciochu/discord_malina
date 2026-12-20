@@ -8,6 +8,7 @@ import { genshinCommand, streamCommand } from '../web/command-catalog.js';
 import { registerGenshin, handleGenshin, forgetGenshin } from './genshin.js';
 import { registerStream, handleStream, forgetStream } from './stream-studio.js';
 
+import { startEnkaSync } from './enka-sync.js';
 import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
 import { roomFor, applyChannels } from '../web/genshin-channels.js';
 import { createNatural, canPost } from './natural-live.js';
@@ -133,6 +134,7 @@ client.on(Events.MessageReactionAdd, (r, user) => {
 client.on(Events.Error, () => console.error('Command gateway connection error'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stop(0));
 try {
+  startEnkaSync();
   await client.login(token);
 } catch {
   console.error('Command gateway login failed');

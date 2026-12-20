@@ -110,6 +110,7 @@ guild.inventory.roles.push(
   { id: '623456789012345681', name: 'Martine', permissions: [], editable: false, managed: true, position: 4 }
 );
 import { catalog } from '../web/blueprints.js';
+import { catalogFor } from '../src/enka-sync.js';
 import { previewData, drafts } from '../src/preview.js';
 const storage = drafts();
 for (const m of guild.modules) m.enabled = true;
@@ -143,6 +144,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(
         JSON.stringify({
           ...previewData(guild, storage),
+          enka: { ...catalogFor(fetch).status(), checked: Date.now() },
           natural: {
             version: 0,
             genshin: true,
@@ -287,6 +289,11 @@ try {
       if (name === 'Interakcje') {
         assert.equal(await run('document.querySelectorAll(".nat-map select").length'), 7);
         assert.ok(await run('document.querySelector(".nat-out").innerText.includes("10 godz. 40 min")'));
+        assert.ok(await run('document.querySelector(".nat-catalog").innerText.includes("Sprawdzono")'));
+        await run(
+          'document.querySelector("#natural-input").value="Jaki żywioł ma Columbina?";document.querySelector("#natural-input").dispatchEvent(new Event("input"))'
+        );
+        assert.ok(await run('document.querySelector(".nat-out").innerText.includes("Hydro")'));
         await run(
           'document.querySelector("#natural-input").value="to zwykła rozmowa";document.querySelector("#natural-input").dispatchEvent(new Event("input"))'
         );
@@ -296,6 +303,23 @@ try {
         );
         assert.ok(await run('document.querySelector(".nat-out").innerText.includes("Furina")'));
         assert.ok(await run('document.querySelector(".nat-out").innerText.includes("30.4 CV")'));
+        assert.ok(
+          await run(
+            'document.querySelector(".nat-out").innerText.includes("Golden Troupe  ·  +20".replaceAll("  "," "))'
+          )
+        );
+        await run(
+          'document.querySelector("#natural-room").value="uid";document.querySelector("#natural-room").dispatchEvent(new Event("change"))'
+        );
+        assert.ok(
+          await run('document.querySelector(".nat-out").innerText.includes("Zobacz build prywatnie")')
+        );
+        assert.ok(
+          await run(
+            'Array.from(document.querySelectorAll(".nat-full strong")).some(x=>x.textContent==="Furina")'
+          )
+        );
+        assert.ok(await run('!document.querySelector(".nat-out").innerText.includes("**")'));
         assert.equal(await run('document.querySelectorAll(".nat-layout [data-dirty=true]").length'), 0);
       }
       const layout = await run('document.documentElement.scrollWidth');

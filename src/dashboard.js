@@ -1,5 +1,6 @@
 import {requestMapping,validateMapping} from './natural-config.js';
 import {communityGuild} from '../web/genshin-channels.js';
+import {startEnkaSync,catalogFor} from './enka-sync.js';
 import {profileLookup} from './enka-profile.js';
 import {timingSafeEqual,createHash} from 'node:crypto';
 import http from 'node:http';
@@ -252,7 +253,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
             if(op)return send(res,200,storage.save(guild,input,view.inventory));
             const natural=guild===communityGuild?await mapping({guild,actor,input:null}).catch(()=>null):null;
             requireThat(valid(sid,user),401);
-            return send(res,200,{...previewData(view,storage),natural,monitor:{uptime:Math.round(process.uptime()),samples}});
+            return send(res,200,{...previewData(view,storage),natural,enka:catalogFor(fetch).status(),monitor:{uptime:Math.round(process.uptime()),samples}});
           }
           requireThat(allowed(op,input),403);
         }else requireThat(op!=='draft',404);
@@ -287,6 +288,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
 }
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
+  startEnkaSync();
   const oauth = discordAuth({ origin, clientId, secret });
   const server = createPanel({ origin, clientId, oauth, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>

@@ -164,21 +164,21 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
     return token;
   }
   const profileOf = (u) => store.get(guild, 'genshin-users', u)?.uid;
-  const catalog = async () => (await lookup({ uid: '' })).rows;
+  const catalog = async (refresh = false) => (await lookup({ uid: '', refresh })).rows;
+  async function findName(name, implicit = false) {
+    const rows = await catalog().catch((e) => {
+      if (implicit) return [];
+      throw e;
+    });
+    const match = character(rows, name);
+    if (match || implicit) return match;
+    return character(await catalog(true), name);
+  }
   async function flex(m, hit) {
     const own = profileOf(m.author.id),
       uid = hit.uid ?? own;
     // A possessive like "mój komputer" must never trigger a public profile lookup.
-    if (
-      hit.name &&
-      !character(
-        await catalog().catch((e) => {
-          if (hit.implicit) return [];
-          throw e;
-        }),
-        hit.name
-      )
-    ) {
+    if (hit.name && !(await findName(hit.name, hit.implicit))) {
       if (hit.implicit) return false;
       return m.reply(card(embed('Postać', 'Nie rozpoznaję tej nazwy. Sprawdź pisownię w grze.')));
     }
@@ -271,7 +271,7 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
       return m.reply({ ...payload, ...quiet });
     }
     const info = {};
-    if (type === 'element') info.person = character(await catalog(), hit.name);
+    if (type === 'element') info.person = await findName(hit.name);
     if (type === 'team') info.team = drawTeam(await catalog());
     if (type === 'ranking')
       info.ranking = store

@@ -56,6 +56,21 @@ export const elements = {
   Grass: 'Dendro',
   Rock: 'Geo',
 };
+const weapons = {
+  WEAPON_SWORD_ONE_HAND: 'Miecz',
+  WEAPON_CLAYMORE: 'Miecz dwuręczny',
+  WEAPON_BOW: 'Łuk',
+  WEAPON_POLE: 'Broń drzewcowa',
+  WEAPON_CATALYST: 'Katalizator',
+};
+export function catalogLine(c) {
+  return [c.name, elements[c.element] ?? 'Zmienny żywioł', weapons[c.weapon]].filter(Boolean).join('  ·  ');
+}
+export function searchCharacters(rows, query) {
+  const q = fold(query);
+  const exact = character(rows, query);
+  return rows.filter((x) => x === exact || fold([catalogLine(x), x.element, x.weapon].join(' ')).includes(q));
+}
 export const reactions = {
   hyperbloom:
     'Połącz Hydro z Dendro, a potem traf powstały rdzeń atakiem Electro. Pocisk leci do przeciwnika i zadaje obrażenia Dendro.',
@@ -69,9 +84,11 @@ export const reactions = {
 };
 export function uidFrom(text) {
   return (
-    fold(text).match(
-      /^(?:(?:pokaz (?:mi )?profil(?: uid)?|uid)\s*:?\s+|uid:\s*)?([1-9]\d{8,9})[!?]?$/
-    )?.[1] ?? null
+    fold(text)
+      .replace(/^malina[, ]+/, '')
+      .replace(/[?!.,]+$/, '')
+      .trim()
+      .match(/^(?:(?:pokaz (?:mi )?profil(?: uid)?|uid)\s*:?\s+|uid:\s*)?([1-9]\d{8,9})[!?]?$/)?.[1] ?? null
   );
 }
 export function choice(text, options) {
@@ -81,18 +98,43 @@ export function choice(text, options) {
   return hits.length === 1 ? hits[0] : null;
 }
 export function character(rows, query) {
-  const name = fold(query);
+  const name = fold(query).replaceAll('’', "'").replace(/'a$/, 'a');
+  if (!name) return undefined;
+  if (['traveler', 'traveller', 'podroznik', 'podroznika', 'podrozniczka', 'podrozniczke'].includes(name)) {
+    const variants = rows.filter((x) => ['10000005', '10000007'].includes(String(x.id)));
+    if (variants.length === 1 && !name.startsWith('podroznicz')) return variants[0];
+    const id = name.startsWith('podroznicz') ? '10000007' : name.startsWith('podroznik') ? '10000005' : null;
+    return variants.find((x) => String(x.id) === id);
+  }
   const hits = rows.filter((x) => fold(x.name) === name || String(x.id) === name);
   if (hits.length === 1) return hits[0];
   const aliases = {
-    furine: 'furina',
+    furiny: 'furina',
+    ayaka: 'kamisato ayaka',
+    ayake: 'kamisato ayaka',
+    ayato: 'kamisato ayato',
+    kokomi: 'sangonomiya kokomi',
+    itto: 'arataki itto',
+    sara: 'kujou sara',
+    kuki: 'kuki shinobu',
+    yae: 'yae miko',
+    zhongliego: 'zhongli',
+    yelana: 'yelan',
+    aethera: 'aether',
+    hutao: 'hu tao',
+    childe: 'tartaglia',
     nahide: 'nahida',
     raiden: 'raiden shogun',
     kazuhe: 'kaedehara kazuha',
     kazuha: 'kaedehara kazuha',
     neuvillettea: 'neuvillette',
   };
-  return Object.hasOwn(aliases, name) ? rows.find((x) => fold(x.name) === aliases[name]) : undefined;
+  if (Object.hasOwn(aliases, name)) return rows.find((x) => fold(x.name) === aliases[name]);
+  // Accusative of names ending in -a, including future releases.
+  if (name.length >= 4 && name.endsWith('e')) {
+    const matches = rows.filter((x) => fold(x.name) === name.slice(0, -1) + 'a');
+    if (matches.length === 1) return matches[0];
+  }
 }
 const intent = (type, params = {}) => ({ type, ...params });
 const purposeRules = {
@@ -191,6 +233,7 @@ export function recognize(key, text, context = {}) {
     return null;
   if (context.quizAnswer && key === 'genshin') return intent('answer', { index: context.quizAnswer });
   const s = fold(text)
+    .replaceAll('’', "'")
     .replace(/[?!.,]+$/, '')
     .replace(/^malina[, ]+/, '')
     .trim();

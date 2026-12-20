@@ -1,32 +1,105 @@
+import { catalogFor } from './enka-sync.js';
 import { requireThat } from './policy.js';
+import { bounded } from './enka-catalog.js';
+
 export const validUid = (s) => typeof s === 'string' && /^[1-9]\d{8,9}$/.test(s);
 const safe = (s) =>
   String(s ?? '')
     .replace(/[\x00-\x1f\x7f]/g, '')
     .slice(0, 80);
-const cache = new Map(),
-  pending = new Map();
-let backoff = 0;
+const list = (value) => (Array.isArray(value) ? value.filter((x) => x && typeof x === 'object') : []);
+const positive = (v) => (Number.isSafeInteger(+v) && +v > 0 ? +v : null);
+const numeric = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim())) && Number.isFinite(+v);
+const stat = (v, percent = false) =>
+  !numeric(v) ? null : percent ? Math.round(+v * 1000) / 10 : Math.round(+v);
+
+function equipment(i) {
+  const flat = i.flat ?? {};
+  const type =
+    i.weapon || flat.itemType === 'ITEM_WEAPON'
+      ? 'weapon'
+      : i.reliquary || flat.itemType === 'ITEM_RELIQUARY'
+        ? 'artifact'
+        : 'other';
+  const affix = Object.values(i.weapon?.affixMap ?? {}).filter((x) => numeric(x) && +x >= 0 && +x <= 4);
+  const main = flat.reliquaryMainstat;
+  return {
+    id: positive(i.itemId),
+    type,
+    slot: safe(flat.equipType),
+    rarity: positive(flat.rankLevel),
+    setId:
+      positive(flat.setId) ??
+      positive(safe(flat.icon).match(/(?:^|\/)UI_RelicIcon_(\d+)_\d+(?:\.png)?$/)?.[1]),
+    refinement: affix.length ? 1 + Math.max(...affix) : null,
+    main: main && numeric(main.statValue) ? { name: safe(main.mainPropId), value: +main.statValue } : null,
+    level: positive(i.weapon?.level ?? i.reliquary?.level),
+    stats: [...list(flat.weaponStats), ...list(flat.reliquarySubstats)]
+      .filter((x) => numeric(x.statValue))
+      .slice(0, 6)
+      .map((x) => ({ name: safe(x.appendPropId), value: +x.statValue })),
+  };
+}
+
+function avatar(a) {
+  return {
+    id: positive(a.avatarId ?? a.avatarID),
+    depot: positive(a.skillDepotId),
+    costume: positive(a.costumeId),
+    level: positive(a.propMap?.['4001']?.val) ?? positive(a.propMap?.['4001']?.ival) ?? positive(a.level),
+  };
+}
+function build(a) {
+  const f = a.fightPropMap ?? {};
+  return {
+    ...avatar(a),
+    equipment: list(a.equipList)
+      .slice(0, 6)
+      .map(equipment)
+      .filter((i) => i.type !== 'other'),
+    constellations: Array.isArray(a.talentIdList) ? a.talentIdList.length : a.skillLevelMap ? 0 : null,
+    talents: Object.entries(a.skillLevelMap ?? {})
+      .filter(([id, n]) => positive(id) && positive(n))
+      .slice(0, 12)
+      .map(([id, n]) => ({ id, level: +n })),
+    hp: stat(f[2000]),
+    def: stat(f[2002]),
+    crit: stat(f[20], true),
+    damage: stat(f[22], true),
+    er: stat(f[23], true),
+    atk: stat(f[2001]),
+    em: stat(f[28]),
+  };
+}
+const clients = new WeakMap();
+function client(fetcher) {
+  if (!clients.has(fetcher)) clients.set(fetcher, { cache: new Map(), pending: new Map(), backoff: 0 });
+  return clients.get(fetcher);
+}
+
 export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
   requireThat(validUid(uid));
+  const state = client(fetcher);
+  const { cache, pending } = state;
   const old = cache.get(uid);
   if (old && old.until > now) return old.data;
   if (pending.has(uid)) return pending.get(uid);
-  requireThat(now >= backoff && pending.size < 3, 429);
+  requireThat(now >= state.backoff && pending.size < 3, 429);
   const req = (async () => {
     const r = await fetcher('https://enka.network/api/uid/' + uid, {
-      headers: { 'User-Agent': 'MalinaDiscordBot/1.0 (public Genshin profile viewer)' },
+      headers: { 'User-Agent': 'MalinaDiscordBot/1.1 (public Genshin profile viewer)' },
       signal: AbortSignal.timeout(6000),
       redirect: 'error',
     });
     if (r.status === 429) {
-      backoff = Date.now() + 60000;
+      state.backoff = now + 60000;
       requireThat(false, 429);
     }
-    requireThat(r.ok, 502);
+    requireThat(r.ok, r.status === 404 ? 404 : 502);
     const raw = await bounded(r),
-      p = raw.playerInfo;
-    requireThat(p && typeof p === 'object', 404);
+      p = raw?.playerInfo;
+    requireThat(p && typeof p === 'object' && !Array.isArray(p), 404);
+    requireThat(raw.uid == null || String(raw.uid) === uid, 502);
     const data = {
       uid,
       nickname: safe(p.nickname),
@@ -34,54 +107,14 @@ export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
       world: p.worldLevel ?? null,
       achievements: p.finishAchievementNum ?? null,
       abyss: p.towerFloorIndex ?? null,
-      showcase: (Array.isArray(raw.avatarInfoList) ? raw.avatarInfoList : []).slice(0, 12).map((a) => ({
-        id: a.avatarId ?? a.avatarID,
-        equipment: (Array.isArray(a.equipList) ? a.equipList : []).slice(0, 6).map((i) => ({
-          id: Number(i.itemId) || null,
-          type:
-            i.flat?.itemType === 'ITEM_WEAPON'
-              ? 'weapon'
-              : i.flat?.itemType === 'ITEM_RELIQUARY'
-                ? 'artifact'
-                : 'other',
-          slot: safe(i.flat?.equipType),
-          rarity: Number(i.flat?.rankLevel) || null,
-          setHash: safe(i.flat?.setNameTextMapHash),
-          refinement:
-            i.weapon && Object.keys(i.weapon.affixMap ?? {}).length
-              ? 1 +
-                Math.max(
-                  0,
-                  ...Object.values(i.weapon.affixMap ?? {})
-                    .map(Number)
-                    .filter(Number.isFinite)
-                )
-              : null,
-          main: i.flat?.reliquaryMainstat
-            ? {
-                name: safe(i.flat.reliquaryMainstat.mainPropId),
-                value: Number(i.flat.reliquaryMainstat.statValue) || 0,
-              }
-            : null,
-          hash: safe(i.flat?.nameTextMapHash),
-          level: Number(i.weapon?.level ?? i.reliquary?.level) || null,
-          stats: [...(i.flat?.weaponStats ?? []), ...(i.flat?.reliquarySubstats ?? [])]
-            .slice(0, 6)
-            .map((s) => ({ name: safe(s.appendPropId), value: Number(s.statValue) || 0 })),
-        })),
-        level: Number(a.propMap?.['4001']?.val) || null,
-        constellations: Array.isArray(a.talentIdList) ? a.talentIdList.length : 0,
-        talents: Object.entries(a.skillLevelMap ?? {})
-          .slice(0, 12)
-          .map(([id, level]) => ({ id, level: Number(level) || 0 })),
-        hp: Math.round(a.fightPropMap?.['2000'] || 0),
-        def: Math.round(a.fightPropMap?.['2002'] || 0),
-        crit: Math.round((a.fightPropMap?.['20'] || 0) * 1000) / 10,
-        damage: Math.round((a.fightPropMap?.['22'] || 0) * 1000) / 10,
-        er: Math.round((a.fightPropMap?.['23'] || 0) * 1000) / 10,
-        atk: Math.round(a.fightPropMap?.['2001'] || 0),
-        em: Math.round(a.fightPropMap?.['28'] || 0),
-      })),
+      roster: list(p.showAvatarInfoList)
+        .slice(0, 12)
+        .map(avatar)
+        .filter((a) => a.id),
+      showcase: list(raw.avatarInfoList)
+        .slice(0, 12)
+        .map(build)
+        .filter((a) => a.id),
     };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
     cache.set(uid, { data, until: now + Math.max(60000, Math.min(600000, (Number(raw.ttl) || 60) * 1000)) });
@@ -95,84 +128,68 @@ export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
   }
 }
 
-async function bounded(r) {
-  if (!r.body) return r.json();
-  const chunks = [];
-  let total = 0;
-  for await (const part of r.body) {
-    total += part.length;
-    requireThat(total <= 2 * 1024 * 1024, 502);
-    chunks.push(part);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+export async function characterData(fetcher = fetch) {
+  return catalogFor(fetcher).current();
 }
-let data,
-  promise,
-  retry = 0;
-export async function characterData(fetcher = fetch, now = Date.now()) {
-  if (data?.until > now) return data;
-  if (promise) return promise;
-  if (now < retry) {
-    requireThat(!!data, 503);
-    return data;
-  }
-  promise = (async () => {
-    try {
-      const [characters, labels] = await Promise.all(
-        ['characters', 'loc'].map(async (name) => {
-          const r = await fetcher(
-            'https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store/' + name + '.json',
-            { redirect: 'error', signal: AbortSignal.timeout(6000) }
-          );
-          requireThat(r.ok, 502);
-          return bounded(r);
-        })
-      );
-      const rows = Object.entries(characters)
-        .filter(([id]) => /^\d{7,9}$/.test(id))
-        .slice(0, 600)
-        .map(([id, c]) => ({
-          id,
-          name: safe(labels.en[c.NameTextMapHash] ?? id),
-          element: safe(c.Element),
-          weapon: safe(c.WeaponType),
-          icon:
-            typeof c.SideIconName === 'string' && /^UI_AvatarIcon_Side_[A-Za-z0-9_]+$/.test(c.SideIconName)
-              ? c.SideIconName.replace('_Side_', '_')
-              : null,
-        }));
-      requireThat(rows.length, 502);
-      return (data = { rows, labels: labels.en, updated: now, until: now + 86400000 });
-    } catch (e) {
-      retry = Date.now() + 60000;
-      if (data) return data;
-      throw e;
-    } finally {
-      promise = null;
-    }
-  })();
-  return promise;
+
+function identity(a, dict) {
+  const meta = dict.avatars[a.id + '-' + a.depot] ?? dict.avatars[a.id];
+  return {
+    id: a.id,
+    name: meta?.name ?? 'Postać spoza katalogu',
+    level: a.level,
+    element: meta?.element ?? null,
+    icon: meta?.costumes?.[a.costume] ?? meta?.icon ?? null,
+    order: meta?.order ?? [],
+  };
 }
-export async function profileLookup(input, fetcher = fetch) {
-  const { uid } = input;
+export function localizeProfile(p, dict = catalogFor(fetch).current()) {
+  // Preserve the public showcase order. Hidden builds may still have a visible name and level.
+  const roster = new Map(),
+    builds = new Map();
+  for (const a of p.roster) if (!roster.has(a.id)) roster.set(a.id, a);
+  for (const a of p.showcase) {
+    const base = roster.get(a.id);
+    roster.set(a.id, {
+      ...a,
+      level: a.level ?? base?.level,
+      depot: a.depot ?? base?.depot,
+      costume: a.costume ?? base?.costume,
+    });
+    if (a.equipment.length || a.talents.length || a.hp !== null || a.atk !== null || a.crit !== null)
+      builds.set(a.id, a);
+  }
+  const visible = [],
+    showcase = [];
+  for (const a of [...roster.values()].slice(0, 12)) {
+    const { order, ...person } = identity(a, dict);
+    const b = builds.get(a.id);
+    visible.push({ ...person, constellations: b?.constellations ?? null });
+    if (!b) continue;
+    const ordered = order.map(
+      (id) => b.talents.find((x) => x.id === String(id)) ?? { id: String(id), level: null }
+    );
+    const sorted = ordered.some((t) => t.level != null);
+    showcase.push({
+      ...b,
+      ...person,
+      talents: sorted ? ordered : b.talents,
+      sorted,
+      equipment: b.equipment.map((i) => {
+        if (i.type === 'weapon') return { ...i, name: dict.weapons[i.id] ?? 'Broń spoza katalogu' };
+        const setName = dict.sets[i.setId] ?? '';
+        return { ...i, name: setName || 'Artefakt', setName };
+      }),
+    });
+  }
+  return { ...p, roster: visible, showcase };
+}
+
+export async function profileLookup({ uid, refresh = false }, fetcher = fetch, sync = catalogFor(fetcher)) {
   if (uid === '') {
-    const { rows, updated } = await characterData(fetcher);
+    const { rows, updated } = refresh ? await sync.refresh(true) : sync.current();
     return { rows, updated };
   }
-  requireThat(validUid(uid));
   const p = await enka(uid, { fetcher });
-  const dict = await characterData(fetcher).catch(() => null);
-  return {
-    ...p,
-    showcase: p.showcase.map((a) => ({
-      ...a,
-      name: dict?.rows.find((c) => c.id === String(a.id))?.name || 'ID ' + a.id,
-      icon: dict?.rows.find((c) => c.id === String(a.id))?.icon || null,
-      equipment: a.equipment.map((i) => ({
-        ...i,
-        name: safe(dict?.labels[i.hash] ?? 'ID ' + i.id),
-        setName: safe(dict?.labels[i.setHash] ?? ''),
-      })),
-    })),
-  };
+  return localizeProfile(p, await sync.resolve(p));
 }

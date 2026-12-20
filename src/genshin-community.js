@@ -16,10 +16,11 @@ import { roomByKey } from '../web/genshin-channels.js';
 import { Expiring, requireThat } from './policy.js';
 import { rooms, roomFor, officialLinks } from '../web/genshin-channels.js';
 import { runGenshin } from './genshin.js';
-import { profileLookup } from './enka-profile.js';
+import { profileLookup, validUid } from './enka-profile.js';
 import { openQuiz, answerSlash, handleQuizComponent, forgetQuizParticipant } from './genshin-quiz-live.js';
 import {
   passport,
+  profileMenu,
   eventsCard,
   codesCard,
   handleTools,
@@ -247,7 +248,7 @@ const args = (data) => ({
   getInteger: (k) => data[k] ?? null,
   getBoolean: (k) => data[k] ?? null,
 });
-export async function communityAction(i, store, action, options = i.options) {
+export async function communityAction(i, store, action, options = i.options, lookup = profileLookup) {
   if (action === 'paszport') return passport(store, i.guildId, i.user.id);
   if (action === 'wydarzenia') return withContentAdmin(i, eventsCard(store, i.guildId));
   if (action === 'kody') return withContentAdmin(i, codesCard(store, i.guildId));
@@ -277,19 +278,21 @@ export async function communityAction(i, store, action, options = i.options) {
         content: 'Podaj UID lub zapisz własny profil.',
         components: [row(button('uid', 'Zapisz mój UID'))],
       };
-    const p = await profileLookup({ uid });
+    const p = await lookup({ uid });
     const name = options.getString('postac');
     const chosen = name ? character(p.showcase, name) : p.showcase[0];
-    const choices = p.showcase.filter((c) => c.id && c.name).slice(0, 12);
-    if (!choices.length) return { ...privateReply, content: 'Włącz szczegóły publicznej wizytówki w grze.' };
-    const select = new StringSelectMenuBuilder()
-      .setCustomId(prefix + 'preview-select:' + i.user.id + ':' + uid)
-      .setPlaceholder('Zobacz inną postać')
-      .addOptions(choices.map((c) => ({ label: c.name, value: String(c.id) })));
+    const components = profileMenu(p, uid, i.user.id);
+    if (!components.length)
+      return {
+        ...privateReply,
+        content: 'Brak publicznych buildów. W grze można włączyć szczegóły wizytówki.',
+        embeds: [],
+        components: [],
+      };
     return {
       ...privateReply,
       embeds: [chosen ? buildCard(p, chosen) : embed('Wybierz postać', 'Tej postaci nie ma w wizytówce.')],
-      components: [row(select)],
+      components,
     };
   }
   if (action === 'profil') {
@@ -299,17 +302,14 @@ export async function communityAction(i, store, action, options = i.options) {
         ...passport(store, i.guildId, i.user.id),
         content: 'Najpierw zapisz UID lub podaj numer w komendzie.',
       };
-    const p = await profileLookup({ uid });
+    const p = await lookup({ uid });
     const card = uidPreview(p, uid);
     return {
       ...privateReply,
       embeds: [card],
       components: [
-        row(
-          link('https://enka.network/u/' + uid, 'Pełny profil'),
-          button('passport', 'Ustawienia'),
-          button('build', 'Moje postacie')
-        ),
+        row(link('https://enka.network/u/' + uid, 'Pełny profil'), button('passport', 'Ustawienia')),
+        ...profileMenu(p, uid),
       ],
     };
   }
@@ -324,7 +324,7 @@ export async function communityAction(i, store, action, options = i.options) {
     requireThat(room?.key === 'flex', 403);
     const own = store.get(i.guildId, 'genshin-users', i.user.id)?.uid;
     requireThat(own, 400);
-    const p = await profileLookup({ uid: own });
+    const p = await lookup({ uid: own });
     const name = options.getString('postac', true)?.trim().toLowerCase();
     const c = character(p.showcase, name);
     if (!c)
@@ -397,7 +397,7 @@ export async function communityAction(i, store, action, options = i.options) {
     });
   return null;
 }
-export async function handleCommunityComponent(i, store) {
+export async function handleCommunityComponent(i, store, lookup = profileLookup) {
   if (!i.customId?.startsWith(prefix)) return false;
   if (
     await handleTools(i, store, async (j, s) => {
@@ -429,7 +429,7 @@ export async function handleCommunityComponent(i, store) {
       const uid = store.get(i.guildId, 'genshin-users', i.user.id)?.uid;
       requireThat(uid);
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      const p = await profileLookup({ uid });
+      const p = await lookup({ uid });
       const choices = p.showcase
         .filter((a) => a.id && a.name)
         .slice(0, 25)
@@ -455,11 +455,14 @@ export async function handleCommunityComponent(i, store) {
       });
       return true;
     }
-    if (i.isStringSelectMenu?.() && action === 'preview-select') {
-      const uid = code.split(':')[2];
-      requireThat(id === i.user.id && i.values.length === 1, 403);
-      await i.deferUpdate();
-      const p = await communityAction(i, store, 'build', args({ uid, postac: i.values[0] }));
+    if (i.isStringSelectMenu?.() && ['preview-select', 'showcase-select'].includes(action)) {
+      const first = action === 'showcase-select';
+      const uid = first ? id : code.split(':')[2];
+      requireThat(validUid(uid) && i.values.length === 1 && /^\d{1,10}$/.test(i.values[0]), 400);
+      requireThat(first || id === i.user.id, 403);
+      if (first) await i.deferReply({ flags: MessageFlags.Ephemeral });
+      else await i.deferUpdate();
+      const p = await communityAction(i, store, 'build', args({ uid, postac: i.values[0] }), lookup);
       delete p.flags;
       await i.editReply(p);
       return true;
@@ -599,7 +602,7 @@ export async function handleCommunityComponent(i, store) {
       (room?.key === 'genshin' && ['druzyna', 'postac'].includes(act)) ||
       (['coop', 'pomoc'].includes(act) && room?.key === act && data.opis);
     await i.deferReply(pub ? {} : { flags: MessageFlags.Ephemeral });
-    const result = (await communityAction(i, store, act, opts)) || {
+    const result = (await communityAction(i, store, act, opts, lookup)) || {
       embeds: [embed(formTitle(act), (await runGenshin({ ...i, options: opts }, store, act)).slice(0, 4000))],
       allowedMentions: { parse: [] },
     };

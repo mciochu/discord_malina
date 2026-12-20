@@ -42,6 +42,16 @@ Po włączeniu odpowiednich modułów administrator może tworzyć kategorie ora
 
 Zakres gałęzi rozwojowej i niewykonane punkty: [ROADMAP.md](ROADMAP.md). Nie jest to wydanie produkcyjne.
 
+## Wizytówki Genshin i aktualizacje Enka.Network
+
+W kanale UID można wpisać numer lub „Pokaż profil” i numer. Karta pokazuje publiczne postacie w kolejności z gry. Lista pod kartą otwiera szczegóły wybranego buildu wyłącznie osobie, która jej użyła. Sam podgląd nie zmienia zapisanego UID. Przycisk „To moje konto” zapisuje UID autora zapytania. Wpisanie cudzego UID nie potwierdza własności konta.
+
+Usługa komend i panel sprawdzają [katalog Enka.Network](https://github.com/EnkaNetwork/API-docs/tree/master/store/gi) przy starcie i co godzinę. Po wykryciu brakującej postaci, broni lub zestawu sprawdzają go dodatkowo, najwyżej raz na pięć minut. Pobierają wyłącznie publiczne dane gry. Katalog nie otrzymuje UID ani tekstu z czatu. Profile publiczne są pobierane osobno z Enka.Network i buforowane w pamięci na 1–10 minut.
+
+Każda usługa trzyma własny plik `enka-gi-v1.json` w katalogu stanu. Po pobraniu i sprawdzeniu spójności danych nowa wersja zastępuje poprzednią. Przy problemach z siecią pozostaje ostatni działający katalog, a przy pierwszym uruchomieniu dostępna jest kopia startowa z repozytorium. Ponowna próba nastąpi po pięciu minutach. Panel w sekcji **Interakcje** pokazuje ostatnie sprawdzenie katalogu WWW. W dziennikach obu usług wpisy zaczynają się od `Enka GI`.
+
+Aktualizacje gry nie wymagają wdrożenia bota. Skrypt `node scripts/update-enka.mjs` służy wyłącznie do odświeżenia kopii startowej w repozytorium. Testy `node --test test/enka.test.js` symulują nową wersję gry, awarię, ponowne uruchomienie i równoczesne odczyty.
+
 ## Rozszerzenie dla streamera
 
 Zakres, ograniczenia i konfiguracja: [CREATOR.md](CREATOR.md).

@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  StringSelectMenuBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
@@ -43,6 +44,33 @@ export function parseUidMessage(m) {
 export { uidPreview } from '../web/natural-cards.js';
 import { uidPreview, cleanName } from '../web/natural-cards.js';
 import { uidFrom } from '../web/natural.js';
+export function profileMenu(p, uid, owner = null) {
+  const options = p.showcase
+    ?.filter((c) => c.id && c.name)
+    .slice(0, 12)
+    .map((c) => ({
+      label: cleanName(c.name) || 'Postać',
+      value: String(c.id),
+      description:
+        [
+          c.level && 'Poziom ' + c.level,
+          c.constellations != null && 'C' + c.constellations,
+          cleanName(c.equipment?.find((e) => e.type === 'weapon')?.name),
+        ]
+          .filter(Boolean)
+          .join('  ·  ')
+          .slice(0, 100) || 'Zobacz build',
+    }));
+  if (!options?.length) return [];
+  return [
+    row(
+      new StringSelectMenuBuilder()
+        .setCustomId(prefix + (owner ? 'preview-select:' + owner + ':' : 'showcase-select:') + uid)
+        .setPlaceholder(owner ? 'Zobacz inną postać' : 'Zobacz build prywatnie')
+        .addOptions(options)
+    ),
+  ];
+}
 export async function offerUid(m, store, lookup = profileLookup) {
   const uid = parseUidMessage(m);
   if (!uid) return false;
@@ -50,9 +78,14 @@ export async function offerUid(m, store, lookup = profileLookup) {
   let profile;
   try {
     profile = await lookup({ uid });
-  } catch {
+  } catch (e) {
     await m.reply({
-      content: 'Enka.Network nie zwróciła wizytówki. Sprawdź UID lub spróbuj później.',
+      content:
+        e.status === 404
+          ? 'Nie znalazłam profilu. Sprawdź UID.'
+          : e.status === 429
+            ? 'Enka ma teraz za dużo zapytań. Spróbuj za minutę.'
+            : 'Nie mogę teraz pobrać wizytówki z Enka.Network.',
       allowedMentions: { parse: [], repliedUser: false },
     });
     return true;
@@ -68,7 +101,7 @@ export async function offerUid(m, store, lookup = profileLookup) {
   buttons.push(button('profil', 'Mój profil'), button('build', 'Moje postacie'));
   await m.reply({
     embeds: [card],
-    components: [row(...buttons)],
+    components: [row(...buttons), ...profileMenu(profile, uid)],
     allowedMentions: { parse: [], repliedUser: false },
   });
   return true;

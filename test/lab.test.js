@@ -136,24 +136,27 @@ test('official sources reject substituted origins and ignore scripts, duplicates
   assert.equal(r[0].status, 'needs-review');
 });
 test('Enka metadata joins public characters and equipped item names', async () => {
-  const demo = async (url) =>
-    new Response(
-      JSON.stringify(
-        url.includes('characters.json')
-          ? { 10000001: { NameTextMapHash: 1 } }
-          : url.includes('loc.json')
-            ? { en: { 1: 'Example', 2: 'Weapon' } }
-            : {
-                playerInfo: { nickname: 'Demo' },
-                avatarInfoList: [
-                  { avatarId: 10000001, equipList: [{ itemId: 2, flat: { nameTextMapHash: 2 } }] },
-                ],
-              }
-      )
-    );
+  const demo = async (url) => {
+    assert.equal(url, 'https://enka.network/api/uid/612345678');
+    return Response.json({
+      playerInfo: { nickname: 'Demo' },
+      avatarInfoList: [
+        {
+          avatarId: 10000089,
+          equipList: [
+            {
+              itemId: 11503,
+              weapon: { level: 90 },
+              flat: { itemType: 'ITEM_WEAPON', nameTextMapHash: 'obsolete' },
+            },
+          ],
+        },
+      ],
+    });
+  };
   const p = await profileLookup({ uid: '612345678' }, demo);
-  assert.equal(p.showcase[0].name, 'Example');
-  assert.equal(p.showcase[0].equipment[0].name, 'Weapon');
+  assert.equal(p.showcase[0].name, 'Furina');
+  assert.equal(p.showcase[0].equipment[0].name, 'Freedom-Sworn');
   await assert.rejects(profileLookup({ uid: 'abc' }, demo), { status: 400 });
 });
 test('manual cost calculators, team drawing, byes, limits and duplicate players', () => {

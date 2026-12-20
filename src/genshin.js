@@ -4,6 +4,8 @@ import { slashRegistry } from './slash-registry.js';
 import { compareBuilds, pity, materials, resinTime } from '../web/lab.js';
 import { Expiring, requireThat } from './policy.js';
 import { randomInt } from 'node:crypto';
+import { character, catalogLine, searchCharacters } from '../web/natural.js';
+import { gearLines, buildCard } from '../web/natural-cards.js';
 import { validUid, enka, profileLookup } from './enka-profile.js';
 export { validUid, enka };
 export const quiz = [
@@ -193,8 +195,7 @@ export function genshinArgs(o, action) {
   return key ? o.getString(key) || '' : '';
 }
 const stats = (a) => [a.crit, a.damage, a.er, a.atk, a.em].join(' / ');
-const find = (p, name) =>
-  p.showcase.find((a) => String(a.id) === name || String(a.name ?? '').toLowerCase() === name.toLowerCase());
+const find = (p, name) => character(p.showcase, name);
 export async function runGenshin(i, store, action, lookup = profileLookup) {
   const o = i.options,
     g = i.guildId,
@@ -242,14 +243,9 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
   if (action === 'postac') {
     const q = o.getString('nazwa', true).trim().toLowerCase();
     requireThat(q.length > 0);
-    const { rows } = await lookup({ uid: '' });
-    return (
-      rows
-        .filter((x) => [x.name, x.element, x.weapon].join(' ').toLowerCase().includes(q))
-        .slice(0, 12)
-        .map((x) => x.name + ' • ' + x.element + ' • ' + x.weapon)
-        .join('\n') || 'Nie znaleziono postaci.'
-    );
+    let hits = searchCharacters((await lookup({ uid: '' })).rows, q);
+    if (!hits.length) hits = searchCharacters((await lookup({ uid: '', refresh: true })).rows, q);
+    return hits.slice(0, 12).map(catalogLine).join('\n') || 'Nie znaleziono postaci.';
   }
   if (action === 'porownaj') {
     const a = o.getString('uid-a', true),
@@ -260,6 +256,8 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
     const l = find(left, name),
       r = find(right, name);
     if (!l || !r) return 'Oba profile muszą publicznie udostępniać tę samą postać.';
+    if ([l, r].some((c) => [c.crit, c.damage, c.er, c.atk, c.em].some((n) => n == null)))
+      return 'Brakuje statystyk do porównania obu buildów.';
     return (
       l.name +
       ' • ' +
@@ -293,24 +291,16 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
     rows = name ? [find(p, name)].filter(Boolean) : p.showcase;
   return (
     rows
-      .map(
-        (a) =>
-          a.name +
-          ' • lvl ' +
-          (a.level ?? '—') +
-          '\nCR ' +
-          a.crit +
-          '% • CD ' +
-          a.damage +
-          '% • ER ' +
-          a.er +
-          '% • ATK ' +
-          a.atk +
-          ' • EM ' +
-          a.em +
-          '\n' +
-          a.equipment.map((e) => e.name + ' (lvl ' + (e.level ?? '—') + ')').join(', ')
-      )
+      .map((c) => {
+        const card = buildCard(p, c);
+        const stats = card.fields
+          .slice(0, 3)
+          .map((f) => f.name + ' ' + f.value)
+          .join('  ·  ');
+        return [card.title, card.description, stats, ...c.equipment.map((e) => gearLines(e).label)].join(
+          '\n'
+        );
+      })
       .join('\n\n') || 'Brak publicznego buildu tej postaci. Włącz szczegóły wizytówki w grze.'
   );
 }

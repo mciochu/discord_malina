@@ -21,6 +21,7 @@ const demo = {
       hp: 36120,
       em: 60,
       constellations: 1,
+      sorted: true,
       talents: [{ level: 6 }, { level: 9 }, { level: 10 }],
       equipment: [
         { type: 'weapon', name: 'Fleuve Cendre Ferryman', level: 90, refinement: 5, stats: [] },
@@ -72,7 +73,7 @@ const demo = {
 };
 const opts = ['Electro', 'Cryo', 'Geo'];
 const poll = { id: 'mock', active: true, options: ['Bossy', 'Domeny'] };
-export function simulate(key, text, active = false) {
+export function simulate(key, text, active = false, catalog = demo.showcase) {
   const hit = recognize(key, text, {
     quizAnswer:
       key === 'genshin' && active
@@ -81,7 +82,7 @@ export function simulate(key, text, active = false) {
     poll: active ? poll : null,
   });
   if (!hit) return null;
-  const person = hit.name ? character(demo.showcase, hit.name) : null;
+  const person = hit.name ? character(hit.type === 'element' ? catalog : demo.showcase, hit.name) : null;
   const sample = (data, buttons = []) => ({ data, buttons });
   switch (hit.type) {
     case 'uid':
@@ -90,8 +91,11 @@ export function simulate(key, text, active = false) {
         'Pełny profil',
         'Mój profil',
         'Moje postacie',
+        'Zobacz build prywatnie ▾',
       ]);
     case 'flex':
+      if (!person && character(catalog, hit.name))
+        return sample(basicCard({ type: 'flexList' }), ['Wybierz postać ▾']);
       return person
         ? sample(buildCard(demo, person), hit.uid ? ['Profil'] : ['Profil', 'Porównaj', 'Zgłoś na stream'])
         : hit.implicit
@@ -177,7 +181,7 @@ export function naturalView(ctx) {
   out.setAttribute('aria-live', 'polite');
   const render = () => {
     const k = room.value;
-    const mock = simulate(k, text.value, state.checked);
+    const mock = simulate(k, text.value, state.checked, server.enka?.rows);
     const enabled =
       config &&
       server.natural.channels[k] &&
@@ -201,7 +205,12 @@ export function naturalView(ctx) {
         'div',
         'nat-fields',
         ...data.fields.map((f) =>
-          el('div', f.inline ? '' : 'nat-full', el('strong', '', f.name), el('div', '', f.value))
+          el(
+            'div',
+            f.inline ? '' : 'nat-full',
+            el('strong', '', f.name),
+            el('div', '', ...f.value.split('**').map((v, i) => (i % 2 ? el('strong', '', v) : v)))
+          )
         )
       ),
       data.footer ? el('small', '', data.footer.text) : null
@@ -237,6 +246,20 @@ export function naturalView(ctx) {
   room.onchange = change;
   text.oninput = state.onchange = render;
   change();
+  const catalog = server.enka;
+  const syncStatus =
+    catalog &&
+    (catalog.offline
+      ? 'Kopia lokalna · ponowna próba za kilka minut'
+      : catalog.checked
+        ? 'Sprawdzono ' +
+          new Date(catalog.checked).toLocaleString('pl-PL', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : 'Sprawdzanie aktualizacji…');
   const simulation = box(
     row(title('Symulator czatu'), pill('Bez publikacji', false)),
     note(
@@ -246,7 +269,25 @@ export function naturalView(ctx) {
     field('Wiadomość na Discordzie', text),
     mode,
     out,
-    hints
+    hints,
+    ...(catalog
+      ? [
+          el(
+            'div',
+            'nat-catalog',
+            row(el('strong', '', 'Enka.Network'), pill(syncStatus, !!catalog.checked && !catalog.offline)),
+            note(
+              catalog.rows.length +
+                ' postaci  ·  ' +
+                catalog.weapons +
+                ' broni  ·  ' +
+                catalog.sets +
+                ' zestawów artefaktów'
+            ),
+            note('Malina sprawdza katalog co godzinę i po wykryciu brakujących danych.')
+          ),
+        ]
+      : [])
   );
   if (!config)
     return block(

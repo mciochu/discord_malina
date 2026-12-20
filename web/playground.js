@@ -1,3 +1,5 @@
+import { gearLines } from './natural-cards.js';
+import { catalogLine, searchCharacters, elements } from './natural.js';
 import { adventure, duelPlan, bingoBoard, settle } from './adventure.js';
 import { election, playlist, attend, caseStep } from './events.js';
 import { botMap } from './simulations.js';
@@ -207,12 +209,16 @@ export function playground(ctx, id, get) {
       () => compareBuilds(serialize(left), serialize(right)),
       comparison
     );
+    let request = 0;
     const query = async (value) => {
+      const current = ++request;
       cards.replaceChildren();
       let r;
       try {
         r = await ctx.call('profile', { uid: value });
+        if (current !== request) return;
       } catch (e) {
+        if (current !== request) return;
         if ([401, 403].includes(e.status)) throw e;
         show(
           e.status === 429
@@ -222,12 +228,10 @@ export function playground(ctx, id, get) {
         return;
       }
       if (!value) {
-        const hits = r.rows.filter((c) =>
-          [c.name, c.element, c.weapon].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())
-        );
+        const hits = searchCharacters(r.rows, search.value);
         show(
           'Katalog Enka • ' + new Date(r.updated).toLocaleDateString('pl-PL') + ' • wyniki: ' + hits.length,
-          ...hits.map((c) => c.name + ' • ' + c.element + ' • ' + c.weapon.replace('WEAPON_', ''))
+          ...hits.map(catalogLine)
         );
         return;
       }
@@ -239,35 +243,58 @@ export function playground(ctx, id, get) {
           (r.world ?? '—') +
           ' • osiągnięcia ' +
           (r.achievements ?? '—'),
-        r.showcase.length ? 'Postacie z publicznej wizytówki' : 'Brak publicznych buildów.'
+        (r.roster ?? r.showcase).length ? 'Postacie z publicznej wizytówki' : 'Brak publicznych postaci.'
       );
-      for (const a of r.showcase) {
-        const stats = [a.crit, a.damage, a.er, a.atk, a.em].join(' / ');
-        cards.append(
-          box(
-            title(a.name),
-            note('Poziom ' + (a.level ?? '—')),
-            note(statsNames.map((name, i) => name + ': ' + stats.split(' / ')[i]).join(' • ')),
-            ...a.equipment.map((i) =>
-              el(
-                'details',
-                '',
-                el('summary', '', i.name + ' • ' + (i.level ?? '—')),
-                note(i.stats.map((x) => x.name + ' ' + x.value).join(' • '))
-              )
-            ),
-            row(
-              button('Wstaw do buildu A', () => fill(left, stats.split(' / '))),
-              button('Wstaw do buildu B', () => fill(right, stats.split(' / ')))
+      for (const person of r.roster ?? r.showcase) {
+        const a = r.showcase.find((c) => c.id === person.id);
+        const info = [
+          elements[person.element],
+          person.level && 'Poziom ' + person.level,
+          person.constellations != null && 'C' + person.constellations,
+        ]
+          .filter(Boolean)
+          .join('  ·  ');
+        if (!a) {
+          cards.append(box(title(person.name), note(info), note('Szczegóły buildu niedostępne.')));
+          continue;
+        }
+        const stats = [a.crit, a.damage, a.er, a.atk, a.em];
+        const fields = [
+          title(a.name),
+          note(info),
+          note(
+            ['CR', 'CD', 'ER', 'ATK', 'EM']
+              .map((name, i) => name + ' ' + (stats[i] ?? '—') + (i < 3 && stats[i] != null ? '%' : ''))
+              .join('  ·  ')
+          ),
+        ];
+        if (a.talents?.length)
+          fields.push(note('Talenty bazowe  ·  ' + a.talents.map((t) => t.level ?? '—').join(' / ')));
+        for (const item of a.equipment) {
+          const { slot, label, main, sub } = gearLines(item);
+          fields.push(
+            el(
+              'details',
+              '',
+              el('summary', '', slot + '  ·  ' + label),
+              note([main, sub].filter(Boolean).join('  ·  '))
             )
-          )
-        );
+          );
+        }
+        if (stats.every(Number.isFinite))
+          fields.push(
+            row(
+              button('Wstaw do buildu A', () => fill(left, stats.map(String))),
+              button('Wstaw do buildu B', () => fill(right, stats.map(String)))
+            )
+          );
+        cards.append(box(...fields));
       }
     };
     const profilePanel = panel(
       '1. Profil gracza i katalog postaci',
       note(
-        'Wpisz UID z ekranu gry (nie nazwę Discorda). Enka pobiera tylko publiczną wizytówkę; w grze trzeba udostępnić szczegóły postaci. UID nie trafia do szkicu.'
+        'Wpisz UID z gry. Enka pokazuje publiczne postacie i udostępnione buildy. UID nie trafia do szkicu.'
       ),
       row(
         field('Publiczny UID', uid),
@@ -278,7 +305,7 @@ export function playground(ctx, id, get) {
         )
       ),
       note(
-        'Katalog postaci nie wymaga UID. Możesz wyszukiwać według angielskiej nazwy, żywiołu lub rodzaju broni.'
+        'Katalog aktualizuje się automatycznie. Wpisz nazwę postaci, żywioł lub rodzaj broni. UID nie jest potrzebny.'
       ),
       row(
         field('Nazwa postaci, żywioł lub broń', search),
