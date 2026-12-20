@@ -1,6 +1,7 @@
 import { input, select } from './common.js';
 import { brainStats, planDialogue, chooseReply, address } from './brain.js';
 import { helpPlan, helpAnswer, helpStats } from './brain-help.js';
+import { faqStats } from './brain-faq.js';
 import { purposes, examples, recognize, choice, character } from './natural.js';
 import { basicCard, buildCard, uidPreview, embed } from './natural-cards.js';
 
@@ -172,7 +173,7 @@ export function naturalView(ctx) {
   const room = select(Object.entries(purposes), 'genshin');
   room.id = 'natural-room';
   const text = input(examples.genshin[0], 'text', {
-    maxLength: 160,
+    maxLength: 240,
     id: 'natural-input',
     autocomplete: 'off',
   });
@@ -264,8 +265,19 @@ export function naturalView(ctx) {
             'Malina, co potrafisz?',
             'Malina, nudzi mi się',
             'Malina, opowiedz żart',
+            'Co to jest pity?',
           ]
-        : [...examples[key], 'Nie rozumiem tego bota']
+        : [
+            ...examples[key],
+            'Nie rozumiem tego bota',
+            ...(key === 'uid'
+              ? ['Czy UID to hasło?', 'Gdzie znajdę UID?']
+              : key === 'flex'
+                ? ['Co oznacza CV?']
+                : key === 'coop'
+                  ? ['Czy muszę mieć UID do drużyny?']
+                  : []),
+          ]
       ).map((x) =>
         button(
           x,
@@ -391,7 +403,9 @@ export function naturalView(ctx) {
         helpStats.topics +
         ' tematów pomocy · ' +
         helpStats.replies +
-        ' wyjaśnień. Malina odpowiada na pytania o obsługę także na kanałach funkcyjnych. Pamięć wygasa po 2 minutach; brak zapisu rozmów.'
+        ' wyjaśnień, w tym ' +
+        faqStats.questions +
+        ' szczegółowych pytań. Rozmowa uwzględnia krótkie kontynuacje, a prośba o ciszę zatrzymuje wątek. Kontekst wygasa po 2 minutach; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

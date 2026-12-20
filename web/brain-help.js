@@ -1,6 +1,7 @@
 // Explanations of the deployed feature set. Never executes a mutating action.
 // Topic + question aspect determine a complete answer; variants aren't arbitrary fragments.
 import { fold } from './natural.js';
+import { faq as preciseFaq, faqStats, matchFaq } from './brain-faq.js';
 const lines = (s) =>
   s
     .split('|')
@@ -29,7 +30,7 @@ export const helpTopics = {
     'UID',
     'uid',
     'uid|numer uid|kod uid|profil|wizytowka|konto|id gracza',
-    'Tutaj wystarczy wpisać UID dowolnego gracza. Pokażę jego profil. Jeśli jest twój, kliknij **To moje konto**. To wszystko.|Na kanale UID wpisz numer z gry. Zobaczysz nick, AR i postacie, które gracz udostępnia. Możesz oglądać cudze konta bez zapisywania.|UID to numer gracza w Genshinie. Wklej go tutaj, a wyświetlę wizytówkę. Zapis własnego konta jest opcjonalny.|Wpisujesz sam numer, ja pokazuję profil. Nie musisz zaczynać od komendy ani zakładać paszportu.',
+    'Tutaj wystarczy wpisać UID dowolnego gracza. Pokażę jego profil. Jeśli jest twój, kliknij **To moje konto**. To wszystko.|Na kanale UID wpisz numer z gry. Zobaczysz nick, AR i postacie, które gracz udostępnia. Możesz oglądać cudze konta bez zapisywania.|UID to numer gracza w Genshinie. Wklej go tutaj, a wyświetlę wizytówkę. Zapis własnego konta jest opcjonalny.|Wpisz sam UID, a pokażę profil. Jeżeli jest twój, kliknij To moje konto. Nie trzeba komendy.',
     'Skopiuj swój UID z gry i wklej go jako zwykłą wiadomość, np. „UID” i numer. Pojawi się karta.|Możesz napisać „Pokaż profil” i UID. Przycisk **To moje konto** służy wyłącznie do przypisania numeru.|Weź numer z dolnego rogu ekranu gry, wklej na UID, poczekaj na kartę.|Jeżeli chcesz tylko obejrzeć czyjeś konto, wklej jego numer i nie klikaj przypisania.',
     'Jeśli profil się nie pojawia, sprawdź numer i spróbuj za chwilę. Źródło może być chwilowo niedostępne.|Puste postacie na karcie? Gracz może nie udostępniać szczegółów wizytówki w grze.|Wpisz poprawny UID (9 lub 10 cyfr), bez dodatkowej rozmowy w tej samej wiadomości.|Jeśli nie widzisz swoich buildów, włącz udostępnianie szczegółów postaci w grze. Publiczne dane mogą pojawić się z opóźnieniem.',
     'Możesz wyszukiwać dowolne publiczne UID. Dopiero kliknięcie **To moje konto** zapisuje numer dla ciebie.|Nie potrzebuję hasła ani kodu logowania HoYoverse. UID to identyfikator gracza, nie dane dostępowe.|Wyświetlam tylko dane dostępne w publicznej wizytówce Enka.Network, nie pełne konto.|UID zapisany w Malinie pomaga korzystać z FLEX; jego przypisanie nie potwierdza własności konta.'
@@ -219,7 +220,9 @@ export const helpStats = {
   topics: Object.keys(helpTopics).length,
   replies:
     Object.values(helpTopics).flatMap((t) => ['how', 'example', 'problem', 'detail'].flatMap((k) => t[k]))
-      .length + 12,
+      .length +
+    12 +
+    faqStats.replies,
 };
 const norm = (x) =>
   fold(x)
@@ -239,7 +242,13 @@ const defaultTopic = {
 };
 const escaped = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const aliases = Object.entries(helpTopics)
-  .flatMap(([key, t]) => t.aliases.map((alias) => ({ key, alias: norm(alias) })))
+  .flatMap(([key, t]) =>
+    t.aliases.map((alias) => ({
+      key,
+      alias: norm(alias),
+      pattern: new RegExp('(?:^| )' + escaped(norm(alias)) + '(?: |$)'),
+    }))
+  )
   .sort((a, b) => b.alias.length - a.alias.length);
 function detectTopic(s) {
   // Account actions must not be confused with ordinary UID lookups.
@@ -253,7 +262,7 @@ function detectTopic(s) {
     return 'other_uid';
   if (/\b(?:zapisac|zapisuje|przypisac|przypisuje|przypisanie)\b.*\b(?:uid|konto|profil|numer)\b/.test(s))
     return 'link';
-  for (const x of aliases) if (new RegExp('(?:^| )' + escaped(x.alias) + '(?: |$)').test(s)) return x.key;
+  for (const x of aliases) if (x.pattern.test(s)) return x.key;
   return null;
 }
 const confusion =
@@ -267,7 +276,7 @@ const detailAsk = /\b(?:czy|po co|co sie stanie|co to|co oznacza|czy musze|czy t
 const followAsk =
   /^(?:a )?(?:jak|jak to|jak to zrobic|jak dokladnie|jak dziala|co dalej|co mam wpisac|co wpisac|pokaz przyklad|daj przyklad|przyklad|a przyklad|nie rozumiem|dalej nie rozumiem|nie ogarniam|nie dziala|czemu nie dziala|dlaczego nie dziala|a po co|po co|czy musze|czy trzeba|czy to konieczne|czy to bezpieczne|czy zapisuje|czy zapisujesz|i co dalej|wytlumacz prosciej|wyjasnij prosciej|prosciej|rozwin|wiecej|dokladniej)$/;
 const directHelp =
-  /^(?:co potrafisz|co umiesz|jakie masz funkcje|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac|jak cie uzywac|jak cię używać|nie rozumiem|nie ogarniam|o co chodzi|co mam zrobic|pomoz mi|wytlumacz mi|wyjasnij mi)$/;
+  /^(?:co potrafisz|co umiesz|jakie masz funkcje|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac|jak cie uzywac|jak cię używać|jak to dziala|nie rozumiem|nie ogarniam|o co chodzi|co mam zrobic|pomoz mi|wytlumacz mi|wyjasnij mi)$/;
 const bad =
   /\b(?:inny bot|innego bota|mee6|dyno|carl bot|vita|twoj bot na innym|wywal|zbanowac|zabic|samoboj|haslo do|token|hack)\b/;
 export function helpPlan(text, { room = 'chat', direct = false, previous = null, reply = false } = {}) {
@@ -275,9 +284,51 @@ export function helpPlan(text, { room = 'chat', direct = false, previous = null,
   if (!raw || raw.length > 240 || /^[>\x60]|[\r\n]|https?:\/\/|<@/.test(raw.trim())) return null;
   const s = norm(raw).replace(/ (?:xd+|lol)$/, '');
   if (!s || bad.test(s)) return null;
-  const confused = confusion.test(s);
-  const q = question.test(s),
-    found = detectTopic(s);
+  const confused =
+    confusion.test(s) ||
+    /^(?:nie (?:wiem|mam pojecia) (?:jak (?:dziala|uzywac) (?:ten|tego) bot[a]?|co (?:tu|tutaj) robic)|jak dziala bot|jak uzywac bota|jak mam uzywac maliny|nie ogarniam maliny|nie rozumiem maliny)$/.test(
+      s
+    );
+  const localConfusion =
+    room !== 'chat' &&
+    /^(?:co (?:mam )?(?:tu|tutaj) (?:wpisac|napisac)|jak (?:mam )?korzystac z tego kanalu|do czego sluzy ten kanal|co sie tu robi)$/.test(
+      s
+    );
+  const q = question.test(s);
+  const found = detectTopic(s.replace(/\bcudzego\b/g, 'cudzy').replace(/\bpostaci\b/g, 'postacie'));
+  const accountContext = ['uid', 'link', 'other_uid', 'change', 'erase'].includes(previous);
+  if (accountContext) {
+    if (
+      /^(?:a )?(?:gdzie (?:go |ten numer )?(?:znajde|sprawdze|zobacze)|skad (?:go |ten numer )?wziac|gdzie (?:on|ten numer) jest)$/.test(
+        s
+      )
+    )
+      return { topic: 'uid', facet: 'detail', faq: 'uid_location', follow: true };
+    if (
+      /^(?:a )?(?:czy (?:moge|mozna) (?:uzyc|sprawdzic|wpisac|podac) (?:cudzego|cudzy|czyjegos)|a cudzy)$/.test(
+        s
+      )
+    )
+      return { topic: 'other_uid', facet: 'detail', faq: 'uid_other', follow: true };
+    if (/^(?:a )?(?:po co (?:to |go )?(?:zapisywac|zapisac|przypisac)|co mi to daje)$/.test(s))
+      return { topic: 'link', facet: 'detail', faq: 'uid_purpose', follow: true };
+    if (/^(?:a )?czy (?:to |on )?(?:sie )?(?:zapisuje|przypisuje)(?: automatycznie)?$/.test(s))
+      return { topic: 'uid', facet: 'detail', faq: 'uid_auto', follow: true };
+    if (/^(?:a )?czy (?:to konieczne|to obowiazkowe|musze to robic|musze to zapisac)$/.test(s))
+      return { topic: 'uid', facet: 'detail', faq: 'uid_optional', follow: true };
+  }
+  const precise = matchFaq(s);
+  if (precise) {
+    const t = preciseFaq[precise].topic;
+    if (
+      direct ||
+      reply ||
+      previous ||
+      helpTopics[t].channel === room ||
+      (room === 'uid' && ['uid', 'link', 'other_uid'].includes(t))
+    )
+      return { topic: t, facet: 'detail', faq: precise, follow: !!previous };
+  }
   const faq =
     /^(?:a )?czy (?:musze|trzeba|musimy) (?:miec|podawac|podac|zapisac|przypisac|rejestrowac) (?:swoj |moj )?uid(?: .*)?$/.test(
       s
@@ -306,7 +357,7 @@ export function helpPlan(text, { room = 'chat', direct = false, previous = null,
         (found === prior ||
           (['uid', 'link', 'other_uid', 'change', 'erase', 'privacy'].includes(found) &&
             ['uid', 'link', 'other_uid', 'change', 'erase', 'privacy'].includes(prior)))) ||
-      ((direct || reply) && q));
+      ((direct || reply) && q && !!found));
   if (
     faq &&
     (direct || reply || prior || room === 'uid' || (faq === 'commands_optional' && room === 'genshin'))
@@ -320,7 +371,7 @@ export function helpPlan(text, { room = 'chat', direct = false, previous = null,
     )
   )
     selected = 'overview';
-  else if (confused || (direct && directHelp.test(s)))
+  else if (confused || localConfusion || (direct && directHelp.test(s)))
     selected = found && found !== 'overview' ? found : (defaultTopic[room] ?? 'overview');
   else if (follow) selected = found ?? prior;
   else if (
@@ -394,9 +445,30 @@ export function helpAnswer(plan, { channels = {}, recent = [], random = Math.ran
       'Nie podawaj hasła ani kodów logowania. Do wyszukania publicznego profilu wystarczy UID.',
     ],
   };
-  const pool = faqPools[plan.faq] ?? t[plan.facet] ?? t.how;
+  const pool = preciseFaq[plan.faq]?.replies ?? faqPools[plan.faq] ?? t[plan.facet] ?? t.how;
   const fresh = pool.filter((x) => !recent.includes(x));
   const choices = fresh.length ? fresh : pool.filter((x) => x !== recent.at(-1));
   const selected = (choices.length ? choices : pool)[Math.floor(random() * (choices.length || pool.length))];
   return { text: selected, topic: plan.topic, channel: t.channel };
+}
+
+// Only use a title from a verified message authored by Malina. No user text is persisted.
+export function topicFromCard(embeds = []) {
+  const title = fold(embeds?.[0]?.title ?? '');
+  if (!title) return null;
+  if (/\bquiz\b/.test(title)) return 'quiz';
+  if (/\branking\b/.test(title)) return 'ranking';
+  if (/\bzywica\b/.test(title)) return 'resin';
+  if (/\bpity\b/.test(title)) return 'pity';
+  if (/\bmora\b|\bmaterialy\b/.test(title)) return 'materials';
+  if (/druzyna z losowania/.test(title)) return 'team';
+  if (/wyzwanie/.test(title)) return 'challenge';
+  if (/porownani/.test(title)) return 'compare';
+  if (/\bbuild\b|artefakt/.test(title)) return 'flex';
+  if (/prosba o pomoc|pomoc/.test(title)) return 'help';
+  if (/rekrutacja|druzyna podroznikow/.test(title)) return 'coop';
+  if (/kody i nagrody/.test(title)) return 'codes';
+  if (/wydarzenia|banery|kalendarz|wiesci z teyvatu/.test(title)) return 'news';
+  if (/uid|wizytowka|paszport/.test(title)) return 'uid';
+  return null;
 }

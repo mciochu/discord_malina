@@ -199,7 +199,7 @@ test('contextual self-help understands real-world confusion, question aspects an
     ['Nie rozumiem tego bota', 'uid', null, 'uid', 'how'],
     ['Nie ogarniam tego bota xd', 'flex', null, 'flex', 'how'],
     ['jak to zrobić', 'uid', 'uid', 'uid', 'example'],
-    ['a czy mogę sprawdzić cudzy UID', 'uid', 'uid', 'other_uid', 'how'],
+    ['a czy mogę sprawdzić cudzy UID', 'uid', 'uid', 'other_uid', 'detail'],
     ['jak zapisać konto', 'uid', 'uid', 'link', 'how'],
     ['jak zmienić UID', 'uid', null, 'change', 'how'],
     ['jak usunąć UID', 'uid', null, 'erase', 'how'],
@@ -249,7 +249,7 @@ test('help responds on the UID channel without a mention, continues per person a
   assert.equal(await brain.message(msg('jak to zrobić', { channelId })), true);
   assert.match(messages[1].content, /UID|numer/);
   assert.equal(await brain.message(msg('a czy mogę sprawdzić cudzy UID', { channelId })), true);
-  assert.match(messages[2].content, /kolegi|innych/);
+  assert.match(messages[2].content, /kolegi|innych|cudzy/);
   assert.equal(await brain.message(msg('Nie rozumiem tego bota', { channelId: '999' })), false);
   assert.equal(await brain.message(msg('Malina, hej', { channelId })), false);
   assert.equal(await brain.message(msg('jak działa quiz', { channelId })), false);
@@ -278,6 +278,56 @@ test('short help questions replying to an existing Malina card check the author,
   assert.equal(await brain.message(own), true);
   assert.match(messages[0].content, /UID/);
   assert.equal(await brain.message(msg('daj spokój', { channelId })), true);
+  assert.equal(await brain.message(msg('pokaż przykład', { channelId })), false);
+  brain.clear();
+});
+
+test('multi-turn conversation follows the actual question and respects stop requests', async () => {
+  const { brain, msg, messages, actions, config, other } = setup();
+  assert.equal(await brain.message(msg('Malina, jak się masz?')), true);
+  assert.equal(await brain.message(msg('dobrze', { author: { id: other } })), false);
+  assert.equal(await brain.message(msg('dobrze')), true);
+  assert.match(messages.at(-1).content, /dobrze/i);
+  assert.equal(await brain.message(msg('Malina, nie chcę gadać')), true);
+  assert.equal(await brain.message(msg('Nie rozumiem tego bota')), false);
+  assert.equal(await brain.message(msg('Malina, hej')), true);
+  assert.equal(actions.length, 0);
+  brain.clear();
+});
+test('help identifies the exact bot card and ignores confusion replying to someone else', async () => {
+  const { brain, msg, messages, config } = setup();
+  const channelId = config.channels.genshin;
+  const m = msg('o co chodzi', {
+    channelId,
+    reference: { messageId: 'old-card', channelId },
+    fetchReference: async () => ({
+      author: { id: '999999999999999999' },
+      embeds: [{ title: '✦ Quiz dnia' }],
+    }),
+  });
+  assert.equal(await brain.message(m), true);
+  assert.match(messages[0].content, /quiz|pytani/i);
+  assert.equal(
+    await brain.message(
+      msg('Nie rozumiem tego bota', {
+        channelId,
+        reference: { messageId: 'other-card', channelId },
+        mentions: { repliedUser: { id: '888888888888888888' } },
+      })
+    ),
+    false
+  );
+  brain.clear();
+});
+test('help can repeat and resolve a pronoun, then close politely without new menus', async () => {
+  const { brain, msg, messages, config } = setup();
+  const channelId = config.channels.uid;
+  assert.equal(await brain.message(msg('co mam tu wpisać', { channelId })), true);
+  assert.equal(await brain.message(msg('powtórz', { channelId })), true);
+  assert.equal(messages[0].content, messages[1].content);
+  assert.equal(await brain.message(msg('gdzie go znajdę', { channelId })), true);
+  assert.match(messages.at(-1).content, /dolnym|Paimon/);
+  assert.equal(await brain.message(msg('dzięki', { channelId })), true);
   assert.equal(await brain.message(msg('pokaż przykład', { channelId })), false);
   brain.clear();
 });

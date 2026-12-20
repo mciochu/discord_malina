@@ -1,13 +1,15 @@
 import { Expiring } from './policy.js';
 import { address, planDialogue, chooseReply } from '../web/brain.js';
-import { helpPlan, helpAnswer } from '../web/brain-help.js';
+import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
+import { fold } from '../web/natural.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
 export function createBrain({ guild, config, allowed, dispatch, random = Math.random }) {
   const memory = new Expiring(1000),
     seen = new Expiring(3000),
     limits = new Expiring(3000),
     busy = new Set(),
-    recent = new Expiring(500);
+    recent = new Expiring(500),
+    muted = new Expiring(1000);
   const channelFor = (c) => c.brainChannel || c.channels.genshin;
   async function message(m) {
     const c = config();
@@ -37,6 +39,30 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
     const chat = m.channelId === channelFor(c) && (!mapped || room);
     if (!room && !chat) return false;
+    const addressedOther =
+      m.reference?.messageId &&
+      m.mentions?.repliedUser?.id &&
+      m.mentions.repliedUser.id !== m.client?.user?.id;
+    if (addressedOther && !a.direct) return false;
+    if (muted.get(k) && !a.direct) return false;
+    const currentStop =
+      (a.direct || reply || old) &&
+      /^(?:nie (?:pisz|odpisuj|odpowiadaj|chce rozmawiac|chce gadac|odzywaj sie)|przestan (?:pisac|odpisywac|odpowiadac|gadac)|daj (?:mi )?spokoj|zostaw mnie|nie wtracaj sie|juz wystarczy|skonczmy|za duzo piszesz|spamujesz|za czesto odpowiadasz|przeszkadzasz w rozmowie)[!. ]*$/i.test(
+        fold(a.text)
+      );
+    if (currentStop) {
+      memory.take(k);
+      muted.set(k, true, 600000);
+      if (a.direct && !seen.get(m.id)) {
+        try {
+          seen.set(m.id, true, 120000);
+          limits.hit('stop:' + k, 1, 60000);
+          await m.reply({ ...quiet, content: 'Jasne, kończę rozmowę.' });
+        } catch {}
+      }
+      return true;
+    }
+    if (a.direct) muted.take(k);
     let help = helpPlan(a.text, {
       room: room ?? 'chat',
       direct: a.direct,
@@ -46,36 +72,72 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     // A reply to an existing Malina card can ask how it works, even if the
     // card wasn't created by Brain. Verify its author; don't read histories.
     if (
-      !help &&
       !a.direct &&
       m.reference?.messageId &&
       (!m.reference.channelId || m.reference.channelId === m.channelId) &&
       m.client?.user?.id
     ) {
       const candidate = helpPlan(a.text, { room: room ?? 'chat', direct: true });
-      if (candidate) {
+      if (candidate || help) {
         try {
           limits.hit('reference:' + k, 4, 30000);
-          const author =
-            m.mentions?.repliedUser?.id ??
-            (typeof m.fetchReference === 'function' ? (await m.fetchReference()).author?.id : null);
-          if (author === m.client.user.id) help = candidate;
-        } catch {}
+          let ref = null;
+          const stated = m.mentions?.repliedUser?.id;
+          if (stated && stated !== m.client.user.id) return false;
+          if (typeof m.fetchReference === 'function' && !reply) ref = await m.fetchReference();
+          const author = ref?.author?.id ?? stated;
+          if (author && author !== m.client.user.id) return false;
+          if (author === m.client.user.id) {
+            const cardTopic = topicFromCard(ref?.embeds);
+            if (
+              cardTopic &&
+              /^(?:o co chodzi|jak to dziala|jak to zrobic|co to jest|nie rozumiem|nie ogarniam|co dalej|pokaz przyklad|wytlumacz prosciej|wyjasnij prosciej)[?! .]*$/.test(
+                fold(a.text)
+              )
+            ) {
+              help = helpPlan('jak to zrobic', {
+                room: room ?? 'chat',
+                direct: true,
+                previous: cardTopic,
+                reply: true,
+              });
+            } else if (!help) help = candidate;
+          } else if (!reply) return false;
+        } catch {
+          if (!reply && !a.direct) return false;
+        }
       }
     }
-    const stopHelp =
+    const closeHelp =
       !!old?.helpTopic &&
-      /^(?:nie (?:pisz|odpisuj|odpowiadaj)|przestan (?:pisac|odpisywac|odpowiadac)|daj spokoj|zostaw mnie)[!. ]*$/i.test(
-        a.text
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .trim()
+      /^(?:dzieki|dziekuje|thx|dzieks|juz rozumiem|teraz rozumiem|wszystko jasne|ogarni[eę]te|dzieki juz dziala)[!. ]*$/i.test(
+        fold(a.text)
       );
-    if (stopHelp) {
+    if (closeHelp) {
       memory.take(k);
+      if (typeof m.react === 'function') await m.react('👍').catch(() => {});
+      else await m.reply({ ...quiet, content: 'Nie ma za co.' }).catch(() => {});
       return true;
     }
-    // Outside the designated conversation room, answer only questions about the bot.
+    const repeatHelp =
+      !!old?.helpTopic &&
+      /^(?:powtorz|powtorz to|mozesz powtorzyc|jeszcze raz wyjasnij)[?!. ]*$/.test(fold(a.text));
+    if (repeatHelp) {
+      if (busy.has(k)) return false;
+      busy.add(k);
+      try {
+        seen.set(m.id, true, 120000);
+        limits.hit('u:' + k, 5, 60000);
+        limits.hit('c:' + m.channelId, 12, 60000);
+        const sent = await m.reply({ ...quiet, content: old.last });
+        memory.set(k, { ...old, message: sent?.id }, 120000);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        busy.delete(k);
+      }
+    }
     if (!help && !chat) return false;
     const key = room === 'genshin' ? 'genshin' : 'chat';
     // A short answer is accepted only when we just asked a specific question.
@@ -83,8 +145,10 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       old?.await &&
       old.await !== 'help' &&
       (old.await === 'pity'
-        ? /^(?:mam )?\d{1,2}(?: pity)?$/i
-        : /^(?:quiz|dru[zż]yn[aeę]|team|wyzwanie|dawaj quiz)$/i
+        ? /^(?:(?:mam )?\d{1,2}(?: pity)?|nie|nie dzi[eę]ki)$/i
+        : old.await === 'mood'
+          ? /^(?:u mnie )?(?:dobrze|super|git|spoko|świetnie|całkiem dobrze|nieźle|źle|kiepsko|słabo|fatalnie|tak sobie|średnio|nie najlepiej)[!. ]*$/i
+          : /^(?:(?:dawaj|poprosz[eę]|chc[eę]) )?(?:quiz|dru[zż]yn[aeę]|team|wyzwanie)$|^(?:tak|jasne|dobra|nie|nie dzi[eę]ki)$/i
       ).test(m.content.trim());
     if (!help && !a.direct && !reply && !follow) return false;
     if (busy.has(k)) return false;
@@ -94,11 +158,16 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       limits.hit('u:' + k, 5, 60000);
       limits.hit('c:' + m.channelId, 12, 60000);
       if (help) {
-        const recentKey = m.channelId + ':help:' + help.topic + ':' + help.facet;
+        const recentKey = m.channelId + ':help:' + help.topic + ':' + (help.faq ?? help.facet);
         const used = recent.get(recentKey) ?? [];
         const result = helpAnswer(help, { channels: c.channels, recent: [...used, old?.last], random });
         let text = result.text;
-        if (result.channel !== room) {
+        if (
+          result.channel !== room &&
+          help.topic !== 'overview' &&
+          help.topic !== 'chat' &&
+          help.topic !== 'privacy'
+        ) {
           // Use configured IDs rather than assuming fixed channel names. No cross-channel posts.
           const target = c.channels[result.channel];
           if (target && c.genshin)
@@ -143,11 +212,24 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         recent.set(recentKey, [...used.filter((x) => x !== text), text].slice(-10), 120000);
       }
       const sent = await m.reply({ ...quiet, content: text });
-      if (p.intent === 'stop') memory.take(k);
-      else
+      if (p.intent === 'stop') {
+        memory.take(k);
+        muted.set(k, true, 600000);
+      } else
         memory.set(
           k,
-          { version: c.version, await: p.next, message: sent?.id, last: text },
+          {
+            version: c.version,
+            await:
+              p.next === 'mood' &&
+              !/(?:co tam u ciebie|jak tam|jak u ciebie|jak mija|jak nastroj|jak sie trzymasz|co u was|a u ciebie|co slychac|co u ciebie|jak nas troj)/.test(
+                fold(text)
+              )
+                ? null
+                : p.next,
+            message: sent?.id,
+            last: text,
+          },
           p.next ? 60000 : 120000
         );
       return true;
@@ -159,6 +241,11 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
   }
   return {
     message,
+    awaitingPity(m) {
+      const c = config(),
+        state = memory.get(m.channelId + ':' + m.author.id);
+      return !!(c.brain && state?.version === c.version && state.await === 'pity');
+    },
     forget(m) {
       memory.take(m.channelId + ':' + m.author.id);
     },
@@ -167,12 +254,14 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       seen.prune();
       limits.prune();
       recent.prune();
+      muted.prune();
     },
     clear() {
       memory.items.clear();
       seen.items.clear();
       limits.items.clear();
       recent.items.clear();
+      muted.items.clear();
     },
   };
 }

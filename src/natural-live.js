@@ -303,6 +303,28 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
     const context = { reply: m.reference?.messageId };
     if (key === 'genshin')
       context.quizAnswer = parseQuizText(m, store.get(guild, 'genshin-quiz-live', 'daily'));
+    if (
+      context.quizAnswer &&
+      !m.reference?.messageId &&
+      brain.awaitingPity(m) &&
+      /^[123]$/.test(m.content.trim())
+    ) {
+      // Don't spend a player's only daily quiz attempt on an ambiguous number.
+      try {
+        seen.set(m.id, true, 120000);
+        limits.hit('ambiguous:' + m.author.id, 2, 30000);
+        await m.reply({
+          ...quiet,
+          content:
+            'Chodzi o quiz czy pity? Odpowiedz na kartę quizu albo napisz „mam ' +
+            m.content.trim() +
+            ' pity”.',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
     if (key === 'stream') context.poll = streamState(store, guild)?.poll;
     const hit = recognize(key, m.content, context);
     if (!hit) return brain.message(m);

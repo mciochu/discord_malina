@@ -464,3 +464,20 @@ test('bot confusion on the UID channel is answered without a lookup or command',
   assert.equal(store.get(guild, 'genshin-users', actor), null);
   assert.equal(await engine.message(msg('uid', 'nie rozumiem zadania', other)), false);
 });
+
+test('an ambiguous number during a pity conversation never consumes a daily quiz attempt', async (t) => {
+  const { engine, msg, store, messages } = fixture(t);
+  await engine.message(msg('genshin', 'Quiz', third));
+  await engine.message(msg('genshin', 'Malina, przegrałem 50/50', actor));
+  const number = msg('genshin', '2', actor);
+  assert.equal(await engine.message(number), true);
+  assert.match(messages.at(-1).content, /quiz czy pity/);
+  assert.equal(store.get(guild, 'genshin-quiz', actor), null);
+  assert.equal(await engine.message(number), false);
+  const quizState = store.get(guild, 'genshin-quiz-live', 'daily');
+  assert.equal(
+    await engine.message({ ...msg('genshin', '2', actor), reference: { messageId: quizState.message } }),
+    true
+  );
+  assert.ok(store.get(guild, 'genshin-quiz', actor));
+});

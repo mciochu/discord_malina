@@ -1,6 +1,7 @@
 // Local, deterministic dialogue policy. No LLM, external API or transcript storage.
 import { fold, recognize } from './natural.js';
 import { responsePacks, extraIntents } from './brain-responses.js';
+import { socialPacks, socialAliases } from './brain-social.js';
 const entry = (examples, replies) => ({ examples, replies });
 export const dialogue = {
   hello: entry(
@@ -335,6 +336,11 @@ for (const [intent, record] of Object.entries(extraIntents)) {
   if (Object.hasOwn(dialogue, intent)) throw Error('Duplicate intent: ' + intent);
   dialogue[intent] = entry([...record.examples], [...record.replies]);
 }
+for (const [id, p] of Object.entries(socialPacks)) {
+  if (Object.hasOwn(dialogue, id)) throw Error('Duplicate social intent: ' + id);
+  dialogue[id] = entry(p.examples, p.replies);
+}
+for (const [id, examples] of Object.entries(socialAliases)) dialogue[id].examples.push(...examples);
 // More specific account questions take precedence over the generic profile topic.
 dialogue.profile.examples = dialogue.profile.examples.filter(
   (x) => !['jak zmienic uid', 'jak usunac uid'].includes(x)
@@ -381,18 +387,24 @@ function features(text) {
   return f;
 }
 const index = Object.entries(dialogue).flatMap(([intent, x]) =>
-  x.examples.map((text) => ({ intent, text: norm(text), features: features(text) }))
+  x.examples.map((text) => {
+    const f = features(text);
+    return {
+      intent,
+      text: norm(text),
+      features: f,
+      length: Math.sqrt([...f.values()].reduce((sum, v) => sum + v * v, 0)),
+    };
+  })
 );
-function similarity(a, b) {
-  let shared = 0,
-    aa = 0,
-    bb = 0;
-  for (const [k, v] of a) {
-    aa += v * v;
-    shared += v * (b.get(k) || 0);
+const exactIndex = new Map(),
+  featureIndex = new Map();
+for (const x of index) {
+  if (!exactIndex.has(x.text)) exactIndex.set(x.text, x);
+  for (const [k, v] of x.features) {
+    if (!featureIndex.has(k)) featureIndex.set(k, []);
+    featureIndex.get(k).push([x, v]);
   }
-  for (const v of b.values()) bb += v * v;
-  return aa && bb ? shared / Math.sqrt(aa * bb) : 0;
 }
 export function classify(text) {
   const clean = norm(text);
@@ -406,11 +418,18 @@ export function classify(text) {
     return { intent: 'stop', score: 1 };
   if (/^(?:przegralem|przegralam)\b.*\b50 50\b/.test(clean)) return { intent: 'gacha', score: 1 };
   if (/^(?:wygralem|wygralam)\b.*\b50 50\b/.test(clean)) return { intent: 'win', score: 1 };
-  const exact = index.find((x) => x.text === clean);
+  const exact = exactIndex.get(clean);
   if (exact) return { intent: exact.intent, score: 1 };
   const f = features(clean),
-    scores = new Map();
-  for (const x of index) scores.set(x.intent, Math.max(scores.get(x.intent) || 0, similarity(f, x.features)));
+    scores = new Map(),
+    dots = new Map();
+  const length = Math.sqrt([...f.values()].reduce((sum, v) => sum + v * v, 0));
+  for (const [k, v] of f)
+    for (const [x, w] of featureIndex.get(k) ?? []) dots.set(x, (dots.get(x) || 0) + v * w);
+  for (const [x, dot] of dots) {
+    const score = dot / (length * x.length);
+    scores.set(x.intent, Math.max(scores.get(x.intent) || 0, score));
+  }
   const [first, second] = [...scores].sort((a, b) => b[1] - a[1]);
   if (!first || first[1] < 0.69 || first[1] - (second?.[1] || 0) < 0.09) return null;
   // Safety-sensitive or complex free-form prompts aren't suitable for canned conversational guesses.
@@ -427,19 +446,39 @@ export function address(text, botId) {
   const raw = String(text ?? '').trim();
   const mention = botId && /^\d+$/.test(botId) ? new RegExp('^<@!?' + botId + '>[\\s,!:.-]*', 'i') : null;
   if (mention?.test(raw)) return { direct: true, text: raw.replace(mention, '').trim() };
-  const match = raw.match(/^(?:(?:hej|ej|siema)\s+)?malin[ao](?:[,!:?.-]+\s*|\s+)(.*)$/i);
+  const match = raw.match(
+    /^(?:(?:hej|ej|siema|siemka|hejo)\s+)?malin(?:[ao]|k[ao])(?:[,!:?.-]+\s*|\s+)(.*)$/i
+  );
   if (match && /^malina\s+(?:jest|byla|bedzie|ma|robi|napisala|odpowiada|dziala|potrafi)\b/i.test(fold(raw)))
     return { direct: false, text: raw };
   if (match) return { direct: true, text: match[1].trim() || 'hej' };
-  if (/^malin[ao][?!]?$/i.test(raw)) return { direct: true, text: 'hej' };
-  if (/[, ]malin[ao][?!.,]*$/i.test(raw))
-    return { direct: true, text: raw.replace(/[, ]+malin[ao][?!.,]*$/i, '').trim() };
+  if (/^malin(?:[ao]|k[ao])[?!]?$/i.test(raw)) return { direct: true, text: 'hej' };
+  if (/[, ]malin(?:[ao]|k[ao])[?!.,]*$/i.test(raw))
+    return { direct: true, text: raw.replace(/[, ]+malin(?:[ao]|k[ao])[?!.,]*$/i, '').trim() };
   return { direct: false, text: raw };
 }
 export function planDialogue(text, previous = {}, key = 'genshin') {
   const s = norm(text);
   const hit = classify(text);
-  if (hit?.intent === 'stop') return { intent: 'stop', next: null };
+  if (['stop', 'quiet', 'annoyed_bot'].includes(hit?.intent)) return { intent: 'stop', next: null };
+  if (previous.last && hit?.intent === 'repeat')
+    return {
+      intent: 'repeat',
+      next: previous.await === 'help' ? null : (previous.await ?? null),
+      reply: previous.last,
+    };
+  if (
+    previous.await === 'mood' &&
+    /^(?:u mnie )?(?:dobrze|super|git|spoko|swietnie|calkiem dobrze|niezle)$/.test(s)
+  )
+    return { intent: 'good_day', next: null };
+  if (
+    previous.await === 'mood' &&
+    /^(?:u mnie )?(?:zle|kiepsko|slabo|fatalnie|tak sobie|srednio|nie najlepiej)$/.test(s)
+  )
+    return { intent: 'bad_day', next: null };
+  if (previous.await === 'activity' && hit?.intent === 'yes') return { intent: 'bored', next: 'activity' };
+  if (previous.await === 'pity' && hit?.intent === 'no') return { intent: 'no', next: null };
   if (previous.await === 'pity' && /^(?:mam )?\d{1,2}(?: pity)?$/.test(s)) {
     const have = Number(s.match(/\d+/)[0]);
     if (have < 90)
@@ -474,7 +513,17 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
       return { intent: 'action', action, next: null };
   }
   const intent = hit?.intent ?? 'unknown';
-  return { intent, next: intent === 'bored' ? 'activity' : intent === 'gacha' ? 'pity' : null };
+  return {
+    intent,
+    next:
+      intent === 'bored'
+        ? 'activity'
+        : intent === 'gacha'
+          ? 'pity'
+          : ['mood', 'hello', 'hello_again', 'return'].includes(intent)
+            ? 'mood'
+            : null,
+  };
 }
 export function chooseReply(intent, last, random = Math.random) {
   const options = dialogue[intent]?.replies ?? fallback;
@@ -482,5 +531,36 @@ export function chooseReply(intent, last, random = Math.random) {
   const pool = options.filter((s) => !recent.has(s));
   const list = pool.length ? pool : options.filter((s) => s !== (Array.isArray(last) ? last.at(-1) : last));
   if (!list.length) return options[0];
-  return list[Math.floor(random() * list.length)] ?? list[0];
+  // Casual answers should sound conversational. Keep all curated variants
+  // eligible, but prefer compact, non-meta phrasing over stiff boilerplate.
+  const technical = new Set([
+    'identity',
+    'privacy',
+    'abilities',
+    'profile',
+    'uid_change',
+    'uid_remove',
+    'chat',
+    'preferences',
+    'food',
+    'music',
+  ]);
+  if (technical.has(intent)) return list[Math.floor(random() * list.length)] ?? list[0];
+  const weights = list.map((x) =>
+    Math.max(
+      0.15,
+      (x.length <= 100 ? 1.5 : x.length <= 170 ? 1 : 0.6) *
+        (/\b(?:wirtualn\w*|cyfrow\w*|botow\w*|zaprogramowan\w*|zaakceptowan\w*|odnotowan\w*|w ramach)\b/.test(
+          fold(x)
+        )
+          ? 0.35
+          : 1)
+    )
+  );
+  let draw = random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < list.length; i++) {
+    draw -= weights[i];
+    if (draw < 0) return list[i];
+  }
+  return list.at(-1);
 }
