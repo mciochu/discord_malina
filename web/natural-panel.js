@@ -1,5 +1,6 @@
 import { input, select } from './common.js';
 import { brainStats, planDialogue, chooseReply, address } from './brain.js';
+import { helpPlan, helpAnswer, helpStats } from './brain-help.js';
 import { purposes, examples, recognize, choice, character } from './natural.js';
 import { basicCard, buildCard, uidPreview, embed } from './natural-cards.js';
 
@@ -183,7 +184,10 @@ export function naturalView(ctx) {
   const render = () => {
     const k = room.value;
     let mock = simulate(k, text.value, state.checked, server.enka?.rows);
-    if (!mock && k === 'genshin' && address(text.value).direct) {
+    const addressed = address(text.value);
+    const help = !mock && helpPlan(addressed.text, { room: k, direct: addressed.direct });
+    if (help) mock = { data: embed('Malina', helpAnswer(help, { random: () => 0 }).text), buttons: [] };
+    if (!mock && k === 'genshin' && addressed.direct) {
       const p = planDialogue(address(text.value).text);
       mock = {
         data: embed(
@@ -194,14 +198,17 @@ export function naturalView(ctx) {
       };
     }
     const isBrain =
-      k === 'genshin' &&
-      address(text.value).direct &&
-      !simulate(k, text.value, state.checked, server.enka?.rows);
+      !!help ||
+      (k === 'genshin' &&
+        address(text.value).direct &&
+        !simulate(k, text.value, state.checked, server.enka?.rows));
     const enabled = isBrain
       ? !!(
           config?.brain !== false &&
-          config?.channels.genshin &&
-          (!config.brainChannel || config.brainChannel === config.channels.genshin)
+          (help
+            ? config?.channels[k] && (k === 'stream' ? config.stream : config.genshin)
+            : config?.channels.genshin &&
+              (!config.brainChannel || config.brainChannel === config.channels.genshin))
         )
       : config &&
         server.natural.channels[k] &&
@@ -251,8 +258,14 @@ export function naturalView(ctx) {
     text.value = examples[key][0];
     hints.replaceChildren(
       ...(key === 'genshin'
-        ? [...examples[key], 'Malina, co potrafisz?', 'Malina, nudzi mi się', 'Malina, opowiedz żart']
-        : examples[key]
+        ? [
+            ...examples[key],
+            'Nie rozumiem tego bota',
+            'Malina, co potrafisz?',
+            'Malina, nudzi mi się',
+            'Malina, opowiedz żart',
+          ]
+        : [...examples[key], 'Nie rozumiem tego bota']
       ).map((x) =>
         button(
           x,
@@ -374,7 +387,11 @@ export function naturalView(ctx) {
         brainStats.examples +
         ' przykładów · ' +
         brainStats.replies +
-        ' odpowiedzi. Malina reaguje na swoje imię, wzmiankę i krótkie kontynuacje. Pamięć wygasa po maksymalnie 2 minutach od ostatniej odpowiedzi; brak zapisu rozmów.'
+        ' odpowiedzi rozmownych. ' +
+        helpStats.topics +
+        ' tematów pomocy · ' +
+        helpStats.replies +
+        ' wyjaśnień. Malina odpowiada na pytania o obsługę także na kanałach funkcyjnych. Pamięć wygasa po 2 minutach; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

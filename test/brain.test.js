@@ -190,3 +190,94 @@ test('new reactions remain local to the configured channel and direct address', 
   assert.match(messages[1].content, /Artefakty/);
   brain.clear();
 });
+
+test('contextual self-help understands real-world confusion, question aspects and safe account explanations', async () => {
+  const { helpPlan, helpAnswer, helpTopics, helpStats } = await import('../web/brain-help.js');
+  assert.ok(helpStats.topics >= 20);
+  assert.ok(helpStats.replies >= 350);
+  const samples = [
+    ['Nie rozumiem tego bota', 'uid', null, 'uid', 'how'],
+    ['Nie ogarniam tego bota xd', 'flex', null, 'flex', 'how'],
+    ['jak to zrobić', 'uid', 'uid', 'uid', 'example'],
+    ['a czy mogę sprawdzić cudzy UID', 'uid', 'uid', 'other_uid', 'how'],
+    ['jak zapisać konto', 'uid', 'uid', 'link', 'how'],
+    ['jak zmienić UID', 'uid', null, 'change', 'how'],
+    ['jak usunąć UID', 'uid', null, 'erase', 'how'],
+    ['jak działa quiz', 'genshin', null, 'quiz', 'how'],
+    ['jak porównać buildy', 'flex', null, 'compare', 'how'],
+    ['czemu nie działa FLEX', 'flex', null, 'flex', 'problem'],
+    ['jak dołączyć do drużyny', 'coop', null, 'coop', 'how'],
+    ['jak działa kalendarz', 'nowosci', null, 'news', 'how'],
+  ];
+  for (const [text, room, previous, topic, facet] of samples) {
+    const p = helpPlan(text, { room, previous });
+    assert.equal(p?.topic, topic, text);
+    assert.equal(p?.facet, facet, text);
+    assert.ok(helpAnswer(p, { random: () => 0 }).text.length > 25);
+  }
+  for (const s of [
+    'Furina jest fajna',
+    'nie rozumiem zadania',
+    'jakie są banery',
+    'kto chce pograć',
+    'mam 45 pity',
+    'daj rolę admina',
+    'nie rozumiem tego innego bota',
+    '> Nie rozumiem tego bota',
+    'https://example.com',
+    'nie rozumiem tego bota na innym serwerze',
+  ])
+    assert.equal(helpPlan(s, { room: 'genshin' }), null, s);
+  const uid = helpPlan('czy muszę mieć UID', { room: 'uid' });
+  assert.equal(uid.faq, 'uid_optional');
+  assert.match(helpAnswer(uid, { random: () => 0 }).text, /^Nie\./);
+  const auto = helpPlan('czy zapisujesz UID automatycznie', { room: 'uid' });
+  assert.equal(auto.faq, 'uid_auto');
+  assert.match(helpAnswer(auto, { random: () => 0 }).text, /To moje konto/);
+  const texts = Object.values(helpTopics).flatMap((t) =>
+    ['how', 'example', 'problem', 'detail'].flatMap((k) => t[k])
+  );
+  assert.ok(texts.every((x) => x.length <= 400 && !/<@|@everyone|@here/.test(x)));
+  assert.ok(new Set(texts).size >= 350);
+});
+test('help responds on the UID channel without a mention, continues per person and respects configured scope', async () => {
+  const { brain, msg, messages, config, other } = setup();
+  const channelId = config.channels.uid;
+  assert.equal(await brain.message(msg('Nie rozumiem tego bota', { channelId })), true);
+  assert.match(messages[0].content, /UID.*To moje konto/);
+  assert.equal(await brain.message(msg('jak to zrobić', { channelId, author: { id: other } })), false);
+  assert.equal(await brain.message(msg('jak to zrobić', { channelId })), true);
+  assert.match(messages[1].content, /UID|numer/);
+  assert.equal(await brain.message(msg('a czy mogę sprawdzić cudzy UID', { channelId })), true);
+  assert.match(messages[2].content, /kolegi|innych/);
+  assert.equal(await brain.message(msg('Nie rozumiem tego bota', { channelId: '999' })), false);
+  assert.equal(await brain.message(msg('Malina, hej', { channelId })), false);
+  assert.equal(await brain.message(msg('jak działa quiz', { channelId })), false);
+  assert.equal(await brain.message(msg('Malina, jak działa quiz', { channelId })), true);
+  assert.match(messages.at(-1).content, new RegExp(config.channels.genshin));
+  config.brain = false;
+  assert.equal(await brain.message(msg('Nie rozumiem tego bota', { channelId })), false);
+  brain.clear();
+});
+
+test('short help questions replying to an existing Malina card check the author, never another bot', async () => {
+  const { brain, msg, messages, config } = setup();
+  const channelId = config.channels.uid;
+  const reference = { messageId: 'old-card', channelId };
+  const other = msg('o co chodzi', {
+    channelId,
+    reference,
+    mentions: { repliedUser: { id: '888888888888888888' } },
+  });
+  assert.equal(await brain.message(other), false);
+  const own = msg('o co chodzi', {
+    channelId,
+    reference,
+    mentions: { repliedUser: { id: '999999999999999999' } },
+  });
+  assert.equal(await brain.message(own), true);
+  assert.match(messages[0].content, /UID/);
+  assert.equal(await brain.message(msg('daj spokój', { channelId })), true);
+  assert.equal(await brain.message(msg('pokaż przykład', { channelId })), false);
+  brain.clear();
+});

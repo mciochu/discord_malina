@@ -453,3 +453,14 @@ test('Brain integrates with the existing natural router without replacing game t
   assert.equal(await engine.message(msg('genshin', 'Jak działa Hyperbloom?', other)), true);
   assert.equal(messages.length, 3);
 });
+
+test('bot confusion on the UID channel is answered without a lookup or command', async (t) => {
+  const { engine, msg, messages, store } = fixture(t);
+  assert.equal(await engine.message(msg('uid', 'Nie rozumiem tego bota')), true);
+  assert.match(messages[0].content, /UID/);
+  assert.equal(await engine.message(msg('uid', 'jak to zrobić')), true);
+  assert.match(messages[1].content, /UID|numer/);
+  assert.equal(await engine.message(msg('uid', 'a czy mogę sprawdzić cudzy UID')), true);
+  assert.equal(store.get(guild, 'genshin-users', actor), null);
+  assert.equal(await engine.message(msg('uid', 'nie rozumiem zadania', other)), false);
+});

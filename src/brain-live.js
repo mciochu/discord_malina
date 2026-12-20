@@ -1,5 +1,6 @@
 import { Expiring } from './policy.js';
 import { address, planDialogue, chooseReply } from '../web/brain.js';
+import { helpPlan, helpAnswer } from '../web/brain-help.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
 export function createBrain({ guild, config, allowed, dispatch, random = Math.random }) {
   const memory = new Expiring(1000),
@@ -14,7 +15,6 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       !c ||
       c.brain !== true ||
       m.guildId !== guild ||
-      m.channelId !== channelFor(c) ||
       !allowed(m.channel) ||
       !m.author?.id ||
       m.author.bot ||
@@ -33,21 +33,90 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       old = saved?.version === c.version ? saved : null;
     const a = address(m.content, m.client?.user?.id);
     const reply = !!old?.message && m.reference?.messageId === old.message;
-    const key = m.channelId === c.channels.genshin && c.genshin ? 'genshin' : 'chat';
+    const mapped = Object.keys(c.channels).find((k) => c.channels[k] && c.channels[k] === m.channelId);
+    const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
+    const chat = m.channelId === channelFor(c) && (!mapped || room);
+    if (!room && !chat) return false;
+    let help = helpPlan(a.text, {
+      room: room ?? 'chat',
+      direct: a.direct,
+      previous: old?.helpTopic,
+      reply,
+    });
+    // A reply to an existing Malina card can ask how it works, even if the
+    // card wasn't created by Brain. Verify its author; don't read histories.
+    if (
+      !help &&
+      !a.direct &&
+      m.reference?.messageId &&
+      (!m.reference.channelId || m.reference.channelId === m.channelId) &&
+      m.client?.user?.id
+    ) {
+      const candidate = helpPlan(a.text, { room: room ?? 'chat', direct: true });
+      if (candidate) {
+        try {
+          limits.hit('reference:' + k, 4, 30000);
+          const author =
+            m.mentions?.repliedUser?.id ??
+            (typeof m.fetchReference === 'function' ? (await m.fetchReference()).author?.id : null);
+          if (author === m.client.user.id) help = candidate;
+        } catch {}
+      }
+    }
+    const stopHelp =
+      !!old?.helpTopic &&
+      /^(?:nie (?:pisz|odpisuj|odpowiadaj)|przestan (?:pisac|odpisywac|odpowiadac)|daj spokoj|zostaw mnie)[!. ]*$/i.test(
+        a.text
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+      );
+    if (stopHelp) {
+      memory.take(k);
+      return true;
+    }
+    // Outside the designated conversation room, answer only questions about the bot.
+    if (!help && !chat) return false;
+    const key = room === 'genshin' ? 'genshin' : 'chat';
     // A short answer is accepted only when we just asked a specific question.
     const follow =
       old?.await &&
+      old.await !== 'help' &&
       (old.await === 'pity'
         ? /^(?:mam )?\d{1,2}(?: pity)?$/i
         : /^(?:quiz|dru[zż]yn[aeę]|team|wyzwanie|dawaj quiz)$/i
       ).test(m.content.trim());
-    if (!a.direct && !reply && !follow) return false;
+    if (!help && !a.direct && !reply && !follow) return false;
     if (busy.has(k)) return false;
     seen.set(m.id, true, 120000);
     busy.add(k);
     try {
       limits.hit('u:' + k, 5, 60000);
       limits.hit('c:' + m.channelId, 12, 60000);
+      if (help) {
+        const recentKey = m.channelId + ':help:' + help.topic + ':' + help.facet;
+        const used = recent.get(recentKey) ?? [];
+        const result = helpAnswer(help, { channels: c.channels, recent: [...used, old?.last], random });
+        let text = result.text;
+        if (result.channel !== room) {
+          // Use configured IDs rather than assuming fixed channel names. No cross-channel posts.
+          const target = c.channels[result.channel];
+          if (target && c.genshin)
+            text = text.replace(/^Tutaj /, 'Na kanale UID ') + '\nKanał: <#' + target + '>';
+          else
+            text =
+              text.replace(/^Tutaj /, 'Na kanale UID ') +
+              '\nTa funkcja nie jest obecnie przypisana do aktywnego kanału.';
+        }
+        recent.set(recentKey, [...used.filter((x) => x !== result.text), result.text].slice(-10), 120000);
+        const sent = await m.reply({ ...quiet, content: text });
+        memory.set(
+          k,
+          { version: c.version, await: 'help', helpTopic: help.topic, message: sent?.id, last: result.text },
+          120000
+        );
+        return true;
+      }
       const p = planDialogue(a.text, old ?? {}, key);
       if (p.intent === 'action') {
         if (key !== 'genshin') {
