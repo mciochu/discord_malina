@@ -16,7 +16,7 @@ const guild = '123456789012345678',
   clientId = '456789012345678901';
 const host = 'malina.test',
   origin = 'https://' + host;
-async function fixture(t, { sessionPath, identity } = {}) {
+async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview=true, draftPath } = {}) {
   const calls = [];
   const oauth = {
     ready: () => true,
@@ -32,11 +32,11 @@ async function fixture(t, { sessionPath, identity } = {}) {
     calls.push(req);
     if (req.op === 'guilds') return { ids: [guild], clientId };
     if (req.guild !== guild) throw new Failure(403);
-    return { ok: true };
+    return {ok:true,id:guild,modules:[],inventory:{channels:[],roles:[]}};
   };
   let server;
   async function start() {
-    server = createPanel({ origin, clientId, oauth, bot, sessionPath });
+    server = createPanel({ origin, clientId, oauth, bot, sessionPath, relayKey, relayGuild, preview, draftPath });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
   }
@@ -398,4 +398,59 @@ test('temporary Discord refresh outage does not delete the remembered session', 
   assert.equal((await http('/api/session', { cookie })).status, 502);
   oauth.refresh = async () => ({ access: 'fresh', refresh: 'new', accessUntil: Date.now() + 3600000 });
   assert.equal((await http('/api/session', { cookie })).json().loggedIn, true);
+});
+
+test('roadmap endpoints are protected by live authorization and CSRF',async t=>{
+  const {http,login}=await fixture(t);
+  const {cookie,csrf}=await login();
+  for(const op of ['automation','archive','community','moderation','permissions','members','servertools','bulk','templates','rules','undo','audit-page','snapshot-download','member-lookup','discord-audit','job-cancel','onboarding','activity','automod','automod-list','music','economy','migration-seed']){
+    const path='/api/guilds/'+guild+'/'+op;
+    assert.equal((await http(path,{body:{}})).status,401);
+    assert.equal((await http(path,{cookie,body:{}})).status,403);
+    assert.equal((await http('/api/guilds/'+other+'/'+op,{cookie,csrf,body:{}})).status,403);
+  }
+});
+
+test('stream relay uses its own secret, cannot select guild or use administrator operations',async t=>{
+  const key='a'.repeat(48);
+  const {http,calls}=await fixture(t,{relayKey:key,relayGuild:guild,preview:false});
+  const path='/api/stream-relay';
+  assert.equal((await http(path,{body:{action:'state'}})).status,403);
+  const headers={authorization:'Bearer '+key};
+  assert.equal((await http(path,{body:{action:'state',guild:other},headers})).status,400);
+  assert.equal((await http(path,{body:{action:'state'},headers})).status,200);
+  assert.equal(calls.at(-1).op,'stream-feed-state');
+  assert.equal(calls.at(-1).guild,guild);
+  assert.equal((await http('/api/guilds/'+guild+'/toggle',{body:{id:'genshin',enabled:true},headers})).status,401);
+});
+
+import {catalog} from '../web/blueprints.js';
+test('preview API is scoped, versioned, checks revoked membership and only asks for views',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-draft-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {http,login,calls,oauth,restart}=await fixture(t,{draftPath:join(dir,'config.db'),relayKey:'X'.repeat(48),relayGuild:guild});
+ const credentials=await login();
+ const path='/api/guilds/'+guild;
+ const body={module:'onboarding',version:0,values:Object.fromEntries(catalog.onboarding.fields.map(f=>[f.key,f.value]))};
+ const post=(op,b=body,auth=credentials)=>http(path+'/'+op,{...auth,body:b});
+ assert.equal((await post('draft',body,{})).status,401);
+ assert.equal((await post('draft',body,{cookie:credentials.cookie})).status,403);
+ assert.equal((await http('/api/guilds/'+other+'/draft',{...credentials,body})).status,403);
+ for(const op of ['onboarding','migration-seed','rules','automation','archive','permissions','music','economy','automod','genshin','stream-studio','members','moderation'])assert.equal((await post(op)).status,403,op);
+ assert.equal((await post('toggle',{id:'onboarding',enabled:true})).status,403);
+ assert.equal((await post('structure',{action:'drag'})).status,403);
+ assert.equal((await post('announcements',{embed:{}})).status,403);
+ assert.equal((await http('/api/stream-relay',{body:{action:'state'}})).status,404);
+ assert.equal((await post('draft',{...body,enabled:true})).status,400);
+ assert.equal((await post('draft')).json().version,1);
+ assert.equal((await post('draft')).status,409);
+ await restart();
+ const auth=await login();
+ const view=(await http(path,auth)).json();
+ assert.equal(view.preview,true);
+ assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,17);
+ assert.deepEqual(view.drafts.onboarding.values,body.values);
+ oauth.guilds=async()=>[];
+ assert.equal((await post('draft',{...body,version:1},auth)).status,403);
+ assert.ok(calls.every(r=>['view','guilds'].includes(r.op)));
 });

@@ -36,6 +36,19 @@ export async function action({ guild, input, access, actor }) {
     });
     return 'Przeniesiono kanał';
   }
+  if(input.action==='drag') {
+    exact(input,['action','channel','neighbor','position','neighborPosition','parentId']);
+    requireThat(snowflake(input.channel)&&snowflake(input.neighbor)&&input.channel!==input.neighbor);
+    const channels=await guild.channels.fetch();
+    const c=access.check(channels.get(input.channel)),other=access.check(channels.get(input.neighbor));
+    const all=[...channels.values()].filter(Boolean).map(x=>({id:x.id,parentId:x.parentId,position:x.rawPosition,type:T[x.type]}));
+    const current=all.find(x=>x.id===c.id);
+    const group=siblings(all,current);
+    requireThat((c.parentId??null)===input.parentId&&group.some(x=>x.id===other.id)&&c.rawPosition===input.position&&other.rawPosition===input.neighborPosition&&c.rawPosition!==other.rawPosition,409);
+    await access.parent(input.parentId);
+    await c.setPosition(other.rawPosition,{reason});
+    return 'Przeciągnięto kanał';
+  }
   exact(input, ['action', 'channel', 'neighbor', 'position', 'neighborPosition', 'parentId', 'direction']);
   requireThat(
     input.action === 'reorder' &&

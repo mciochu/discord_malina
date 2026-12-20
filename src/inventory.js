@@ -30,6 +30,7 @@ export async function inspect(client, id) {
       maxBitrate: g.maximumBitrate,
     },
     permissions: me.permissions.toArray(),
+    emojis:[...(g.emojis?.cache?.values()||[])].filter(e=>e.available!==false).map(e=>({id:e.id,name:e.name,animated:e.animated})),
     channels: [...channels.values()].filter(Boolean).map((c) => {
       const p = c.permissionsFor(me);
       return {
@@ -45,6 +46,7 @@ export async function inspect(client, id) {
         view: !!p?.has(PermissionsBitField.Flags.ViewChannel),
         history: !!p?.has(PermissionsBitField.Flags.ReadMessageHistory),
         send: !!p?.has(PermissionsBitField.Flags.SendMessages),
+        overwrites: [...(c.permissionOverwrites?.cache?.values() ?? [])].map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield.toString(),deny:o.deny.bitfield.toString()})),
       };
     }),
     roles: [...roles.values()].filter(Boolean).map((r) => ({

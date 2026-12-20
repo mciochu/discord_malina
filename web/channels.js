@@ -1,3 +1,4 @@
+import {channelPermissions} from './suite.js';
 import { arrange, siblings, category, voice } from '../src/channel-order.js';
 import { channelTypes, channelIcon, input, select, patch } from './common.js';
 const selections = new Map(),
@@ -94,6 +95,32 @@ export function channelWorkspace(ctx) {
     renderTree();
     renderDetail();
   }
+  let dragged=null;
+  function enableDrop(node,c,group=false) {
+    if(!canArrange||!c.view||!c.manage)return;
+    node.draggable=true;
+    node.ondragstart=e=>{dragged=c;e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move';};
+    node.ondragend=()=>{dragged=null;};
+    node.ondragover=e=>{if(dragged&&dragged.id!==c.id){e.preventDefault();e.dataTransfer.dropEffect='move';}};
+    node.ondrop=async e=>{
+      e.preventDefault();e.stopPropagation();
+      const from=dragged;dragged=null;
+      if(!from||from.id===c.id)return;
+      try{
+        if(server.preview){
+          const move=group&&!category(from)&&from.parentId!==c.id;
+          if(!move&&!siblings(items,from).some(x=>x.id===c.id))return toast("Wybierz kategorię lub kanał tego samego typu.",true);
+          const values={target:from.id,role:"",category:move?c.id:from.parentId??"",plan:move?"Przenieś":"Uporządkuj",name:from.name,position:move?0:c.position};
+          return navigate("Zasoby","layout",values);
+        }
+        if(group&&!category(from)&&from.parentId!==c.id){
+          if(confirm('Przenieść '+from.name+' do '+c.name+' bez zmiany uprawnień?'))await save('structure',{action:'move',channel:from.id,parentId:c.id,previousParentId:from.parentId??null},'Przeniesiono kanał.');
+        }else if(siblings(items,from).some(x=>x.id===c.id)){
+          if(confirm('Przenieść '+from.name+' na pozycję '+c.name+'?'))await save('structure',{action:'drag',channel:from.id,neighbor:c.id,position:from.position,neighborPosition:c.position,parentId:from.parentId??null},'Zmieniono kolejność.');
+        }else toast('Przeciągnij kanał na nagłówek kategorii lub kanał tego samego typu.',true);
+      }catch{toast('Nie udało się przenieść kanału. Odśwież widok.',true);}
+    };
+  }
   function node(c) {
     const b = button('', () => selectChannel(c), 'tree-channel' + (c.id === selected?.id ? ' current' : ''));
     b.replaceChildren(
@@ -103,6 +130,7 @@ export function channelWorkspace(ctx) {
     );
     if (c.id === selected?.id) b.setAttribute('aria-current', 'true');
     b.title = channelTypes[c.type] || c.type;
+    enableDrop(b,c);
     return b;
   }
   function renderTree() {
@@ -145,6 +173,7 @@ export function channelWorkspace(ctx) {
         'tree-category' + (cat.id === selected?.id ? ' current' : '')
       );
       if (cat.id === selected?.id) catButton.setAttribute('aria-current', 'true');
+      enableDrop(catButton,cat,true);
       out.push(
         el(
           'section',
@@ -316,6 +345,8 @@ export function channelWorkspace(ctx) {
         )
       );
     }
+    const matrix=server.preview?button('Sprawdź uprawnienia kanału',()=>navigate('Uprawnienia','permissions',{target:c.id})):channelPermissions(ctx,c);
+    if(matrix)cards.push(matrix);
     detail.replaceChildren(...cards);
   }
   query.oninput = renderTree;

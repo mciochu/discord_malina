@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Run as the project owner. Only the explicit activate step uses sudo.
+set -euo pipefail
+mode=${1:?stage or activate}
+sha=${2:?reviewed commit hash}
+host=${3:?https host name}
+[[ $sha =~ ^[0-9a-f]{40}$ && $host =~ ^[a-z0-9.-]+$ && $host != -* ]]
+test "$(git rev-parse "$sha^{tree}")" = "$(git rev-parse HEAD^{tree})"
+test -z "$(git status --porcelain)"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+base=/opt/malina-panel/releases
+dest=$base/$sha
+unit=malina-dashboard.service
+override=/etc/systemd/system/$unit.d/40-preview.conf
+node=/usr/local/lib/malina/node
+list=(web package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js)
+if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
+mkdir "$tmp/site"
+git archive "$sha" -- "${list[@]}" | tar -xf - -C "$tmp/site"
+test ! -e "$tmp/site/src/index.js"
+(cd "$tmp/site"; "$node" --input-type=module <<'JS'
+import {createPanel} from './src/dashboard.js';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+const web=createPanel({origin:'https://staging.invalid',clientId:'123456789012345678',oauth:{ready:()=>true},bot:()=>{throw Error('no bot in staging')}});
+web.listen(0,'127.0.0.1');
+await once(web,'listening');
+const {request}=await import('node:http');
+for(const path of ['/','/app.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+ const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
+ assert.equal(status,200,path);
+}
+web.close();
+JS
+)
+echo "Standalone WWW smoke passed for $sha"
+if [[ $mode == stage ]];then exit 0;fi
+[[ $mode == activate ]]
+test "$(git ls-remote --heads origin refs/heads/malina/panel-preview|cut -f1)" = "$sha"
+active=$(readlink /srv/malina/active)
+bot=$(systemctl show discord-bot -p MainPID --value)
+test "$bot" -gt 0
+systemctl is-active --quiet "$unit"
+printf '[Service]\nExecStart=\nExecStart=%s %s/src/dashboard.js\n' "$node" "$dest" >"$tmp/preview.conf"
+if [[ -f $override ]];then
+ grep -Eq '^ExecStart=/usr/local/lib/malina/node /opt/malina-panel/releases/[a-f0-9]{40}/src/dashboard.js$' "$override"
+ cp "$override" "$tmp/prev"
+fi
+test ! -e "$dest"
+sudo -n install -d -o root -g root -m 755 "$base" "$(dirname "$override")" "$dest"
+# Source only contains a fixed list of tracked files. Never copy secrets or bot code.
+sudo -n cp -R --no-preserve=mode,ownership "$tmp/site/." "$dest/"
+sudo -n chmod -R u=rwX,go=rX "$dest"
+diff -qr "$tmp/site" "$dest"
+rollback(){
+ echo 'Web check failed. Restoring previous web launch configuration.' >&2
+ if [[ -f $tmp/prev ]];then sudo -n install -m 644 "$tmp/prev" "$override";else sudo -n rm -f -- "$override";fi
+ sudo -n systemctl daemon-reload
+ sudo -n systemctl restart "$unit"
+}
+trap 'trap - ERR; rollback; exit 1' ERR
+sudo -n install -o root -g root -m 644 "$tmp/preview.conf" "$override"
+sudo -n systemctl daemon-reload
+sudo -n systemctl restart "$unit"
+url="https://$host"
+curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/api/session" | grep -Fx '{"loggedIn":false,"oauth":true}'
+for file in app.js blueprints.js drafts.js simulations.js playground.js drafts.css assets/malina.png;do
+ curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
+done
+test "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$url/auth/discord")" = 303
+test "$(curl -sS --max-time 8 -H "Origin: $url" -H 'Content-Type: application/json' --data '{}' -o /dev/null -w '%{http_code}' "$url/api/guilds/123456789012345678/draft")" = 401
+test "$(curl -sS --max-time 8 -H "Origin: $url" -H 'Content-Type: application/json' --data '{}' -o /dev/null -w '%{http_code}' "$url/api/stream-relay")" = 404
+test "$(readlink /srv/malina/active)" = "$active"
+test "$(systemctl show discord-bot -p MainPID --value)" = "$bot"
+systemctl is-active "$unit" discord-bot malina-https
+trap - ERR
+echo "WWW OK. Bot PID $bot unchanged. Active release $active unchanged."

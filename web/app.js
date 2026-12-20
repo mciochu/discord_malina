@@ -1,3 +1,12 @@
+import {catalog} from './blueprints.js';
+import {draftView,historySearch} from './drafts.js';
+let preferred,seed;
+function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany szkicu?')}
+window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
+import {onboardingView,activityView,automodView,musicView,migrationView,economyView} from './replacement.js';
+import {creatorView} from './creator.js';
+import {templates} from '../src/templates.js';
+import { suiteView, permissionAudit, auditHistory, memberTools, discordAudit, serverTools, batchTools, ruleTools } from './suite.js';
 import { character } from './common.js';
 import { channelWorkspace } from './channels.js';
 import { roleWorkspace, guildSettings } from './admin.js';
@@ -40,7 +49,33 @@ const cast = {
   Bezpieczeństwo: ['Judgement', 'judgement', 'Kontrola dostępu, uprawnienia i ochrona serwera.'],
   Ustawienia: ['Justice', 'justice', 'Dopasuj podstawowe zasady działania serwera.'],
 };
-const castOrder = ['Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia'];
+Object.assign(icons,{
+  Archiwum:'M3 4h18v5H3z M5 9v12h14V9 M10 13h4',
+  Laboratorium:'M9 3h6 M10 3v7L4 20h16l-6-10V3',
+  Moderacja:icons.Bezpieczeństwo,
+  Tawerna:'M4 3h12v18H4z M16 6h4v8h-4',
+  Gaming:'M4 8h16l2 10H2z M8 10v6 M5 13h6 M16 12h1 M19 15h1', Społeczność:'M8 5a4 4 0 1 1 0 8a4 4 0 1 1 0-8 M2 21v-3q6-5 12 0v3 M17 6a3 3 0 1 1 0 6 M16 16q6 0 6 5'
+});
+Object.assign(cast,{
+  Archiwum:['Azazel','azazel','Kopie struktury i odwracalne zmiany.'],
+  Laboratorium:['Loremaster','loremaster','Harmonogram i kontrola stanu bota.'],
+  Moderacja:['Judgement','judgement','Bezpieczeństwo i odpowiedzialna moderacja.'],
+  Tawerna:['Cerberus','cerberus','Chaos, wyzwania i kolekcjonowanie.'],
+  Gaming:['Malina','malina','Wybierz następną grę.'], Społeczność:['Justice','justice','Pokoje, zgłoszenia i role społeczności.']
+});
+Object.assign(icons,{Genshin:icons.Gaming,'TikTok LIVE':icons.Ogłoszenia});
+Object.assign(cast,{Genshin:['Malina','malina','Centrum Teyvatu.'],'TikTok LIVE':['Azazel','azazel','Studio streamera i głosowania.']});
+Object.assign(icons,{Skarbiec:icons.Moduły,Migracja:icons.Moduły,Powitania:icons.Role,'Aktywność':icons.Historia,Muzyka:'M9 18V5l12-2v13 M9 18a3 3 0 1 1-3-3 M21 16a3 3 0 1 1-3-3'});
+Object.assign(cast,{Skarbiec:['Lucifer','lucifer','Waluta, sklep i kolekcje.'],Migracja:['Lucifer','lucifer','Zastępowanie pozostałych botów bez zmiany serwera.'],Powitania:['Pandemonica','pandemonica','Powitania, weryfikacja i wybór ról.'],'Aktywność':['Justice','justice','Poziomy, logi, wyróżnienia i konkursy.'],Muzyka:['Malina','malina','Statystyki muzyczne i propozycje utworów.']});
+Object.assign(cast,{
+ Uprawnienia:['Judgement','judgement','Sprawdź, co dają wybrane role.'],
+ AutoMod:['Cerberus','cerberus','Próba filtrów na własnych przykładach.'],
+ Wydarzenia:['Justice','justice','Spotkania, ankiety i konkursy.'],
+ Przygody:['Malina','malina','Przygotuj bohatera i wyślij go na wyprawę próbną.'],
+ Zasoby:['Pandemonica','pandemonica','Zaplanuj zmiany i przygotuj materiały.']
+});
+Object.assign(icons,{Uprawnienia:icons.Role,AutoMod:icons.Bezpieczeństwo,Wydarzenia:icons.Historia,Przygody:icons.Gaming,Zasoby:icons.Archiwum});
+const castOrder = ['Uprawnienia','AutoMod','Wydarzenia','Przygody','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Tawerna','Gaming','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja','Skarbiec'];
 const tabs = ['Przegląd', ...castOrder];
 const sectionDescription = {
   Przegląd: 'Stan serwera, aktywne funkcje i ostatnie zmiany.',
@@ -53,9 +88,12 @@ const sectionDescription = {
   Ustawienia: 'Dostosuj podstawowe ustawienia Discorda.',
 };
 const navGroups = [
-  ['Serwer', ['Przegląd', 'Kanały', 'Role', 'Ustawienia']],
-  ['Automatyzacja', ['Ogłoszenia', 'Moduły']],
-  ['Administracja', ['Historia', 'Bezpieczeństwo']],
+  ['Serwer', ['Przegląd', 'Kanały', 'Role','Uprawnienia', 'Ustawienia','Zasoby']],
+  ['Automatyzacja', ['Ogłoszenia', 'Laboratorium','Moduły']],
+  ['Administracja', ['Historia', 'Bezpieczeństwo','Moderacja','AutoMod','Archiwum','Migracja']],
+  ['Społeczność',['Powitania','Aktywność','Społeczność','Wydarzenia','Muzyka']],
+  ['Rozrywka',['Tawerna','Skarbiec','Przygody','Gaming']],
+  ['Studio twórcy',['Genshin','TikTok LIVE']],
 ];
 
 const moduleCast = {
@@ -66,8 +104,10 @@ const moduleCast = {
   structure: 'Kanały',
   roles: 'Role',
   settings: 'Ustawienia',
+  archive:'Archiwum', automation:'Laboratorium', community:'Tawerna', moderation:'Moderacja', permissions:'Role', members:'Moderacja',servertools:'Społeczność',bulk:'Laboratorium',templates:'Laboratorium',rules:'Laboratorium',genshin:'Genshin',onboarding:'Powitania',activity:'Aktywność',automod:'Bezpieczeństwo',music:'Muzyka',economy:'Skarbiec','stream-studio':'TikTok LIVE',
 };
 function context() {
+  const guild=server.id;
   return {
     el,
     block,
@@ -83,6 +123,7 @@ function context() {
     save,
     toast,
     navigate,
+    call:(op,body)=>api('/api/guilds/'+guild+'/'+op,body),
   };
 }
 
@@ -279,6 +320,10 @@ async function load(id, fresh = false) {
 }
 async function save(op, body, msg) {
   if (busy || !server) return;
+  if (body.changes && body.previous) {
+    const preview=Object.keys(body.changes).map(k=>k+': '+String(body.previous[k])+' → '+String(body.changes[k])).join('\n');
+    if(!confirm('Podgląd zmian:\n'+preview+'\n\nZapisać?')) return;
+  }
   busy = true;
   const id = server.id;
   try {
@@ -288,11 +333,17 @@ async function save(op, body, msg) {
       if (op === 'announcements') tab = 'Historia';
       await load(id);
     }
+  } catch(e) {
+    if(e.status!==403)throw e;
+    try{if(server?.id===id)await load(id);toast('Operacja niedozwolona. Sprawdź uprawnienia Maliny i ustawienia modułu.',true);}
+    catch(err){issue(err);}
   } finally {
     busy = false;
   }
 }
-function navigate(name) {
+function navigate(name,id,values) {
+  if(!leaveDraft())return;
+  preferred=id;seed=values;
   tab = name;
   draw();
 }
@@ -302,6 +353,7 @@ function draw({ preserveScroll = false } = {}) {
   selector.setAttribute('aria-label', 'Serwer');
   for (const g of session.guilds) selector.add(new Option(g.name, g.id, false, g.id === server.id));
   selector.onchange = async () => {
+    if(!leaveDraft()){selector.value=server.id;return;}
     const id = selector.value;
     selector.disabled = true;
     tab = tabs[0];
@@ -343,14 +395,25 @@ function draw({ preserveScroll = false } = {}) {
     Kanały: channels,
     Role: roles,
     Ogłoszenia: announcements,
-    Historia: historyView,
-    Bezpieczeństwo: security,
+    Historia: () => server.preview?historySearch(context()):block(historyView(),auditHistory(context()),discordAudit(context())),
+    Bezpieczeństwo: () => server.preview?security():block(security(),automodView(context())),
     Moduły: modules,
     Ustawienia: settings,
+    Migracja:()=>migrationView(context()),
+    Skarbiec:()=>economyView(context()),
+    Powitania:()=>onboardingView(context()),
+    'Aktywność':()=>activityView(context()),
+    Muzyka:()=>musicView(context()),
+    Genshin:()=>creatorView(context(),'Genshin'),
+    'TikTok LIVE':()=>creatorView(context(),'TikTok LIVE'),
+    Społeczność:()=>serverTools(context()),
+    ...Object.fromEntries(['Archiwum','Laboratorium','Moderacja','Tawerna','Gaming'].map(k=>[k,()=>k==='Moderacja'?block(suiteView(context(),k),memberTools(context())):k==='Laboratorium'?block(suiteView(context(),k),batchTools(context(),templates),ruleTools(context())):suiteView(context(),k)])),
   };
-  const content = el('div', 'chapter-content', view[tab]());
+  const draft=Object.values(catalog).some(d=>d.section===tab);
+  const content = el('div','chapter-content',draft&&(server.preview||!view[tab])?draftView(context(),tab,preferred,seed):view[tab]());
+  seed=undefined;
   content.id = 'chapter-workspace';
-  const refresh = button('Odśwież', () => load(server.id, true), 'secondary page-refresh', 'Odśwież');
+  const refresh = button('Odśwież', () => leaveDraft()&&load(server.id, true), 'secondary page-refresh', 'Odśwież');
   const pageHead = el(
     'div',
     'page-head',
@@ -359,7 +422,7 @@ function draw({ preserveScroll = false } = {}) {
       'page-head-copy',
       el('div', 'breadcrumb', server.name, el('span', '', '/'), tab),
       el('h1', '', tab),
-      note(sectionDescription[tab])
+      note(sectionDescription[tab] || cast[tab][2])
     ),
     refresh
   );
@@ -387,6 +450,7 @@ function draw({ preserveScroll = false } = {}) {
   root.replaceChildren(el('div', 'workbench off-frame', sidebar, el('div', 'workbench-body', top, main)));
   document.title = tab + ' • Malina';
   const selected = menu.querySelector('.selected');
+  if(selected&&menu.scrollHeight>menu.clientHeight)menu.scrollTop=selected.getBoundingClientRect().top-menu.getBoundingClientRect().top-menu.clientHeight/2;
   if (selected && typeof selected.scrollIntoView === 'function' && menu.scrollWidth > menu.clientWidth)
     selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   window.scrollTo(0, scrollY);
@@ -426,7 +490,7 @@ function overview() {
       title('Stan modułów'),
       button('Zarządzaj', () => navigate('Moduły'), 'ghost')
     ),
-    ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
+    ...server.modules.filter(m=>!m.preview).map((m) => row(el('strong', '', m.name), state(m)))
   );
   return block(
     el(
@@ -442,6 +506,7 @@ function overview() {
       )
     ),
     shortcuts,
+    server.preview?box(row(title('Pracownia Maliny'),pill('Discord OFF',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Migracja','TikTok LIVE','Genshin','Moduły'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
     el('div', 'activity', modulesSummary, historyView(4)),
     server.administrator ? warning() : null
   );
@@ -455,7 +520,7 @@ function state(m) {
 function modules() {
   const groups = new Map();
   for (const m of server.modules) {
-    const section = moduleCast[m.id] || 'Moduły';
+    const section = (m.preview && catalog[m.id]?.section)||moduleCast[m.id] || 'Moduły';
     if (!groups.has(section)) groups.set(section, []);
     groups.get(section).push(m);
   }
@@ -477,6 +542,7 @@ function modules() {
       ),
       note('Moduły zapisu wymagają włączonego przeglądu serwera.')
     ),
+    server.preview?box(title('Dodatkowe narzędzia'),note('Tylko szkice. Włączenie na Discordzie jest zablokowane.'),row(...Object.entries(catalog).filter(([id])=>!server.modules.some(m=>m.id===id)).map(([id,d])=>button(d.name,()=>navigate(d.section,id))))):null,
     ...[...groups].map(([section, entries]) =>
       el(
         'section',
@@ -489,6 +555,7 @@ function modules() {
           section !== 'Moduły' ? button('Otwórz', () => navigate(section), 'ghost') : null
         ),
         ...entries.map((m) => {
+          if(m.preview)return el('div','module-control',el('div','module-copy',el('strong','',m.name),note(m.description)),el('div','module-switch-row',pill('Discord OFF',false),button(server.drafts[m.id]?'Edytuj szkic':'Konfiguruj',()=>navigate(section,m.id))));
           const toggle = button(
             '',
             () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
@@ -535,8 +602,17 @@ function announcements() {
   for (const c of textChannels().filter((c) => c.send && c.view)) select.add(new Option('# ' + c.name, c.id));
   if (!select.options.length) return box(note('Brak kanałów tekstowych z uprawnieniami do wysyłania.'));
   message.oninput = () => (preview.textContent = message.value);
-  return box(
-    field('Kanał', select),
+  const embedTitle=el('input');embedTitle.maxLength=256;embedTitle.placeholder='Tytuł';
+  const embedText=el('textarea');embedText.maxLength=4096;embedText.rows=5;
+  const embedColor=el('input');embedColor.type='color';embedColor.value='#ca203c';
+  const embedPreview=el('div','preview',el('strong','','Tytuł'),el('p','','Treść'));
+  const updateEmbed=()=>embedPreview.replaceChildren(el('strong','',embedTitle.value||'Tytuł'),el('p','',embedText.value||'Treść'));
+  embedTitle.oninput=embedText.oninput=updateEmbed;
+  const embedBox=box(title('Konstruktor embedów'),field('Tytuł',embedTitle),field('Treść',embedText),field('Kolor',embedColor),title('Podgląd'),embedPreview,
+    button('Opublikuj embed',()=>{if(!embedTitle.value.trim()||!embedText.value.trim())return toast('Uzupełnij tytuł i treść.',true);
+      if(confirm('Opublikować embed na '+select.selectedOptions[0].text+'?'))return save('announcements',{channel:select.value,embed:{title:embedTitle.value,description:embedText.value,color:parseInt(embedColor.value.slice(1),16)}},'Opublikowano embed.');},'primary'));
+  return block(box(
+    field('Kanał publikacji', select),
     field('Wiadomość (do 2000 znaków)', message),
     title('Podgląd tekstu'),
     preview,
@@ -554,7 +630,7 @@ function announcements() {
       },
       'primary'
     )
-  );
+  ),server.preview?button('Przygotuj szkic embeda',()=>navigate('Zasoby','post')):embedBox);
 }
 function historyView(count = 50) {
   return box(
@@ -588,6 +664,7 @@ function security() {
       button('Wyloguj się', logout)
     ),
     server.administrator ? warning() : null,
+    server.preview?button('Otwórz macierz uprawnień',()=>navigate('Uprawnienia')):permissionAudit(context()),
     box(
       title('Uprawnienia Maliny'),
       note(server.inventory?.permissions.join(' · ') || 'Włącz przegląd serwera, aby odczytać uprawnienia.')

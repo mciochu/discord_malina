@@ -1,3 +1,4 @@
+import {legacy} from './scope.js';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,7 +54,8 @@ export async function loadModules(path) {
 }
 
 export class ModuleHost {
-  constructor(client, store) {
+  constructor(client, store, {preview=true}={}) {
+    this.preview=preview;
     this.client = client;
     this.store = store;
     this.modules = [];
@@ -67,7 +69,7 @@ export class ModuleHost {
     const settings = this.store.settings(id);
     return this.modules.map((m) => ({
       ...m,
-      enabled: Object.hasOwn(settings, m.id) ? settings[m.id] : m.defaultOn === true,
+      enabled: (!this.preview || legacy.includes(m.id)) && (Object.hasOwn(settings, m.id) ? settings[m.id] : m.defaultOn === true),
     }));
   }
   list(id) {

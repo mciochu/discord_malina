@@ -1,9 +1,11 @@
+import {timingSafeEqual,createHash} from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realpathSync } from 'node:fs';
-import { release } from './module-host.js';
+import {drafts,previewData} from './preview.js';
+import {allowed} from './scope.js';
 import { botCall } from './ipc.js';
 import { Sessions } from './sessions.js';
 import { discordAuth } from './oauth.js';
@@ -24,8 +26,10 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ...['common', 'channels', 'admin'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ['/src/templates.js', ['../src/templates.js', 'text/javascript']],
   ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
+  ['/drafts.css',['drafts.css','text/css']],
   ['/workspace.css', ['workspace.css', 'text/css']],
   ...['pandemonica', 'cerberus', 'lucifer', 'azazel', 'judgement', 'loremaster', 'justice'].map((name) => [
     '/assets/' + name + '.png',
@@ -62,9 +66,10 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:' }) {
+export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
+  const storage=preview?drafts(draftPath):null;
   const sessions = new Sessions(sessionPath),
     flows = new Expiring(),
     limits = new Expiring(10000);
@@ -112,7 +117,22 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
         requireThat(get || post || (head && assets.has(path)), 405);
         if ((get || head) && assets.has(path)) {
           const [file, type] = assets.get(path);
-          return send(res, 200, await readFile(join(await release(), 'web', file)), type);
+          return send(res, 200, await readFile(join(import.meta.dirname,'..','web',file)), type);
+        }
+        if(path==='/api/stream-relay'){
+          requireThat(!preview,404);
+          requireThat(post&&typeof relayKey==='string'&&relayKey.length>=32&&snowflake(relayGuild),404);
+          const hash=v=>createHash('sha256').update(v).digest();
+          requireThat(typeof req.headers.authorization==='string'&&timingSafeEqual(hash(req.headers.authorization),hash('Bearer '+relayKey)),403);
+          limits.hit('stream-relay',120);
+          const body=await readBody(req,30000);
+          requireThat(body&&typeof body==='object'&&!Array.isArray(body));
+          if(body.action==='state'){
+            requireThat(Object.keys(body).length===1);
+            return send(res,200,await bot({op:'stream-feed-state',guild:relayGuild}));
+          }
+          if(body.action==='signal')return send(res,200,await bot({op:'stream-signal',guild:relayGuild,input:body}));
+          return send(res,200,await bot({op:'stream-feed',guild:relayGuild,input:body}));
         }
         const sid = readCookie(req, 'malina');
         function login(identity, ttl) {
@@ -190,15 +210,25 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(toggle|announcements|channels|structure|roles|settings))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(draft|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|economy))?$/.exec(
             path
           );
         requireThat(match, 404);
         const [, guild, op] = match;
         requireThat(op ? post : get, 405);
         const input = post ? await readBody(req, 14000) : undefined;
-        const allowed = (await oauth.guilds(user.access)).some((g) => g.id === guild);
-        requireThat(allowed && valid(sid, user), 403);
+        const isAdmin = (await oauth.guilds(user.access)).some((g) => g.id === guild);
+        requireThat(isAdmin && valid(sid, user), 403);
+        if(preview){
+          if(!op||op==='draft'){
+            if(op)limits.hit('draft:'+actor,24);
+            const view=await bot({op:op?'view':url.searchParams.get('fresh')==='1'?'refresh':'view',guild,actor});
+            requireThat(view.id===guild&&valid(sid,user),403);
+            if(op)return send(res,200,storage.save(guild,input,view.inventory));
+            return send(res,200,previewData(view,storage));
+          }
+          requireThat(allowed(op,input),403);
+        }else requireThat(op!=='draft',404);
         return send(
           res,
           200,
@@ -224,14 +254,14 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
   server.maxConnections = 256;
   server.on('close', () => {
     clearInterval(cleanup);
-    sessions.close();
+    storage?.close(); sessions.close();
   });
   return server;
 }
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
   const oauth = discordAuth({ origin, clientId, secret });
-  const server = createPanel({ origin, clientId, oauth, sessionPath: 'sessions.sqlite' });
+  const server = createPanel({ origin, clientId, oauth, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
     console.log('Malina panel ready', server.address().port)
   );

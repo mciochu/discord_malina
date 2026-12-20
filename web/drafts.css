@@ -1,0 +1,148 @@
+.off-frame .workbench-nav {
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #80334a #19161d;
+}
+@media (min-width: 801px) {
+  .off-frame .workbench-nav {
+    overflow-y: auto;
+    max-height: calc(100dvh - 230px);
+  }
+}
+.draft,
+.draft .box,
+.draft-field,
+.draft-grid,
+.draft-report,
+.draft-list,
+.draft .field {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.draft-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 16px;
+  align-items: end;
+}
+.draft-field .field {
+  margin: 0;
+  width: 100%;
+  display: grid;
+  gap: 7px;
+}
+.draft-field select,
+.draft-field input,
+.draft textarea,
+.draft .field input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.draft-wide,
+.draft-field:has(fieldset) {
+  grid-column: 1/-1;
+}
+.draft-list {
+  border: 1px solid #473440;
+  background: #16151d;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  max-height: 242px;
+  overflow: auto;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+}
+.draft-list strong {
+  grid-column: 1/-1;
+  color: #e9a1ae;
+}
+.draft-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 9px;
+  background: #ffffff06;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.draft .draft-check input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: #e83f57;
+}
+.draft-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.draft-tabs [aria-pressed='true'] {
+  background: #922338;
+  border-color: #da4159;
+  color: white;
+}
+.draft-report {
+  border-left: 3px solid #e53654;
+  padding: 8px 14px;
+  background: #110d1470;
+  max-height: 400px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.draft-report p {
+  margin: 5px 0;
+}
+.draft .row {
+  flex-wrap: wrap;
+}
+.draft .row button,
+.draft-tabs button,
+.module-switch-row button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.draft .muted {
+  line-height: 1.45;
+}
+.draft input:focus-visible,
+.draft select:focus-visible,
+.draft button:focus-visible,
+.draft textarea:focus-visible {
+  outline: 2px solid #ff8397;
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .draft-tabs button {
+    flex-grow: 1;
+  }
+  .draft .row > .field,
+  .draft .row > button {
+    width: 100%;
+  }
+  .module-switch-row {
+    flex-wrap: wrap;
+  }
+}
+
+.off-frame .box .row,
+.off-frame .module-switch-row {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.off-frame .box button {
+  max-width: 100%;
+  white-space: normal;
+}
+.off-frame .box .row .field {
+  min-width: 0;
+}
+.off-frame .box .field select {
+  max-width: 100%;
+}

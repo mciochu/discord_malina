@@ -47,5 +47,124 @@
     "description": "Zmieniaj nazwę serwera, kanał systemowy i ustawienia bezczynności.",
     "kind": "action",
     "defaultOn": false
+  },
+  {
+    "id": "automation",
+    "name": "Harmonogram",
+    "description": "Zaplanuj ogłoszenia i zarządzaj kolejką.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "archive",
+    "name": "Archiwum struktury",
+    "description": "Zapisuj i pobieraj kopie struktury serwera.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "community",
+    "name": "Żyjąca tawerna",
+    "description": "Włączaj opcjonalne gry, profile i dialogi.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "moderation",
+    "name": "Moderacja",
+    "description": "Bezpieczne wyciszenia z kontrolą hierarchii.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "permissions",
+    "name": "Macierz uprawnień",
+    "description": "Edycja zwykłych uprawnień ról i nadpisań kanałów.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "members",
+    "name": "Zarządzanie członkami",
+    "description": "Nadawanie i odbieranie zwykłych ról z kontrolą hierarchii.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "servertools",
+    "name": "Narzędzia społeczności",
+    "description": "Tymczasowe pokoje, role do samodzielnego wyboru, powitania i zgłoszenia.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "bulk",
+    "name": "Edycja masowa",
+    "description": "Kolejka masowej zmiany slowmode z kontrolą konfliktów.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "templates",
+    "name": "Szablony serwerów",
+    "description": "Tworzenie kategorii i kanałów na podstawie gotowych układów.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "rules",
+    "name": "Kreator reguł",
+    "description": "Zdarzenie, warunek i akcja: harmonogram tygodniowy, zmiany ról, powitania, kopie.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "genshin",
+    "name": "Genshin Impact",
+    "description": "Profile Enka, UID, quiz, drużyny, kody i kolejka pomocy.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "stream-studio",
+    "name": "Studio TikTok LIVE",
+    "description": "Sesje, głosowania, liczniki i znaczniki klipów.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "onboarding",
+    "name": "Powitania i weryfikacja",
+    "description": "Szkice powitań, pożegnań, boostów, rola startowa, przyciski weryfikacji i wyboru ról.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "activity",
+    "name": "Poziomy i aktywność",
+    "description": "XP, nagrody ról, ranking, logi, alerty raid, autoresponder, starboard i konkursy.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "automod",
+    "name": "AutoMod Discorda",
+    "description": "Szkic filtrów słów i spamu wzmiankami; oddzielne przygotowanie i aktywacja reguł.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "music",
+    "name": "Muzyka i Last.fm",
+    "description": "Publiczne statystyki słuchania i kolejka propozycji muzycznych.",
+    "kind": "action",
+    "defaultOn": false
+  },
+  {
+    "id": "economy",
+    "name": "Skarbiec i kolekcje",
+    "description": "Konfigurowalna fikcyjna waluta, sklep kosmetyczny, polowania i walki z NPC.",
+    "kind": "action",
+    "defaultOn": false
   }
 ]

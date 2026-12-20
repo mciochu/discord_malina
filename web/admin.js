@@ -1,3 +1,4 @@
+import {rolePermissions} from './suite.js';
 import { input, select, patch } from './common.js';
 const roleSelection = new Map();
 export function roleWorkspace(ctx) {
@@ -96,6 +97,8 @@ export function roleWorkspace(ctx) {
           !enabled ? button('Moduły', () => navigate('Moduły')) : null
         )
       );
+    const matrix=server.preview?button('Sprawdź uprawnienia roli',()=>ctx.navigate('Uprawnienia','permissions',{roles:[r.id]})):rolePermissions(ctx,r);
+    if(matrix)cards.push(matrix);
     detail.replaceChildren(...cards);
   }
   q.oninput = draw;

@@ -33,3 +33,15 @@ Diagnostyka: `systemctl status discord-bot malina-dashboard malina-deploy.timer 
 Panel pokazuje kategorie i kanały z zachowaniem hierarchii i pozycji Discorda, wraz z filtrami, wyszukiwaniem i inspektorem wybranego elementu. Sekcje mają postacie przewodników z Helltakera; źródła grafik są w web/assets/SOURCES.md.
 
 Po włączeniu odpowiednich modułów administrator może tworzyć kategorie oraz kanały tekstowe/głosowe, zmieniać ich nazwy i ustawienia, przenosić je bez kopiowania uprawnień, zmieniać kolejność, tworzyć role bez dodatkowych uprawnień, zmieniać wygląd zwykłych ról i edytować podstawowe ustawienia serwera. Panel nie usuwa kanałów ani ról i nie zmienia nadanych uprawnień. Każda operacja jest sprawdzana po stronie bota i odnotowywana w historii; konflikty bieżących wartości są odrzucane. Moduły zapisu są domyślnie wyłączone. Testy korzystają z atrap Discorda i nie modyfikują prawdziwego serwera.
+
+## Rozwój
+
+Zakres gałęzi rozwojowej i niewykonane punkty: [ROADMAP.md](ROADMAP.md). Nie jest to wydanie produkcyjne.
+
+## Rozszerzenie dla streamera
+
+Zakres, ograniczenia i konfiguracja: [CREATOR.md](CREATOR.md).
+
+## Migracja botów (gałąź rozwojowa)
+
+[Plan migracji](MIGRATION.md) — szkice bez zmian Discorda, wykryte funkcje, warunki odbioru. Test przeglądarkowy: `MALINA_TEST_CHROME=/path/to/chrome-headless-shell node scripts/replacement-browser-smoke.mjs` (opcjonalnie MALINA_TEST_BROWSER_LIBS). Test używa wyłącznie lokalnego fikcyjnego API.

@@ -8,7 +8,9 @@ export function serveBot(dispatch, path = socketPath) {
   const server = http.createServer(async (req, res) => {
     try {
       requireThat(req.method === 'POST' && req.url === '/');
-      const value = await dispatch(await readBody(req, 16384));
+      const request=await readBody(req,16384);
+      requireThat(request && !Object.hasOwn(request,'internal'));
+      const value=await dispatch(request);
       res.end(JSON.stringify(value));
     } catch (e) {
       res.writeHead(e instanceof Failure ? e.status : 503);
