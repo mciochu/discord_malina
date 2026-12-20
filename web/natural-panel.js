@@ -431,7 +431,7 @@ export function naturalView(ctx) {
         helpStats.replies +
         ' wyjaśnień, w tym ' +
         faqStats.questions +
-        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Po oznaczeniu Maliny kolejne rozpoznane pytania można zadawać przez 45 sekund od odpowiedzi, o ile inna osoba nie zabierze głosu. Odpowiedź na jej wiadomość nadal działa. Kontekst wygasa do 2 minut; brak zapisu rozmów.'
+        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Po oznaczeniu Maliny kolejne rozpoznane pytania i krótkie wypowiedzi działają przez 2 minuty na osobnym kanale Brain (45 sekund na domyślnym kanale Genshin), o ile inna osoba nie zabierze głosu. Odpowiedź na jej wiadomość nadal działa. Kontekst wygasa do 2 minut; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

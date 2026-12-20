@@ -190,9 +190,9 @@ export const faq = {
   ),
   uid_saved: row(
     'uid',
-    /^(?:a )?(?:jak (?:sprawdzic|zobaczyc) (?:czy mam zapisany uid|jaki uid mam zapisany|moj zapisany uid|zapisany uid)|gdzie (?:sprawdzic|zobaczyc) zapisany uid)$/,
-    'Kliknij Moje ustawienia na UID albo wpisz /genshin paszport. Zobaczysz przypisany numer prywatnie.|Moje ustawienia pokazują aktualnie zapisany UID. Nie musisz robić kolejnego wyszukiwania.|Sprawdź swój zapis przez /genshin paszport. Nie zmieniam go przy samym podglądzie.|Otwórz Moje ustawienia w instrukcji kanału UID.',
-    'jak sprawdzić czy mam zapisany uid|jak zobaczyć zapisany UID|gdzie sprawdzić zapisany uid'
+    /^(?:a )?(?:moje konto|moj profil|moj uid|moje ustawienia|moj paszport|jak (?:sprawdzic|zobaczyc) (?:czy mam zapisany uid|jaki uid mam zapisany|moj zapisany uid|zapisany uid)|gdzie (?:sprawdzic|zobaczyc) zapisany uid)$/,
+    'Chcesz sprawdzić swoje konto? Użyj /genshin paszport, żeby zobaczyć zapisany UID i ustawienia prywatnie. Jeżeli nie masz przypisanego numeru, wpisz go na UID i kliknij To moje konto.|Moje ustawienia na UID pokazują zapisany numer. Możesz też użyć /genshin paszport. Jeżeli chcesz wyświetlić publiczny profil, wybierz Mój profil.|Sprawdź swój zapis przez /genshin paszport. Jeśli chcesz przypisać konto, wyszukaj swój UID i kliknij To moje konto.|Na UID masz Mój profil i Moje ustawienia. Wpisz /genshin paszport, jeśli chcesz prywatnie zobaczyć zapis i opcje konta.',
+    'jak sprawdzić czy mam zapisany uid|jak zobaczyć zapisany UID|gdzie sprawdzić zapisany uid|moje konto|mój profil|mój UID|moje ustawienia'
   ),
   public_build: row(
     'flex',

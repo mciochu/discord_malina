@@ -169,3 +169,95 @@ test('unrelated message by the same author releases the implicit window', async 
   assert.equal(messages.length, 2);
   brain.clear();
 });
+
+test('regression: actual admin screenshot sequence works with one mention, including greeting and account shorthand', async () => {
+  const { brain, msg, messages, actions, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  const chat = (text, extra = {}) => msg(text, { channelId: config.brainChannel, ...extra });
+  assert.equal(await brain.message(chat('<@' + bot + '>')), true);
+  assert.match(messages[0].content, /Jestem/);
+  assert.equal(await brain.message(chat('siema')), true);
+  assert.equal(await brain.message(chat('opowiedz żart')), true);
+  assert.equal(messages[2].content, 'Testowy dowcip z bazy.');
+  assert.equal(await brain.message(chat('moje konto')), true);
+  assert.match(messages[3].content, /\/genshin paszport/);
+  assert.equal(await brain.message(chat('a gdzie znajdę UID?')), true);
+  assert.match(messages[4].content, /rogu|Paimon/);
+  assert.equal(await brain.message(chat('czy muszę mieć UID?')), true);
+  assert.match(messages[5].content, /^Nie\./);
+  assert.equal(actions.length, 0);
+  assert.equal(messages.length, 6);
+  brain.clear();
+});
+test('dedicated chat retains recognized turns for two minutes and remains isolated', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  const chat = (text, extra = {}) => msg(text, { channelId: config.brainChannel, ...extra });
+  assert.equal(await brain.message(chat('siema')), false);
+  assert.equal(await brain.message(chat('moje konto')), false);
+  assert.equal(await brain.message(chat('Malina')), true);
+  now += 75000;
+  assert.equal(await brain.message(chat('siema')), true);
+  now += 75000;
+  assert.equal(await brain.message(chat('żart')), true);
+  now += 121000;
+  assert.equal(await brain.message(chat('moje konto')), false);
+  assert.equal(await brain.message(msg('Malina, hej')), false);
+  assert.equal(messages.length, 3);
+  brain.clear();
+});
+test('quick successive messages are serialized instead of being silently dropped', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  let release, started;
+  const gate = new Promise((r) => (release = r)),
+    ready = new Promise((r) => (started = r));
+  const initial = msg('<@' + bot + '>', {
+    channelId: config.brainChannel,
+    reply: async (p) => {
+      started();
+      await gate;
+      messages.push(p);
+      return { id: 'r1' };
+    },
+  });
+  const first = brain.message(initial);
+  await ready;
+  const second = brain.message(msg('siema', { channelId: config.brainChannel }));
+  const third = brain.message(msg('opowiedz żart', { channelId: config.brainChannel }));
+  release();
+  assert.deepEqual(await Promise.all([first, second, third]), [true, true, true]);
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].content, 'Testowy dowcip z bazy.');
+  brain.clear();
+});
+test('another speaker during delivery cannot reopen an implicit conversation', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  let release, started;
+  const gate = new Promise((r) => (release = r)),
+    ready = new Promise((r) => (started = r));
+  const first = brain.message(
+    msg('Malina', {
+      channelId: config.brainChannel,
+      reply: async (p) => {
+        started();
+        await gate;
+        messages.push(p);
+        return { id: 'r1' };
+      },
+    })
+  );
+  await ready;
+  assert.equal(
+    await brain.message(msg('siema', { channelId: config.brainChannel, author: { id: other } })),
+    false
+  );
+  release();
+  assert.equal(await first, true);
+  assert.equal(await brain.message(msg('opowiedz żart', { channelId: config.brainChannel })), false);
+  assert.equal(messages.length, 1);
+  brain.clear();
+});
