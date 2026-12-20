@@ -1462,3 +1462,316 @@
 .workbench .shortcut:focus-visible {
   outline-offset: 1px;
 }
+
+/* Concept 04 — Poza kadrem.
+   The artwork is a fixed decorative layer, never a content column or a hit target. */
+.workbench.off-frame {
+  --ink: #15111a;
+  --panel: #1c1821;
+  --rule: #40333f;
+  --paper: #f5eef1;
+  --gray: #b6a7b5;
+  --red: #c83d54;
+  --bright: #f58b9b;
+  --accent: #e3445b;
+  --accent-soft: #442332;
+  grid-template-columns: clamp(185px, 16vw, 256px) minmax(0, 1fr);
+  background: #15111a;
+  isolation: isolate;
+}
+.off-frame .workbench-sidebar {
+  background: #17151e;
+  border-color: #3b303b;
+  z-index: 20;
+}
+.off-frame .workbench-top {
+  background: #18151df5;
+  border-bottom-color: #44313c;
+}
+.off-frame .workbench-top:after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  width: 95px;
+  bottom: -1px;
+  left: 0;
+  background: #e64b60;
+}
+.off-frame .workbench-brand .brand {
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: -0.045em;
+}
+.off-frame .workbench-brand .crest {
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 92% 84%, 50% 100%, 8% 84%);
+  background: #d43b55;
+}
+.off-frame .nav.selected {
+  background: #442332;
+  color: #ffeff1;
+  border-color: #623243;
+  box-shadow: inset 2px 0 #ec5268;
+}
+.off-frame .nav.selected svg {
+  color: #ff9baa;
+}
+.off-frame .server-picker select,
+.off-frame input,
+.off-frame textarea,
+.off-frame select {
+  background: #14111a;
+  border-color: #463641;
+}
+.off-frame .workbench-main {
+  position: relative;
+  isolation: isolate;
+}
+.off-frame .page-grid {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 57.5vw, 1150px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'head' 'body';
+  grid-template-rows: auto auto;
+  gap: 20px;
+}
+.off-frame .page-head {
+  align-items: flex-end;
+  flex-direction: row;
+}
+.off-frame .companion {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 0;
+  padding: 0;
+  border: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  --cast-glow: #591d32;
+  background: radial-gradient(ellipse at 98% 20%, var(--cast-glow), transparent 45%), #15111a;
+}
+.off-frame .companion[data-character='azazel'] {
+  --cast-glow: #39334e;
+}
+.off-frame .companion[data-character='judgement'] {
+  --cast-glow: #49243f;
+}
+.off-frame .companion[data-character='loremaster'] {
+  --cast-glow: #432b50;
+}
+.off-frame .companion[data-character='justice'] {
+  --cast-glow: #51332e;
+}
+.off-frame .companion[data-character='cerberus'] {
+  --cast-glow: #592a30;
+}
+.off-frame .companion:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 78%, #b5254720 78% 79%, transparent 79%);
+}
+.off-frame .companion-art {
+  position: absolute;
+  display: block;
+  width: min(50vw, 1000px);
+  height: 118dvh;
+  right: max(-19.9vw, -398px);
+  bottom: -19dvh;
+  opacity: 0.86;
+}
+.off-frame .companion-art:before {
+  display: none;
+}
+.off-frame .companion-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom right;
+  filter: drop-shadow(6px 6px 0 #12091155);
+}
+.off-frame .companion[data-character='cerberus'] .companion-art,
+.off-frame .companion[data-character='judgement'] .companion-art {
+  width: min(68vw, 1360px);
+  right: max(-35vw, -700px);
+}
+.off-frame .companion-signature {
+  position: absolute;
+  right: 20px;
+  bottom: 14px;
+  color: #edcad6b5;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 650;
+}
+.off-frame .box,
+.off-frame .stat,
+.off-frame .module-summary {
+  background: #1c1821;
+  border-color: #453642;
+  border-radius: 7px;
+}
+.off-frame .stat {
+  border-color: #443340;
+}
+.off-frame .shortcut {
+  background: #16131c;
+  border-color: #403440;
+}
+.off-frame .shortcut-symbol {
+  color: #ef8c9d;
+  background: #29202b;
+  border-color: #453340;
+}
+.off-frame .page-refresh {
+  background: #2c222e;
+  border-color: #533c4b;
+}
+.off-frame .tree-panel {
+  background: #19151e;
+  border-color: #453642;
+}
+.off-frame .create-panel {
+  background: #241e29;
+  border-color: #453642;
+}
+.off-frame .tree-channel.current,
+.off-frame .tree-category.current {
+  background: #442332;
+}
+.off-frame .module-group-head .shortcut-symbol {
+  color: #ef8c9d;
+}
+.off-frame .activity {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+}
+.off-frame .activity > .box {
+  border-color: #453642;
+}
+.off-frame .warn {
+  background: #291b24;
+  border-color: #613748;
+}
+.off-frame button.primary {
+  background: #c83d54;
+  border-color: #c83d54;
+}
+.off-frame button.primary:hover {
+  background: #de536b;
+  border-color: #de536b;
+}
+
+@media (min-width: 1081px) {
+  .off-frame .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .off-frame .workbench-main {
+    padding-inline: clamp(22px, 2.2vw, 44px);
+  }
+  .off-frame .channel-workspace {
+    grid-template-columns: minmax(170px, 29%) minmax(0, 1fr);
+  }
+}
+@media (min-width: 801px) and (max-width: 1080px) {
+  .workbench.off-frame {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+  .off-frame .page-grid {
+    width: min(100%, 64vw);
+  }
+  .off-frame .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .off-frame .activity {
+    grid-template-columns: 1fr;
+  }
+  .off-frame .companion-art {
+    width: 55vw;
+    right: -25vw;
+    bottom: -12dvh;
+    height: 105dvh;
+    opacity: 0.65;
+  }
+}
+@media (max-width: 800px) {
+  .workbench.off-frame {
+    display: block;
+  }
+  .off-frame .page-grid {
+    width: 100%;
+    gap: 14px;
+  }
+  .off-frame .workbench-main {
+    padding: 19px 15px 40px;
+  }
+  .off-frame .companion {
+    background: radial-gradient(ellipse at 100% 18%, var(--cast-glow), transparent 43%), #15111a;
+  }
+  .off-frame .companion-art {
+    width: min(92vw, 590px);
+    height: 82dvh;
+    right: -38vw;
+    bottom: -13dvh;
+    opacity: 0.26;
+  }
+  .off-frame .companion[data-character='cerberus'] .companion-art,
+  .off-frame .companion[data-character='judgement'] .companion-art {
+    width: 124vw;
+    right: -67vw;
+  }
+  .off-frame .companion-signature {
+    display: none;
+  }
+  .off-frame .activity {
+    grid-template-columns: 1fr;
+  }
+  .off-frame .page-head {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 420px) {
+  .off-frame .page-head {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .off-frame .page-head-copy {
+    flex: 1 1 100%;
+  }
+  .off-frame .page-head .muted {
+    max-width: 45ch;
+  }
+}
+
+/* Keep all controls above the viewport-sized artwork, including on mobile. */
+@media (min-width: 1081px) {
+  .off-frame .companion[data-character='pandemonica'] .companion-art,
+  .off-frame .companion[data-character='justice'] .companion-art {
+    right: max(-15vw, -300px);
+  }
+}
+@media (max-width: 800px) {
+  .off-frame .workbench-sidebar,
+  .off-frame .workbench-top {
+    position: relative;
+  }
+  .off-frame .companion-art {
+    top: 100px;
+    bottom: auto;
+    right: -32vw;
+    height: min(63dvh, 550px);
+    opacity: 0.31;
+  }
+  .off-frame .companion[data-character='cerberus'] .companion-art,
+  .off-frame .companion[data-character='judgement'] .companion-art {
+    right: -59vw;
+  }
+}

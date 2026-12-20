@@ -381,10 +381,10 @@ function draw({ preserveScroll = false } = {}) {
       button('Wyloguj', logout, 'ghost', 'Wyloguj')
     )
   );
-  const main = el('main', 'main workbench-main', el('div', 'page-grid', pageHead, content, guide));
+  const main = el('main', 'main workbench-main', guide, el('div', 'page-grid', pageHead, content));
   main.dataset.section = tab;
   main.dataset.character = cast[tab][1];
-  root.replaceChildren(el('div', 'workbench', sidebar, el('div', 'workbench-body', top, main)));
+  root.replaceChildren(el('div', 'workbench off-frame', sidebar, el('div', 'workbench-body', top, main)));
   document.title = tab + ' • Malina';
   const selected = menu.querySelector('.selected');
   if (selected && typeof selected.scrollIntoView === 'function' && menu.scrollWidth > menu.clientWidth)

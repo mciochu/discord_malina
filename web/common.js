@@ -43,23 +43,18 @@ export function patch(current, fields) {
   }
   return { previous, changes };
 }
-export function character(el, name, file, description) {
+export function character(el, name, file) {
   const img = el('img', 'companion-image');
   img.src = '/assets/' + file + '.png';
   img.alt = '';
   img.decoding = 'async';
-  const panel = el(
+  const layer = el(
     'div',
     'companion',
     el('div', 'companion-art', img),
-    el(
-      'div',
-      'companion-caption',
-      el('span', 'companion-label', 'Opiekun sekcji'),
-      el('strong', 'companion-name', name),
-      el('p', '', description)
-    )
+    el('span', 'companion-signature', name + ' / HELLTAKER')
   );
-  panel.dataset.character = file;
-  return panel;
+  layer.dataset.character = file;
+  layer.setAttribute('aria-hidden', 'true');
+  return layer;
 }
