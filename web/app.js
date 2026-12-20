@@ -584,7 +584,7 @@ function security() {
   return block(
     box(
       title('Twoja sesja'),
-      note('Discord OAuth2 • dostęp do administrowanych serwerów na maksymalnie godzinę.'),
+      note('Discord OAuth2 • logowanie zapamiętane do 30 dni. Uprawnienia są sprawdzane na bieżąco.'),
       button('Wyloguj się', logout)
     ),
     server.administrator ? warning() : null,

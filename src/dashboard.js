@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { release } from './module-host.js';
 import { botCall } from './ipc.js';
+import { Sessions } from './sessions.js';
 import { discordAuth } from './oauth.js';
 import { Failure, Expiring, random, requireThat, readBody, snowflake } from './policy.js';
 
@@ -61,12 +62,35 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, bot = botCall }) {
+export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:' }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
-  const sessions = new Expiring(),
+  const sessions = new Sessions(sessionPath),
     flows = new Expiring(),
     limits = new Expiring(10000);
+  const refreshing = new Map();
+  const valid = (sid, user) => sessions.get(sid)?.csrf === user.csrf;
+  async function accessFor(sid, user) {
+    if (!user.accessUntil || user.accessUntil > Date.now() + 30000) return user;
+    requireThat(user.refresh, 401);
+    if (!refreshing.has(sid)) {
+      const pending = (async () => {
+        const next = await oauth.refresh(user.refresh);
+        if (!valid(sid, user)) {
+          await oauth
+            .revoke(next.refresh || next.access, next.refresh ? 'refresh_token' : 'access_token')
+            .catch(() => {});
+          throw new Failure(401);
+        }
+        const updated = { ...user, ...next };
+        sessions.set(sid, updated, user.sessionUntil - Date.now());
+        return updated;
+      })();
+      refreshing.set(sid, pending);
+      pending.finally(() => refreshing.delete(sid)).catch(() => {});
+    }
+    return refreshing.get(sid);
+  }
   const cleanup = setInterval(() => {
     sessions.prune();
     flows.prune();
@@ -94,7 +118,11 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         function login(identity, ttl) {
           const key = random();
           sessions.take(sid);
-          sessions.set(key, { ...identity, csrf: random() }, ttl * 1000);
+          sessions.set(
+            key,
+            { ...identity, csrf: random(), sessionUntil: Date.now() + ttl * 1000 },
+            ttl * 1000
+          );
           cookie(res, 'malina', key, ttl);
         }
         if (get && path === '/auth/discord') {
@@ -127,7 +155,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
           );
         }
         if (path.startsWith('/auth/') && path !== '/auth/logout') return send(res, 404, { ok: false });
-        const user = sessions.get(sid);
+        let user = sessions.get(sid);
         if (get && path === '/api/session' && !user)
           return send(res, 200, { loggedIn: false, oauth: oauth.ready() });
         requireThat(user, 401);
@@ -139,15 +167,20 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         if (post && path === '/auth/logout') {
           sessions.take(sid);
           cookie(res, 'malina', '', 0);
-          oauth.revoke(user.access).catch(() => {});
+          oauth
+            .revoke(user.refresh || user.access, user.refresh ? 'refresh_token' : 'access_token')
+            .catch(() => {});
           return send(res, 200, { ok: true });
         }
+        user = await accessFor(sid, user);
         const { actor } = user;
         if (get && path === '/api/session') {
           const candidates = await oauth.guilds(user.access);
+          requireThat(valid(sid, user), 401);
           const { ids, clientId: app } = await bot({ op: 'guilds', input: candidates.map((g) => g.id) });
           requireThat(app === clientId, 403);
           const guilds = candidates.filter((g) => ids.includes(g.id));
+          requireThat(valid(sid, user), 401);
           return send(res, 200, {
             loggedIn: true,
             username: user.username,
@@ -165,7 +198,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
         requireThat(op ? post : get, 405);
         const input = post ? await readBody(req, 14000) : undefined;
         const allowed = (await oauth.guilds(user.access)).some((g) => g.id === guild);
-        requireThat(allowed && sessions.get(sid) === user, 403);
+        requireThat(allowed && valid(sid, user), 403);
         return send(
           res,
           200,
@@ -189,13 +222,16 @@ export function createPanel({ origin, clientId, oauth, bot = botCall }) {
   );
   server.keepAliveTimeout = 5000;
   server.maxConnections = 256;
-  server.on('close', () => clearInterval(cleanup));
+  server.on('close', () => {
+    clearInterval(cleanup);
+    sessions.close();
+  });
   return server;
 }
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
   const oauth = discordAuth({ origin, clientId, secret });
-  const server = createPanel({ origin, clientId, oauth });
+  const server = createPanel({ origin, clientId, oauth, sessionPath: 'sessions.sqlite' });
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
     console.log('Malina panel ready', server.address().port)
   );

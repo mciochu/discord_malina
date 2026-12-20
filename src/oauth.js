@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { SESSION_SECONDS } from './sessions.js';
 import { canAdmin, Failure, requireThat, snowflake } from './policy.js';
 
 const api = 'https://discord.com/api/v10';
@@ -31,6 +32,23 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
       { method: 'POST', headers: { Authorization: basic(secret) }, body: new URLSearchParams(form) },
       400
     );
+  function validateToken(data) {
+    requireThat(
+      typeof data.access_token === 'string' &&
+        data.access_token.length > 0 &&
+        scope.split(' ').every((s) => data.scope?.split(' ').includes(s)) &&
+        Number.isFinite(data.expires_in) &&
+        data.expires_in > 60,
+      403
+    );
+  }
+  function credentials(data) {
+    return {
+      access: data.access_token,
+      refresh: typeof data.refresh_token === 'string' ? data.refresh_token : null,
+      accessUntil: Date.now() + (data.expires_in - 30) * 1000,
+    };
+  }
   async function guilds(access) {
     const result = [];
     let after = '0';
@@ -57,29 +75,39 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
     async exchange(code) {
       requireThat(secret && code && code.length <= 512);
       const data = await token({ grant_type: 'authorization_code', code, redirect_uri });
-      requireThat(
-        data.access_token &&
-          scope.split(' ').every((s) => data.scope?.split(' ').includes(s)) &&
-          Number.isFinite(data.expires_in) &&
-          data.expires_in > 60,
-        403
-      );
+      validateToken(data);
       const user = await get('/users/@me', data.access_token);
       requireThat(snowflake(user.id) && !user.bot, 403);
       return {
         actor: user.id,
         username: user.username,
-        access: data.access_token,
-        ttl: Math.min(data.expires_in - 30, 3600),
+        ...credentials(data),
+        ttl: data.refresh_token ? SESSION_SECONDS : Math.min(data.expires_in - 30, 3600),
       };
     },
+    async refresh(refresh) {
+      requireThat(secret && refresh, 401);
+      let data;
+      try {
+        data = await token({ grant_type: 'refresh_token', refresh_token: refresh });
+      } catch (e) {
+        if (e instanceof Failure && e.status === 400) throw new Failure(401);
+        throw e;
+      }
+      try {
+        validateToken(data);
+      } catch {
+        throw new Failure(401);
+      }
+      return { ...credentials(data), refresh: data.refresh_token || refresh };
+    },
     guilds,
-    async revoke(access) {
+    async revoke(access, hint = 'access_token') {
       if (!access) return;
       await request(api + '/oauth2/token/revoke', {
         method: 'POST',
         headers: { Authorization: basic(secret) },
-        body: new URLSearchParams({ token: access, token_type_hint: 'access_token' }),
+        body: new URLSearchParams({ token: access, token_type_hint: hint }),
         redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });

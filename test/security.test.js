@@ -16,12 +16,12 @@ const guild = '123456789012345678',
   clientId = '456789012345678901';
 const host = 'malina.test',
   origin = 'https://' + host;
-async function fixture(t) {
+async function fixture(t, { sessionPath, identity } = {}) {
   const calls = [];
   const oauth = {
     ready: () => true,
     authorize: (s) => 'https://discord.com/?state=' + s,
-    exchange: async () => ({ actor, access: 'private-access', username: 'tester', ttl: 300 }),
+    exchange: async () => ({ actor, access: 'private-access', username: 'tester', ttl: 300, ...identity }),
     guilds: async () => [
       { id: guild, name: 'visible' },
       { id: other, name: 'hidden' },
@@ -34,9 +34,17 @@ async function fixture(t) {
     if (req.guild !== guild) throw new Failure(403);
     return { ok: true };
   };
-  const server = createPanel({ origin, clientId, oauth, bot });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  let server;
+  async function start() {
+    server = createPanel({ origin, clientId, oauth, bot, sessionPath });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+  }
+  async function restart() {
+    await new Promise((resolve) => server.close(resolve));
+    await start();
+  }
+  await start();
   t.after(() => server.close());
   function http(path, { cookie = '', body, csrf = '', headers = {} } = {}) {
     return new Promise((resolve, reject) => {
@@ -82,7 +90,7 @@ async function fixture(t) {
     assert.ok(csrf);
     return { cookie, csrf };
   }
-  return { http, login, calls, oauth };
+  return { http, login, calls, oauth, restart };
 }
 test('admin requires owner or administrator bit; does not truncate permissions', () => {
   assert.equal(canAdmin({ owner: true }), true);
@@ -258,4 +266,136 @@ test('new mutation routes require authentication, CSRF and live server authoriza
   }
   await http('/api/guilds/' + guild + '?fresh=1', credentials);
   assert.equal(calls.at(-1).op, 'refresh');
+});
+
+test('remembered session survives panel restart, refreshes once and logs out permanently', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malina-session-'));
+  const sessionPath = join(dir, 'sessions.sqlite');
+  const { http, login, oauth, restart } = await fixture(t, {
+    sessionPath,
+    identity: {
+      ttl: 30 * 86400,
+      refresh: 'private-refresh',
+      accessUntil: Date.now() + 10000,
+    },
+  });
+  let refreshes = 0,
+    revoked;
+  oauth.refresh = async (token) => {
+    assert.equal(token, 'private-refresh');
+    refreshes++;
+    await new Promise((r) => setTimeout(r, 25));
+    return {
+      access: 'new-private-access',
+      refresh: 'new-private-refresh',
+      accessUntil: Date.now() + 3600000,
+    };
+  };
+  oauth.revoke = async (token, hint) => {
+    revoked = [token, hint];
+  };
+  const credentials = await login();
+  assert.equal(refreshes, 1);
+  assert.equal(statSync(sessionPath).mode & 0o777, 0o600);
+  assert.equal(statSync(sessionPath + '.key').mode & 0o777, 0o600);
+  assert.ok(!readFileSync(sessionPath).includes(Buffer.from('new-private-refresh')));
+  assert.ok(!readFileSync(sessionPath).includes(Buffer.from(credentials.cookie.split('=')[1])));
+  await restart();
+  const response = await http('/api/session', credentials);
+  assert.equal(response.json().loggedIn, true);
+  assert.equal(response.json().csrf, credentials.csrf);
+  assert.equal(refreshes, 1);
+  assert.doesNotMatch(response.text, /private-access|private-refresh/);
+  assert.equal((await http('/auth/logout', { ...credentials, body: {} })).status, 200);
+  assert.deepEqual(revoked, ['new-private-refresh', 'refresh_token']);
+  await restart();
+  assert.equal((await http('/api/session', credentials)).json().loggedIn, false);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+test('concurrent requests renew an expired token once; revoked grants fail closed', async (t) => {
+  const { http, oauth } = await fixture(t, {
+    identity: { ttl: 86400, refresh: 'old-refresh', accessUntil: Date.now() + 1000 },
+  });
+  const r = await http('/auth/discord');
+  const { cookie } = await http('/auth/callback?code=ok&' + new URL(r.headers.location).searchParams, {
+    cookie: r.cookie,
+  });
+  let count = 0;
+  oauth.refresh = async () => {
+    count++;
+    await new Promise((r) => setTimeout(r, 40));
+    return { access: 'fresh', refresh: 'rotated', accessUntil: Date.now() + 3600000 };
+  };
+  const replies = await Promise.all(Array.from({ length: 5 }, () => http('/api/session', { cookie })));
+  assert.equal(count, 1);
+  assert.ok(replies.every((x) => x.json().loggedIn));
+  oauth.guilds = async () => {
+    throw new Failure(401);
+  };
+  assert.equal((await http('/api/session', { cookie })).status, 401);
+  assert.equal((await http('/api/session', { cookie })).json().loggedIn, false);
+});
+
+test('Discord refresh uses rotated credentials and authorization remains limited', async () => {
+  const auth = discordAuth({
+    origin,
+    clientId,
+    secret: 'test-secret',
+    request: async (url, opt) => {
+      assert.ok(url.endsWith('/oauth2/token'));
+      assert.equal(opt.body.get('grant_type'), 'refresh_token');
+      assert.equal(opt.body.get('refresh_token'), 'old');
+      return Response.json({
+        access_token: 'new',
+        refresh_token: 'rotated',
+        scope: 'identify guilds',
+        expires_in: 604800,
+      });
+    },
+  });
+  const result = await auth.refresh('old');
+  assert.equal(result.access, 'new');
+  assert.equal(result.refresh, 'rotated');
+  assert.ok(result.accessUntil > Date.now());
+  const rejected = discordAuth({
+    origin,
+    clientId,
+    secret: 'test-secret',
+    request: async () => new Response('{}', { status: 400 }),
+  });
+  await assert.rejects(rejected.refresh('revoked'), { status: 401 });
+});
+
+test('persistent sessions expire at the original deadline, not at refresh time', async (t) => {
+  const { Sessions } = await import('../src/sessions.js');
+  const { random } = await import('../src/policy.js');
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const store = new Sessions();
+  t.after(() => store.close());
+  const sid = random();
+  store.set(sid, { csrf: 'test', sessionUntil: 2000 }, 1000);
+  t.mock.timers.tick(500);
+  store.set(sid, { csrf: 'test', sessionUntil: 2000 }, 100000);
+  assert.ok(store.get(sid));
+  t.mock.timers.tick(500);
+  assert.equal(store.get(sid), undefined);
+});
+
+test('temporary Discord refresh outage does not delete the remembered session', async (t) => {
+  const { http, oauth } = await fixture(t, {
+    identity: { ttl: 86400, refresh: 'old', accessUntil: Date.now() + 1000 },
+  });
+  const r = await http('/auth/discord');
+  const cb = await http('/auth/callback?code=ok&' + new URL(r.headers.location).searchParams, {
+    cookie: r.cookie,
+  });
+  assert.match(cb.headers['set-cookie'].at(-1), /Max-Age=86400/);
+  const cookie = cb.cookie;
+  oauth.refresh = async () => {
+    throw new Failure(502);
+  };
+  assert.equal((await http('/api/session', { cookie })).status, 502);
+  oauth.refresh = async () => ({ access: 'fresh', refresh: 'new', accessUntil: Date.now() + 3600000 });
+  assert.equal((await http('/api/session', { cookie })).json().loggedIn, true);
 });

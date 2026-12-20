@@ -11,3 +11,6 @@ coverage/
 *.secret
 *.sqlite*
 *.sock
+
+# Local dashboard sessions
+sessions.sqlite*
