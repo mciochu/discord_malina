@@ -42,17 +42,21 @@ const cast = {
 };
 const castOrder = ['Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia'];
 const tabs = ['Przegląd', ...castOrder];
-const subtitles = {
-  Przegląd: 'The Sour Demon',
-  Kanały: 'The Tired Demon',
-  Role: 'The Triple Demon',
-  Ogłoszenia: 'CEO of Hell',
-  Historia: 'The Curious Angel',
-  Bezpieczeństwo: 'The High Prosecutor',
-  Moduły: 'The Science Demon',
-  Ustawienia: 'The Awesome Demon',
+const sectionDescription = {
+  Przegląd: 'Stan serwera, aktywne funkcje i ostatnie zmiany.',
+  Kanały: 'Zarządzaj kategoriami, kolejnością i ustawieniami kanałów.',
+  Role: 'Przeglądaj hierarchię, uprawnienia i wygląd ról.',
+  Ogłoszenia: 'Przygotuj wiadomość i opublikuj ją na wybranym kanale.',
+  Historia: 'Sprawdź operacje zapisane przez Malinę.',
+  Bezpieczeństwo: 'Kontroluj dostęp do panelu i uprawnienia bota.',
+  Moduły: 'Wybierz funkcje dostępne na tym serwerze.',
+  Ustawienia: 'Dostosuj podstawowe ustawienia Discorda.',
 };
-const chapterNumber = (name) => String(tabs.indexOf(name) + 1).padStart(2, '0');
+const navGroups = [
+  ['Serwer', ['Przegląd', 'Kanały', 'Role', 'Ustawienia']],
+  ['Automatyzacja', ['Ogłoszenia', 'Moduły']],
+  ['Administracja', ['Historia', 'Bezpieczeństwo']],
+];
 
 const moduleCast = {
   inventory: 'Przegląd',
@@ -63,14 +67,6 @@ const moduleCast = {
   roles: 'Role',
   settings: 'Ustawienia',
 };
-function avatar(file, cls) {
-  const i = el('img', cls);
-  i.src = '/assets/' + file + '.png';
-  i.alt = '';
-  i.loading = 'lazy';
-  i.decoding = 'async';
-  return i;
-}
 function context() {
   return {
     el,
@@ -213,11 +209,8 @@ async function api(url, body) {
 }
 function login() {
   document.title = 'Malina • Panel Discord';
-  const art = el('div', 'art', el('i', 'seal', el('i', 'diamonds')), portrait());
-  art.setAttribute('aria-hidden', 'true');
   const signIn = link('Zaloguj przez Discord', '/auth/discord');
   signIn.prepend(discordMark());
-  signIn.append(el('span', 'chevron'));
   const detail = el(
     'details',
     '',
@@ -228,23 +221,21 @@ function login() {
   );
   const entry = el(
     'section',
-    'entry',
-    el('div', 'kicker', el('i', ''), 'Panel Discord', el('i', '')),
-    el('h1', 'wordmark', 'Malina'),
-    note('Zarządzaj strukturą, rolami, ustawieniami i modułami swojego serwera Discord.'),
-    session.oauth
-      ? signIn
-      : note('Logowanie przez Discord jest chwilowo niedostępne. Spróbuj ponownie później.'),
-    detail
-  );
-  root.replaceChildren(
+    'auth-entry',
+    brand(),
     el(
-      'main',
-      'login',
-      el('div', 'scene', art, entry),
-      el('footer', 'connection', icon('Bezpieczeństwo'), 'Połączenie szyfrowane')
-    )
+      'div',
+      'auth-copy',
+      el('span', 'auth-kicker', 'Panel administracyjny'),
+      el('h1', '', 'Twój Discord.\nPod kontrolą.'),
+      note('Kanały, role, ustawienia i moduły w jednym miejscu.'),
+      session.oauth ? signIn : note('Logowanie przez Discord jest chwilowo niedostępne.'),
+      detail
+    ),
+    el('div', 'auth-footer', icon('Bezpieczeństwo'), 'Bezpieczne logowanie przez Discord')
   );
+  const art = el('div', 'auth-art', portrait(), el('span', '', 'Malina · Helltaker'));
+  root.replaceChildren(el('main', 'auth-shell', el('div', 'auth-frame', entry, art)));
   if (location.search) {
     history.replaceState(null, '', '/');
     toast('Logowanie przerwane lub wygasło. Spróbuj ponownie.', true);
@@ -323,30 +314,29 @@ function draw({ preserveScroll = false } = {}) {
       selector.disabled = false;
     }
   };
+  const navButton = (t) => {
+    const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t);
+    if (t === tab) b.setAttribute('aria-current', 'page');
+    return b;
+  };
   const menu = el(
     'nav',
-    'chapter-nav',
-    ...tabs.map((t) => {
-      const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t);
-      if (tab === t) b.setAttribute('aria-current', 'page');
-      return b;
-    })
+    'workbench-nav',
+    ...navGroups.map(([label, items]) =>
+      el('div', 'nav-group', el('span', 'nav-group-title', label), ...items.map(navButton))
+    )
   );
   menu.setAttribute('aria-label', 'Menu serwera');
-  const home = button('', () => navigate('Przegląd'), 'home-brand');
+  const home = button('', () => navigate('Przegląd'), 'workbench-brand');
   home.replaceChildren(brand());
-  home.setAttribute('aria-label', 'Malina — centrum dowodzenia');
-  const header = el(
-    'header',
-    'command-header',
-    el(
-      'div',
-      'command-bar',
-      home,
-      el('label', 'server-picker', 'Serwer', selector),
-      el('div', 'account', el('strong', '', session.username), button('Wyloguj', logout, 'ghost', 'Wyloguj'))
-    ),
-    menu
+  home.setAttribute('aria-label', 'Malina — przegląd');
+  const sidebar = el(
+    'div',
+    'workbench-sidebar',
+    home,
+    el('div', 'workspace-selector', el('label', 'server-picker', 'Serwer', selector)),
+    menu,
+    el('div', 'sidebar-footer', el('span', 'connection-dot'), el('span', '', 'Dostęp zweryfikowany'))
   );
   const view = {
     Przegląd: overview,
@@ -360,33 +350,41 @@ function draw({ preserveScroll = false } = {}) {
   };
   const content = el('div', 'chapter-content', view[tab]());
   content.id = 'chapter-workspace';
-  const refresh = button('Odśwież dane', () => load(server.id, true), 'secondary hero-refresh', 'Odśwież');
-  const actions = el(
+  const refresh = button('Odśwież', () => load(server.id, true), 'secondary page-refresh', 'Odśwież');
+  const pageHead = el(
     'div',
-    'hero-actions',
-    tab !== 'Przegląd'
-      ? button('Wszystkie sekcje', () => navigate('Przegląd'), 'hero-back', 'Przegląd')
-      : button(
-          'Wybierz sekcję',
-          () => document.querySelector('#cast-gallery')?.scrollIntoView({ block: 'start' }),
-          'primary hero-jump'
-        ),
-    tab !== 'Przegląd'
-      ? button('Przejdź do panelu', () => content.scrollIntoView({ block: 'start' }), 'primary hero-jump')
-      : null,
+    'page-head',
+    el(
+      'div',
+      'page-head-copy',
+      el('div', 'breadcrumb', server.name, el('span', '', '/'), tab),
+      el('h1', '', tab),
+      note(sectionDescription[tab])
+    ),
     refresh
   );
-  const hero = character(el, ...cast[tab], {
-    section: tab,
-    number: chapterNumber(tab),
-    server: server.name,
-    actions,
-    status: tab === 'Przegląd' ? pill('Malina jest online') : null,
-  });
-  const main = el('main', 'main character-main', hero, content);
+  const guide = character(el, ...cast[tab]);
+  const top = el(
+    'header',
+    'workbench-top',
+    el(
+      'div',
+      'top-context',
+      el('span', 'top-label', 'Panel administracyjny'),
+      el('span', 'top-divider'),
+      el('span', 'top-server', server.name)
+    ),
+    el(
+      'div',
+      'top-account',
+      el('span', 'user-name', session.username),
+      button('Wyloguj', logout, 'ghost', 'Wyloguj')
+    )
+  );
+  const main = el('main', 'main workbench-main', el('div', 'page-grid', pageHead, content, guide));
   main.dataset.section = tab;
   main.dataset.character = cast[tab][1];
-  root.replaceChildren(el('div', 'layout command-layout', header, main));
+  root.replaceChildren(el('div', 'workbench', sidebar, el('div', 'workbench-body', top, main)));
   document.title = tab + ' • Malina';
   const selected = menu.querySelector('.selected');
   if (selected && typeof selected.scrollIntoView === 'function' && menu.scrollWidth > menu.clientWidth)
@@ -397,72 +395,55 @@ function draw({ preserveScroll = false } = {}) {
 const active = (name) => server.modules.some((m) => m.id === name && m.enabled);
 const textChannels = () =>
   server.inventory?.channels.filter((c) => ['GuildText', 'GuildAnnouncement'].includes(c.type)) ?? [];
-function gallery() {
-  const cards = castOrder.map((name) => {
-    const [person, file, description] = cast[name];
-    const b = button('', () => navigate(name), 'cast-card');
-    b.dataset.character = file;
-    b.setAttribute('aria-label', name + ' — ' + person);
-    const art = el(
-      'div',
-      'cast-art',
-      el('span', 'cast-index', chapterNumber(name)),
-      el('span', 'cast-art-title', subtitles[name]),
-      el('div', 'cast-halo'),
-      avatar(file, 'cast-portrait')
-    );
-    b.replaceChildren(
-      el('div', 'cast-heading', el('span', 'cast-person', person), el('strong', 'cast-section', name)),
-      art,
-      el(
-        'div',
-        'cast-copy',
-        el('p', 'cast-description', description),
-        el('span', 'cast-link', 'Otwórz sekcję', el('span', '', '↗'))
-      )
-    );
-    return b;
-  });
-  const section = el(
-    'section',
-    'cast-gallery',
-    el(
-      'div',
-      'section-heading',
-      el('div', '', el('span', 'section-kicker', 'CENTRUM DOWODZENIA'), title('Wybierz swoją ekipę')),
-      el('span', 'section-count', String(cards.length).padStart(2, '0') + ' SEKCJI')
-    ),
-    el('div', 'cast-grid', ...cards)
-  );
-  section.id = 'cast-gallery';
-  return section;
-}
 function overview() {
   const inv = server.inventory;
-  const stat = (value, label) => el('div', 'stat', note(label), el('b', '', value ?? '—'));
+  const stat = (value, label, symbol) =>
+    el('div', 'stat', el('div', 'stat-label', note(label), icon(symbol)), el('b', '', value ?? '—'));
+  const actions = [
+    ['Kanały', 'Struktura i ustawienia'],
+    ['Role', 'Hierarchia i uprawnienia'],
+    ['Ogłoszenia', 'Publikowanie wiadomości'],
+    ['Ustawienia', 'Konfiguracja serwera'],
+  ];
+  const shortcuts = box(
+    title('Szybkie działania'),
+    el(
+      'div',
+      'shortcut-list',
+      ...actions.map(([name, description]) => {
+        const b = button('', () => navigate(name), 'shortcut');
+        b.replaceChildren(
+          el('span', 'shortcut-symbol', icon(name)),
+          el('span', 'shortcut-copy', el('strong', '', name), el('small', '', description)),
+          el('span', 'shortcut-arrow', '›')
+        );
+        return b;
+      })
+    )
+  );
+  const modulesSummary = box(
+    row(
+      title('Stan modułów'),
+      button('Zarządzaj', () => navigate('Moduły'), 'ghost')
+    ),
+    ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
+  );
   return block(
-    gallery(),
     el(
       'div',
       'stats',
-      stat(server.memberCount, 'Członkowie'),
-      stat(inv?.channels.filter((c) => c.type !== 'GuildCategory').length, 'Kanały'),
-      stat(inv?.roles.length, 'Role'),
-      stat(server.modules.filter((m) => m.enabled).length + ' / ' + server.modules.length, 'Aktywne moduły')
+      stat(server.memberCount, 'Członkowie', 'Przegląd'),
+      stat(inv?.channels.filter((c) => c.type !== 'GuildCategory').length, 'Kanały', 'Kanały'),
+      stat(inv?.roles.length, 'Role', 'Role'),
+      stat(
+        server.modules.filter((m) => m.enabled).length + ' / ' + server.modules.length,
+        'Aktywne moduły',
+        'Moduły'
+      )
     ),
-    server.administrator ? warning() : null,
-    el(
-      'div',
-      'activity',
-      box(
-        row(
-          title('Stan modułów'),
-          button('Zarządzaj', () => navigate('Moduły'), 'ghost')
-        ),
-        ...server.modules.map((m) => row(el('strong', '', m.name), state(m)))
-      ),
-      historyView(4)
-    )
+    shortcuts,
+    el('div', 'activity', modulesSummary, historyView(4)),
+    server.administrator ? warning() : null
   );
 }
 function state(m) {
@@ -478,55 +459,54 @@ function modules() {
     if (!groups.has(section)) groups.set(section, []);
     groups.get(section).push(m);
   }
-  const cards = [...groups].map(([section, entries]) => {
-    const [person, file] = cast[section];
-    const card = el(
-      'section',
-      'module-cast-card',
-      el(
-        'div',
-        'module-art',
-        el('span', 'cast-index', chapterNumber(section)),
-        el('span', 'cast-art-title', subtitles[section]),
-        el('div', 'cast-halo'),
-        avatar(file, 'module-portrait')
-      ),
-      el(
-        'div',
-        'module-cast-copy',
-        el('span', 'cast-person', person),
-        title(section),
-        ...entries.map((m) => {
-          const toggle = button(
-            m.enabled ? 'Wyłącz' : 'Włącz',
-            () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
-            m.enabled ? 'secondary' : 'primary'
-          );
-          toggle.setAttribute('aria-label', (m.enabled ? 'Wyłącz ' : 'Włącz ') + m.name);
-          return el(
-            'div',
-            'module-control',
-            el('strong', '', m.name),
-            note(m.description),
-            el('div', 'module-switch-row', state(m), toggle)
-          );
-        }),
-        section !== 'Moduły' ? button('Przejdź do sekcji', () => navigate(section), 'module-open') : null
-      )
-    );
-    card.dataset.character = file;
-    return card;
-  });
   return block(
     el(
       'div',
-      'section-heading',
-      el('div', '', el('span', 'section-kicker', 'KONFIGURACJA FUNKCJI'), title('Laboratorium modułów'))
+      'module-summary',
+      el(
+        'div',
+        '',
+        el('strong', '', String(server.modules.filter((m) => m.enabled).length)),
+        note('Aktywne')
+      ),
+      el(
+        'div',
+        '',
+        el('strong', '', String(server.modules.filter((m) => !m.enabled).length)),
+        note('Wyłączone')
+      ),
+      note('Moduły zapisu wymagają włączonego przeglądu serwera.')
     ),
-    note(
-      'Zmiany dotyczą wyłącznie bieżącego serwera. Moduły zapisu wymagają włączonego przeglądu i są domyślnie wyłączone.'
-    ),
-    el('div', 'module-cast-grid', ...cards)
+    ...[...groups].map(([section, entries]) =>
+      el(
+        'section',
+        'box module-group',
+        el(
+          'div',
+          'module-group-head',
+          el('span', 'shortcut-symbol', icon(section)),
+          title(section),
+          section !== 'Moduły' ? button('Otwórz', () => navigate(section), 'ghost') : null
+        ),
+        ...entries.map((m) => {
+          const toggle = button(
+            '',
+            () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),
+            'module-toggle'
+          );
+          toggle.setAttribute('role', 'switch');
+          toggle.setAttribute('aria-checked', String(m.enabled));
+          toggle.setAttribute('aria-label', m.name);
+          toggle.append(el('span', 'switch-knob'));
+          return el(
+            'div',
+            'module-control',
+            el('div', 'module-copy', el('strong', '', m.name), note(m.description)),
+            el('div', 'module-switch-row', state(m), toggle)
+          );
+        })
+      )
+    )
   );
 }
 function disabled(name) {

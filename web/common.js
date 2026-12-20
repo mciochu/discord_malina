@@ -43,35 +43,23 @@ export function patch(current, fields) {
   }
   return { previous, changes };
 }
-export function character(el, name, file, description, { section, number, server, actions, status } = {}) {
-  const image = el('img', 'character-image');
-  image.src = '/assets/' + file + '.png';
-  image.alt = '';
-  image.decoding = 'async';
-  image.fetchPriority = 'high';
-  const banner = el(
-    'section',
-    'character-banner',
+export function character(el, name, file, description) {
+  const img = el('img', 'companion-image');
+  img.src = '/assets/' + file + '.png';
+  img.alt = '';
+  img.decoding = 'async';
+  const panel = el(
+    'div',
+    'companion',
+    el('div', 'companion-art', img),
     el(
       'div',
-      'character-copy',
-      el('div', 'character-kicker', el('span', '', 'MALINA / ' + number), el('span', '', section)),
-      el('div', 'character-name', name),
-      el('h1', 'chapter-title', section),
-      el('p', 'character-description', description),
-      status,
-      el('div', 'hero-server', 'SERWER', el('strong', '', server)),
-      actions
-    ),
-    el(
-      'div',
-      'character-stage',
-      el('span', 'stage-watermark', number),
-      el('div', 'stage-halo'),
-      image,
-      el('span', 'stage-caption', name + ' / HELLTAKER')
+      'companion-caption',
+      el('span', 'companion-label', 'Opiekun sekcji'),
+      el('strong', 'companion-name', name),
+      el('p', '', description)
     )
   );
-  banner.dataset.character = file;
-  return banner;
+  panel.dataset.character = file;
+  return panel;
 }
