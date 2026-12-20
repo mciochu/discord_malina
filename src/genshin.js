@@ -65,7 +65,7 @@ export function genshinLocal(store, g, u, action, arg = '', now = Date.now(), pi
   }
   if (action === 'uid') {
     requireThat(validUid(arg));
-    store.put(g, 'genshin-users', u, { uid: arg }, 5000);
+    store.put(g, 'genshin-users', u, { ...store.get(g, 'genshin-users', u), uid: arg }, 5000);
     return 'Zapisano Twój UID. Profil możesz wyświetlić komendą profil.';
   }
   if (action === 'kody')
@@ -181,6 +181,8 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
     u = i.user.id,
     arg = genshinArgs(o, action);
   if (action === 'menu') action = 'komendy';
+  if (action === 'paszport') return 'UID: ' + (store.get(g, 'genshin-users', u)?.uid ?? 'Nie zapisano');
+  if (action === 'wydarzenia') return 'Oficjalne źródło: https://genshin.hoyoverse.com/en/news/';
   if (action === 'nowosci') return 'Oficjalne wiadomości: https://genshin.hoyoverse.com/en/news/';
   if (action === 'flex')
     return 'Publiczne karty są dostępne w trybie społeczności na kanale FLEX. Użyj /genshin build do podglądu.';

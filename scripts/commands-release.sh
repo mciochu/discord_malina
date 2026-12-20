@@ -13,7 +13,7 @@ base=/opt/malina-commands/releases
 dest=$base/$sha
 unit=malina-commands.service
 node=/usr/local/lib/malina/node
-list=(package.json package-lock.json src/command-only.js src/genshin-community.js src/genshin-quiz-live.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
+list=(package.json package-lock.json src/command-only.js src/genshin-community.js src/genshin-quiz-live.js src/genshin-tools.js src/modules/genshin.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}"|tar -xf - -C "$tmp/site"

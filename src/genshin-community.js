@@ -14,6 +14,7 @@ import { rooms, roomFor, officialLinks } from '../web/genshin-channels.js';
 import { runGenshin } from './genshin.js';
 import { profileLookup } from './enka-profile.js';
 import { openQuiz, answerSlash, handleQuizComponent, forgetQuizParticipant } from './genshin-quiz-live.js';
+import { passport, eventsCard, codesCard, handleTools, regionNames } from './genshin-tools.js';
 const limits = new Expiring(10000),
   privateReply = { flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 const prefix = 'malina-gs:';
@@ -64,22 +65,25 @@ export function menu(i) {
 export function recruitment(store, g, id, now = Date.now()) {
   const x = store.get(g, 'genshin-parties', id);
   requireThat(x, 404);
-  const closed = x.closed || x.expires <= now;
+  const closed = x.closed || x.expires <= now,
+    size = x.size ?? 4;
   return {
     embeds: [
       {
         ...embed(x.kind === 'pomoc' ? '✦ Prośba o pomoc' : '✦ Drużyna podróżników', x.description),
         fields: [
           { name: 'Gospodarz', value: '<@' + x.owner + '>' },
+          { name: 'Region', value: regionNames[x.region] ?? 'Nie podano', inline: true },
+          { name: 'Poziom świata gospodarza', value: String(x.world ?? 'Nie podano'), inline: true },
           {
-            name: 'Uczestnicy ' + x.members.length + '/4',
+            name: 'Uczestnicy ' + x.members.length + '/' + size,
             value: x.members.map((u) => '<@' + u + '>').join('\n'),
           },
           {
             name: 'Stan',
             value: closed
               ? 'Zamknięta'
-              : x.members.length >= 4
+              : x.members.length >= size
                 ? 'Komplet'
                 : 'Otwarta • do <t:' + Math.floor(x.expires / 1000) + ':R>',
           },
@@ -88,7 +92,7 @@ export function recruitment(store, g, id, now = Date.now()) {
     ],
     components: [
       row(
-        button('join:' + id, 'Dołącz', ButtonStyle.Success).setDisabled(!!closed || x.members.length >= 4),
+        button('join:' + id, 'Dołącz', ButtonStyle.Success).setDisabled(!!closed || x.members.length >= size),
         button('leave:' + id, 'Opuść').setDisabled(!!closed),
         button('close:' + id, 'Zamknij', ButtonStyle.Danger).setDisabled(!!closed)
       ),
@@ -96,11 +100,18 @@ export function recruitment(store, g, id, now = Date.now()) {
     allowedMentions: { parse: [] },
   };
 }
-export function makeParty(store, g, u, kind, desc, channel, now = Date.now()) {
+export function makeParty(store, g, u, kind, desc, channel, now = Date.now(), details = {}) {
   requireThat(
     ['coop', 'pomoc'].includes(kind) && typeof desc === 'string' && desc.trim() && desc.length <= 160
   );
-  requireThat(store.get(g, 'genshin-users', u)?.uid, 400);
+  const profile = store.get(g, 'genshin-users', u);
+  requireThat(profile?.uid, 400);
+  const region = details.region ?? profile.region ?? null,
+    world = details.world ?? profile.world ?? null;
+  requireThat(region === null || Object.hasOwn(regionNames, region));
+  requireThat(world === null || (Number.isInteger(world) && world >= 0 && world <= 9));
+  const size = details.size ?? 4;
+  requireThat(Number.isInteger(size) && size >= 2 && size <= 4);
   for (const x of store.list(g, 'genshin-parties', 500)) {
     if (x.data.expires <= now) store.remove(g, 'genshin-parties', x.key);
     else requireThat(x.data.owner !== u || x.data.closed, 409);
@@ -113,6 +124,9 @@ export function makeParty(store, g, u, kind, desc, channel, now = Date.now()) {
     {
       owner: u,
       kind,
+      region,
+      world,
+      size,
       description: desc.trim(),
       channel,
       members: [u],
@@ -127,7 +141,11 @@ export function changeParty(store, g, u, action, id, channel, now = Date.now()) 
   const x = store.get(g, 'genshin-parties', id);
   requireThat(x && x.channel === channel && !x.closed && x.expires > now, 409);
   if (action === 'join') {
-    requireThat(x.members.includes(u) || x.members.length < 4, 409);
+    requireThat(x.members.includes(u) || x.members.length < (x.size ?? 4), 409);
+    const p = store.get(g, 'genshin-users', u);
+    if (!x.members.includes(u) && x.region) requireThat(p?.region === x.region, 400);
+    if (!x.members.includes(u) && x.world !== null && x.world !== undefined)
+      requireThat(Number.isInteger(p?.world) && p.world >= x.world, 400);
     if (!x.members.includes(u)) x.members.push(u);
   } else if (action === 'leave') {
     requireThat(u !== x.owner, 403);
@@ -173,6 +191,12 @@ const fields = {
   druzyna: ['Nazwy postaci oddzielone przecinkiem (min. 4)', 900],
   postac: ['Nazwa postaci, żywioł lub broń', 80],
 };
+const partyForm = [
+  ['opis', 'Cel lub problem', 160],
+  ['region', 'Region eu / na / asia / tw', 4],
+  ['swiat', 'Poziom świata gospodarza (0–9)', 1],
+  ['liczba', 'Łączna liczba graczy (2–4)', 1],
+];
 const calculators = {
   pity: [
     ['losowania', 'Losowania od ostatniej nagrody', 3],
@@ -200,12 +224,59 @@ const news = () => ({
   components: [row(link(officialLinks.news, 'Genshin — wiadomości'), link(officialLinks.hoyolab, 'HoYoLAB'))],
 });
 export async function communityAction(i, store, action, options = i.options) {
+  if (action === 'paszport') return passport(store, i.guildId, i.user.id);
+  if (action === 'wydarzenia') return eventsCard(store, i.guildId);
+  if (action === 'kody') return codesCard(store, i.guildId);
   if (action === 'quiz') return openQuiz(i, store);
   if (action === 'odpowiedz') return answerSlash(i, store, options.getInteger('numer', true));
   if (action === 'usun') await forgetQuizParticipant(i, store);
   if (action === 'menu') return { ...menu(i), ...privateReply };
   if (action === 'nowosci') return { ...news(), ...privateReply };
   const room = roomFor(i.guildId, i.channelId);
+  if (action === 'uid') {
+    const text = await runGenshin({ ...i, options }, store, action);
+    return { ...passport(store, i.guildId, i.user.id), content: '✅ ' + text };
+  }
+  if (action === 'profil') {
+    const uid = options.getString('uid') || store.get(i.guildId, 'genshin-users', i.user.id)?.uid;
+    if (!uid)
+      return {
+        ...passport(store, i.guildId, i.user.id),
+        content: 'Najpierw zapisz UID lub podaj numer w komendzie.',
+      };
+    const p = await profileLookup({ uid });
+    const card = {
+      ...embed('✦ ' + (p.nickname || 'Podróżnik'), 'Publiczna wizytówka z Enka.Network.'),
+      fields: [
+        { name: 'AR', value: String(p.ar ?? '—'), inline: true },
+        { name: 'Poziom świata', value: String(p.world ?? '—'), inline: true },
+        { name: 'Osiągnięcia', value: String(p.achievements ?? '—'), inline: true },
+        {
+          name: 'Postacie w publicznej wizytówce',
+          value:
+            p.showcase
+              .map((a) => a.name + ' • lvl ' + (a.level ?? '—'))
+              .join('\n')
+              .slice(0, 1024) || 'Brak publicznych buildów.',
+        },
+      ],
+      footer: { text: 'Wizytówka nie potwierdza własności konta.' },
+    };
+    return {
+      ...privateReply,
+      embeds: [card],
+      components: [
+        row(link('https://enka.network/u/' + uid, 'Pełny profil'), button('passport', 'Mój paszport')),
+      ],
+    };
+  }
+  if (['coop', 'pomoc'].includes(action) && options.getString('opis') && room?.key !== action) {
+    const target = rooms.find((r) => r.key === action);
+    return {
+      ...privateReply,
+      content: 'Utwórz publiczne zgłoszenie na <#' + target.id + '>. Kliknij tam przycisk formularza.',
+    };
+  }
   if (action === 'flex') {
     requireThat(room?.key === 'flex', 403);
     const own = store.get(i.guildId, 'genshin-users', i.user.id)?.uid;
@@ -220,32 +291,90 @@ export async function communityAction(i, store, action, options = i.options) {
         ],
         allowedMentions: { parse: [] },
       };
+    const names = {
+      FIGHT_PROP_CRITICAL: 'CR',
+      FIGHT_PROP_CRITICAL_HURT: 'CD',
+      FIGHT_PROP_CHARGE_EFFICIENCY: 'ER',
+      FIGHT_PROP_ELEMENT_MASTERY: 'EM',
+      FIGHT_PROP_ATTACK: 'ATK',
+      FIGHT_PROP_ATTACK_PERCENT: 'ATK%',
+      FIGHT_PROP_HP: 'HP',
+      FIGHT_PROP_HP_PERCENT: 'HP%',
+      FIGHT_PROP_DEFENSE: 'DEF',
+      FIGHT_PROP_DEFENSE_PERCENT: 'DEF%',
+    };
+    const percent = new Set([
+      'FIGHT_PROP_CRITICAL',
+      'FIGHT_PROP_CRITICAL_HURT',
+      'FIGHT_PROP_CHARGE_EFFICIENCY',
+      'FIGHT_PROP_ATTACK_PERCENT',
+      'FIGHT_PROP_HP_PERCENT',
+      'FIGHT_PROP_DEFENSE_PERCENT',
+    ]);
+    const stat = (x) =>
+      (names[x.name] ?? x.name.replace('FIGHT_PROP_', '')) + ' ' + x.value + (percent.has(x.name) ? '%' : '');
+    const slots = {
+      EQUIP_BRACER: 'Kwiat',
+      EQUIP_NECKLACE: 'Pióro',
+      EQUIP_SHOES: 'Klepsydra',
+      EQUIP_RING: 'Kielich',
+      EQUIP_DRESS: 'Korona',
+    };
+    const cv = (e) =>
+      Math.round(
+        e.stats.reduce(
+          (n, x) =>
+            n +
+            (x.name === 'FIGHT_PROP_CRITICAL'
+              ? 2 * x.value
+              : x.name === 'FIGHT_PROP_CRITICAL_HURT'
+                ? x.value
+                : 0),
+          0
+        ) * 10
+      ) / 10;
+    const artifactCV =
+      Math.round(c.equipment.filter((e) => e.type === 'artifact').reduce((n, e) => n + cv(e), 0) * 10) / 10;
+    const fields = [
+      { name: 'CR / CD', value: c.crit + '% / ' + c.damage + '%', inline: true },
+      { name: 'ER / EM', value: c.er + '% / ' + c.em, inline: true },
+      { name: 'ATK / HP / DEF', value: c.atk + ' / ' + (c.hp ?? '—') + ' / ' + (c.def ?? '—'), inline: true },
+      { name: 'Konstelacje', value: 'C' + (c.constellations ?? '—'), inline: true },
+      {
+        name: 'CV artefaktów (substaty)',
+        value: c.equipment.some((e) => e.type === 'artifact') ? String(artifactCV) : 'Brak danych',
+        inline: true,
+      },
+    ];
+    if (c.talents?.length)
+      fields.push({
+        name: 'Poziomy umiejętności (bazowe)',
+        value: c.talents.map((x) => x.level).join(' / '),
+        inline: true,
+      });
+    for (const e of c.equipment) {
+      const label = e.type === 'weapon' ? 'Broń' : (slots[e.slot] ?? 'Wyposażenie');
+      const text = [
+        e.name +
+          ' • lvl ' +
+          (e.type === 'artifact' && e.level ? e.level - 1 : (e.level ?? '—')) +
+          (e.refinement ? ' • R' + e.refinement : ''),
+        e.setName,
+        e.main ? 'Główna: ' + stat(e.main) : '',
+        e.stats.map(stat).join(' • '),
+        e.type === 'artifact' ? 'CV substatów: ' + cv(e) : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      fields.push({ name: label, value: text.slice(0, 600) || '—', inline: false });
+    }
     const card = {
       ...embed(
         '✦ ' + c.name + ' • poziom ' + (c.level ?? '—'),
         p.nickname + ' • AR ' + (p.ar ?? '—') + ' • publiczna wizytówka'
       ),
-      fields: [
-        { name: 'CR / CD', value: c.crit + '% / ' + c.damage + '%', inline: true },
-        { name: 'ER', value: c.er + '%', inline: true },
-        { name: 'ATK / EM', value: c.atk + ' / ' + c.em, inline: true },
-        {
-          name: 'Wyposażenie',
-          value:
-            c.equipment
-              .map(
-                (e) =>
-                  e.name +
-                  ' • lvl ' +
-                  (e.level ?? '—') +
-                  '\n' +
-                  e.stats.map((x) => x.name + ' ' + x.value).join(' / ')
-              )
-              .join('\n')
-              .slice(0, 1024) || 'Brak publicznych danych',
-        },
-      ],
-      footer: { text: 'Źródło: Enka.Network • udostępnione przez gracza' },
+      fields,
+      footer: { text: 'Źródło: Enka.Network • CV = 2 × CR + CD z substatów artefaktów, nie ocena DPS' },
     };
     if (c.icon && /^UI_AvatarIcon_[A-Za-z0-9_]+$/.test(c.icon))
       card.thumbnail = { url: 'https://enka.network/ui/' + c.icon + '.png' };
@@ -256,7 +385,20 @@ export async function communityAction(i, store, action, options = i.options) {
     };
   }
   if (['coop', 'pomoc'].includes(action) && options.getString('opis') && room?.key === action) {
-    const id = makeParty(store, i.guildId, i.user.id, action, options.getString('opis'), i.channelId);
+    const id = makeParty(
+      store,
+      i.guildId,
+      i.user.id,
+      action,
+      options.getString('opis'),
+      i.channelId,
+      Date.now(),
+      {
+        region: options.getString('region') ?? undefined,
+        world: options.getInteger('swiat') ?? undefined,
+        size: options.getInteger('liczba') ?? undefined,
+      }
+    );
     return recruitment(store, i.guildId, id);
   }
   if (['coop', 'pomoc'].includes(action) && !options.getString('opis')) {
@@ -265,14 +407,30 @@ export async function communityAction(i, store, action, options = i.options) {
       .filter((x) => x.data.kind === action && !x.data.closed && x.data.expires > Date.now());
     const text = rows
       .slice(0, 12)
-      .map((x) => x.data.members.length + '/4 • <#' + x.data.channel + '> • ' + x.data.description)
+      .map(
+        (x) =>
+          x.data.members.length +
+          '/' +
+          (x.data.size ?? 4) +
+          ' • ' +
+          (regionNames[x.data.region] ?? 'Region nieznany') +
+          ' • ' +
+          (x.data.message
+            ? '[Otwórz kartę](https://discord.com/channels/' +
+              i.guildId +
+              '/' +
+              x.data.channel +
+              '/' +
+              x.data.message +
+              ')'
+            : '<#' + x.data.channel + '>') +
+          ' • ' +
+          x.data.description
+      )
       .join('\n');
-    const previous = await runGenshin({ ...i, options }, store, action);
     return {
       ...privateReply,
-      embeds: [
-        embed('Aktywne zgłoszenia', ((text || 'Brak otwartych kart.') + '\n\n' + previous).slice(0, 4000)),
-      ],
+      embeds: [embed('Aktywne zgłoszenia', (text || 'Brak otwartych kart.').slice(0, 4000))],
     };
   }
   if (['usun', 'anuluj'].includes(action))
@@ -284,6 +442,12 @@ export async function communityAction(i, store, action, options = i.options) {
 }
 export async function handleCommunityComponent(i, store) {
   if (!i.customId?.startsWith(prefix)) return false;
+  if (
+    await handleTools(i, store, async (j, s) => {
+      await communityAction(j, s, 'usun');
+    })
+  )
+    return true;
   if (await handleQuizComponent(i, store)) return true;
   try {
     limits.hit(i.guildId + ':' + i.user.id, 10);
@@ -292,6 +456,11 @@ export async function handleCommunityComponent(i, store) {
     if (i.isButton() && ['join', 'leave', 'close'].includes(action)) {
       const x = store.get(i.guildId, 'genshin-parties', id);
       requireThat(x?.message === i.message.id, 403);
+      if (x.expires <= Date.now() || x.closed) {
+        await i.update(recruitment(store, i.guildId, id));
+        await i.followUp({ ...privateReply, content: 'Ta rekrutacja jest zakończona.' }).catch(() => {});
+        return true;
+      }
       requireThat(!updating.has(id), 409);
       updating.add(id);
       try {
@@ -342,6 +511,30 @@ export async function handleCommunityComponent(i, store) {
       await i.editReply(result);
       return true;
     }
+    if (i.isButton() && ['coop', 'pomoc'].includes(action)) {
+      requireThat(roomFor(i.guildId, i.channelId)?.key === action, 403);
+      const p = store.get(i.guildId, 'genshin-users', i.user.id);
+      requireThat(p?.uid);
+      const defaults = { region: p.region ?? 'eu', swiat: String(p.world ?? ''), liczba: '4' };
+      await i.showModal(
+        new ModalBuilder()
+          .setCustomId(prefix + 'party:' + action)
+          .setTitle('Genshin • ' + action)
+          .addComponents(
+            partyForm.map(([key, label, max]) => {
+              const f = new TextInputBuilder()
+                .setCustomId(key)
+                .setLabel(label)
+                .setStyle(key === 'opis' ? TextInputStyle.Paragraph : TextInputStyle.Short)
+                .setMaxLength(max)
+                .setRequired(true);
+              if (defaults[key]) f.setValue(defaults[key]);
+              return row(f);
+            })
+          )
+      );
+      return true;
+    }
     if (i.isButton() && calculators[action]) {
       await i.showModal(
         new ModalBuilder()
@@ -380,7 +573,31 @@ export async function handleCommunityComponent(i, store) {
     }
     let act = action,
       data = {};
-    if (i.isModalSubmit() && action === 'calc') {
+    if (i.isModalSubmit() && action === 'party') {
+      requireThat(['coop', 'pomoc'].includes(id) && roomFor(i.guildId, i.channelId)?.key === id, 403);
+      act = id;
+      const val = (key) => i.fields.getTextInputValue(key).trim();
+      requireThat(
+        /^\d$/.test(val('swiat')) &&
+          /^[234]$/.test(val('liczba')) &&
+          Object.hasOwn(regionNames, val('region').toLowerCase())
+      );
+      data = {
+        opis: val('opis'),
+        region: val('region').toLowerCase(),
+        swiat: Number(val('swiat')),
+        liczba: Number(val('liczba')),
+      };
+      const profile = store.get(i.guildId, 'genshin-users', i.user.id);
+      requireThat(profile?.uid);
+      store.put(
+        i.guildId,
+        'genshin-users',
+        i.user.id,
+        { ...profile, region: data.region, world: data.swiat },
+        5000
+      );
+    } else if (i.isModalSubmit() && action === 'calc') {
       requireThat(calculators[id], 400);
       act = id;
       for (const [key] of calculators[id]) {
@@ -423,6 +640,7 @@ export async function handleCommunityComponent(i, store) {
       ],
       allowedMentions: { parse: [] },
     };
+    if (act === 'uid') result.components = passport(store, i.guildId, i.user.id).components;
     if (act === 'druzyna' && room?.key === 'genshin')
       result.components = [row(button('druzyna', 'Losuj swoją drużynę', ButtonStyle.Primary))];
     if (act === 'postac' && room?.key === 'genshin')
@@ -436,7 +654,7 @@ export async function handleCommunityComponent(i, store) {
         ? 'Masz już aktywne zgłoszenie albo rekrutacja jest zamknięta.'
         : e.status === 403
           ? 'Użyj odpowiedniego kanału lub poproś gospodarza.'
-          : 'Sprawdź dane i spróbuj ponownie. Do tworzenia drużyn i udostępniania buildów potrzebujesz zapisanego UID.';
+          : 'Sprawdź dane. Do tworzenia drużyn i FLEX potrzebujesz UID; przy dołączaniu ustaw zgodny region i odpowiedni poziom świata w paszporcie.';
     if (
       i.deferred &&
       i.isButton() &&

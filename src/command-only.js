@@ -10,6 +10,7 @@ import { registerStream, handleStream, forgetStream } from './stream-studio.js';
 
 import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
 import { roomFor } from '../web/genshin-channels.js';
+import { offerUid } from './genshin-tools.js';
 import { handleQuizText } from './genshin-quiz-live.js';
 const target = process.env.MALINA_COMMAND_GUILD;
 if (!snowflake(target)) throw Error('Explicit command guild required');
@@ -91,8 +92,10 @@ client.on(Events.InteractionCreate, async (i) => {
 });
 // Only exact answers on the designated Genshin channel during a user-started quiz.
 client.on(Events.MessageCreate, (m) => {
-  if (ready && !stopping && m.guildId === target && roomFor(m.guildId, m.channelId)?.key === 'genshin')
-    handleQuizText(m, store).catch(() => console.error('Quiz answer failed'));
+  if (!ready || stopping || m.guildId !== target) return;
+  const key = roomFor(m.guildId, m.channelId)?.key;
+  if (key === 'genshin') handleQuizText(m, store).catch(() => console.error('Quiz answer failed'));
+  if (key === 'uid') offerUid(m, store).catch(() => {});
 });
 client.on(Events.Error, () => console.error('Command gateway connection error'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stop(0));

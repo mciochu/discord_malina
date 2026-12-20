@@ -287,7 +287,7 @@ try {
           assert.equal(await run('document.querySelectorAll(".draft-field-help").length'), 12);
         }
         if (key === 'genshin')
-          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 21);
+          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 23);
         if (key === 'stream-studio') {
           assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 10);
           assert.ok(await run('!!document.querySelector("[data-key=streamerRole]")'));

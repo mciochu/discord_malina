@@ -8,11 +8,40 @@ const me = await rest.get(Routes.user());
 const channels = await rest.get(Routes.guildChannels(communityGuild));
 const changes = [
   [
+    'uid',
+    '1584222380971139194',
+    'Zapisz swój UID: /genshin uid lub przycisk Rejestruj UID. /genshin profil pokazuje wizytówkę.',
+  ],
+  [
     'genshin',
     '1584222383101841503',
-    'Narzędzia, quizy i kalkulatory: /genshin menu, /genshin postac, /genshin resin, /genshin pity.',
+    'Quiz dnia — kliknij odpowiedź lub wpisz 1/2/3 podczas otwartej rundy. /genshin menu • postacie, losowanie drużyny i kalkulatory.',
   ],
-  ['flex', '1584222390089683069', null],
+  [
+    'pomoc',
+    '1584222386704613408',
+    'Potrzebujesz pomocy? /genshin pomoc opis:... lub przycisk Poproś o pomoc. /genshin anuluj wycofuje zgłoszenia.',
+  ],
+  [
+    'flex',
+    '1584222390089683069',
+    'Pochwal się postacią: /genshin flex postac:... . Prywatny podgląd: /genshin build. Porównanie: /genshin porownaj.',
+  ],
+  [
+    'kody',
+    '1584222392727769243',
+    'Kody zatwierdzone w Malinie: /genshin kody. Odbieranie nagród na oficjalnej stronie HoYoverse.',
+  ],
+  [
+    'nowosci',
+    '1584222397588840661',
+    'Oficjalne informacje: /genshin nowosci. Bez automatycznych postów Maliny.',
+  ],
+  [
+    'coop',
+    '1584222399799500842',
+    'Utwórz drużynę: /genshin coop opis:... lub przycisk Utwórz drużynę. Dołączaj do ogłoszeń.',
+  ],
 ];
 for (const [key, message, oldTopic] of changes) {
   const room = rooms.find((r) => r.key === key),

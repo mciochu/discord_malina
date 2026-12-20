@@ -6,11 +6,13 @@ export const rooms = [
     key: 'uid',
     id: '1583615863322312776',
     title: 'Paszport podróżnika',
-    topic: 'Zapisz swój UID: /genshin uid lub przycisk Rejestruj UID. /genshin profil pokazuje wizytówkę.',
-    body: 'Zapisz swój UID raz i korzystaj z profilu oraz buildów bez ponownego wpisywania numeru. Zapis jest dobrowolny. /genshin usun usuwa dane z Maliny.',
+    topic:
+      'Wpisz sam UID (potwierdź przyciskiem) lub użyj formularza. Paszport: /genshin paszport. Dane zapisywane dobrowolnie.',
+    body: '**Wpisz sam numer UID** lub kliknij Rejestruj. Potwierdź zapis, a Malina zapamięta konto. Paszport pozwala ustawić region i poziom świata potrzebne do co-opu, sprawdzić wynik quizu i usunąć dane. Samo powiązanie UID nie potwierdza własności konta.',
     buttons: [
       ['uid', 'Rejestruj / zmień UID'],
       ['profil', 'Mój profil'],
+      ['passport', 'Mój paszport'],
     ],
   },
   {
@@ -35,11 +37,12 @@ export const rooms = [
     id: '1583616413761802322',
     title: 'Gildia poszukiwaczy przygód',
     topic:
-      'Potrzebujesz pomocy? /genshin pomoc opis:... lub przycisk Poproś o pomoc. /genshin anuluj wycofuje zgłoszenia.',
-    body: 'Opisz problem, bossa lub domenę. Inni gracze mogą odpowiedzieć przyciskiem Dołącz. Rekrutacja wygasa po 6 godzinach; gospodarz może ją zamknąć.',
+      'Poproś o pomoc przez formularz. Region, poziom świata, 2–4 graczy. /genshin pomoc • lista zgłoszeń.',
+    body: 'Wypełnij krótki formularz: problem, region, poziom świata i liczba graczy. Inni dołączają przyciskiem po sprawdzeniu zgodności zadeklarowanego regionu i poziomu świata. Rekrutacja trwa 6 godzin. Ustaw paszport, aby dołączyć.',
     buttons: [
       ['pomoc', 'Poproś o pomoc'],
       ['pomoc-list', 'Lista zgłoszeń'],
+      ['passport', 'Mój paszport'],
     ],
   },
   {
@@ -47,7 +50,7 @@ export const rooms = [
     id: '1583616513347289368',
     title: 'Galeria buildów',
     topic:
-      'Pochwal się postacią: /genshin flex postac:... . Prywatny podgląd: /genshin build. Porównanie: /genshin porownaj.',
+      'FLEX: wybierz postać z wizytówki i pokaż broń, artefakty, CV oraz statystyki. /genshin flex • /genshin porownaj.',
     body: 'Kliknij Pokaż mój build, wybierz postać z listy i opublikuj jej kartę. Zapisz UID w kanale UID i włącz szczegóły publicznej wizytówki w grze. Ocena na streamie: /genshin kolejka opis:...',
     buttons: [
       ['flex', 'Pokaż mój build'],
@@ -59,30 +62,39 @@ export const rooms = [
     key: 'kody',
     id: '1583616137457827880',
     title: 'Kody i nagrody',
-    topic: 'Kody zatwierdzone w Malinie: /genshin kody. Odbieranie nagród na oficjalnej stronie HoYoverse.',
-    body: 'Sprawdź zatwierdzone kody lub przejdź do oficjalnej strony odbioru. Malina nie publikuje automatycznych kodów i nie zastępuje obecnych botów.',
+    topic:
+      'Kody zatwierdzone przez administrację: /genshin kody. Daty ważności, odbiór nagród, ręczne zarządzanie bez automatycznych postów.',
+    body: 'Sprawdź kody zapisane przez administrację wraz z terminem (jeśli znany) i odnośnikiem do odbioru. Administrator może dodawać i usuwać wpisy. Malina nie publikuje automatycznych kodów ani nie potwierdza ich ważności w grze.',
     buttons: [
       ['kody', 'Kody w Malinie'],
       ['redeem', 'Odbierz kod'],
+      ['content-admin', 'Zarządzaj (admin)'],
     ],
   },
   {
     key: 'nowosci',
     id: '1583616332476452944',
     title: 'Wieści z Teyvatu',
-    topic: 'Oficjalne informacje: /genshin nowosci. Bez automatycznych postów Maliny.',
-    body: 'Otwórz oficjalne wiadomości Genshin Impact i kalendarz społeczności HoYoLAB. Malina nie wysyła automatycznych aktualności ani przecieków.',
-    buttons: [['nowosci', 'Źródła aktualności']],
+    topic:
+      'Kalendarz zatwierdzonych wydarzeń: /genshin wydarzenia. Oficjalne źródła: /genshin nowosci. Bez automatycznych postów.',
+    body: 'Sprawdź kalendarz zatwierdzonych wydarzeń: daty rozpoczęcia, zakończenia i odnośniki do źródła. Administrator może zarządzać wpisami. Malina nie publikuje automatycznych aktualności ani przecieków.',
+    buttons: [
+      ['wydarzenia', 'Kalendarz'],
+      ['nowosci', 'Źródła aktualności'],
+      ['content-admin', 'Zarządzaj (admin)'],
+    ],
   },
   {
     key: 'coop',
     id: '1583616678170722398',
     title: 'Wspólne granie',
-    topic: 'Utwórz drużynę: /genshin coop opis:... lub przycisk Utwórz drużynę. Dołączaj do ogłoszeń.',
-    body: 'Zbierz maksymalnie 4 osoby (wliczając gospodarza). Podaj cel, region i poziom świata w opisie. Kliknięcia aktualizują tę samą kartę. Rekrutacja wygasa po 6 godzinach.',
+    topic:
+      'Utwórz drużynę 2–4 osób przez formularz lub /genshin coop. Ustaw region i poziom świata w paszporcie, aby dołączyć.',
+    body: 'Zbierz 2–4 osoby (z gospodarzem). Formularz zapisuje cel, region, poziom świata i limit osób. Kliknięcia aktualizują tę samą kartę, a zgodność regionu i poziomu jest sprawdzana według paszportów. Rekrutacja wygasa po 6 godzinach.',
     buttons: [
       ['coop', 'Utwórz drużynę'],
       ['coop-list', 'Lista zgłoszeń'],
+      ['passport', 'Mój paszport'],
     ],
   },
 ];

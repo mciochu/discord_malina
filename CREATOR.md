@@ -24,3 +24,9 @@ Mapowanie siedmiu kanałów jest jawne w web/genshin-channels.js. Skrypt genshin
 
 ### Quiz społecznościowy i szybkie przyciski
 Quiz dnia otwiera jedną wspólną kartę na kanale Genshin, tylko na żądanie. Odpowiedzi przez przyciski albo wiadomości 1/2/3 lub A/B/C w pierwszych 15 minutach; odpowiedź na kartę jest dostępna do końca dnia UTC. Bot przetwarza tylko takie odpowiedzi w wyznaczonym kanale, nie przechowuje treści rozmów. Karta aktualizuje listę uczestników bez pingów. Wynik osobisty i ranking są dostępne przez przyciski, bez dodatkowych postów. Publiczne wyszukiwanie postaci i losowanie drużyny działa na kanale Genshin. Pozostałe kanały zachowują poprzednie zachowanie, bez automatycznych publikacji.
+
+### Rozbudowane centrum Genshin
+- Paszport (/genshin paszport) przechowuje UID, deklarowany region i poziom świata. Na kanale UID dokładny numer wywołuje jednorazowe potwierdzenie ważne 10 minut; tylko autor może zapisać numer. Nie potwierdza to własności konta. Prywatne dane i wyniki można usunąć; opublikowane wcześniej karty i wiadomości użytkownika mogą pozostać na Discordzie.
+- Pomoc i co-op korzystają z formularza celu, regionu, poziomu świata oraz limitu 2–4 osób. Zgodność jest oceniana według deklaracji w paszporcie, nie na podstawie dostępu do gry; nie sprawdza blokad fabularnych. Publiczne karty powstają tylko w odpowiednim kanale. Lista linkuje do kart, a wygasłe karty nie przyjmują zgłoszeń.
+- FLEX pokazuje osobno broń i artefakty, statystyki główne, substaty, konstelacje, dostępne poziomy umiejętności oraz CV substatów (2×CR+CD). Nie jest to ocena jakości buildu ani DPS.
+- Kody oraz kalendarz (/genshin wydarzenia) mają ręczny zapis/usuwanie przez administratora, z oficjalnym źródłem i datą ISO z offsetem. Nie ma automatycznego pobierania lub publikowania, ani potwierdzania skuteczności kodu. Dane są w bazie usługi komend, nie w szkicach WWW.

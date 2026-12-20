@@ -38,6 +38,31 @@ export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
         id: a.avatarId ?? a.avatarID,
         equipment: (Array.isArray(a.equipList) ? a.equipList : []).slice(0, 6).map((i) => ({
           id: Number(i.itemId) || null,
+          type:
+            i.flat?.itemType === 'ITEM_WEAPON'
+              ? 'weapon'
+              : i.flat?.itemType === 'ITEM_RELIQUARY'
+                ? 'artifact'
+                : 'other',
+          slot: safe(i.flat?.equipType),
+          rarity: Number(i.flat?.rankLevel) || null,
+          setHash: safe(i.flat?.setNameTextMapHash),
+          refinement:
+            i.weapon && Object.keys(i.weapon.affixMap ?? {}).length
+              ? 1 +
+                Math.max(
+                  0,
+                  ...Object.values(i.weapon.affixMap ?? {})
+                    .map(Number)
+                    .filter(Number.isFinite)
+                )
+              : null,
+          main: i.flat?.reliquaryMainstat
+            ? {
+                name: safe(i.flat.reliquaryMainstat.mainPropId),
+                value: Number(i.flat.reliquaryMainstat.statValue) || 0,
+              }
+            : null,
           hash: safe(i.flat?.nameTextMapHash),
           level: Number(i.weapon?.level ?? i.reliquary?.level) || null,
           stats: [...(i.flat?.weaponStats ?? []), ...(i.flat?.reliquarySubstats ?? [])]
@@ -45,6 +70,12 @@ export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
             .map((s) => ({ name: safe(s.appendPropId), value: Number(s.statValue) || 0 })),
         })),
         level: Number(a.propMap?.['4001']?.val) || null,
+        constellations: Array.isArray(a.talentIdList) ? a.talentIdList.length : 0,
+        talents: Object.entries(a.skillLevelMap ?? {})
+          .slice(0, 12)
+          .map(([id, level]) => ({ id, level: Number(level) || 0 })),
+        hp: Math.round(a.fightPropMap?.['2000'] || 0),
+        def: Math.round(a.fightPropMap?.['2002'] || 0),
         crit: Math.round((a.fightPropMap?.['20'] || 0) * 1000) / 10,
         damage: Math.round((a.fightPropMap?.['22'] || 0) * 1000) / 10,
         er: Math.round((a.fightPropMap?.['23'] || 0) * 1000) / 10,
@@ -137,7 +168,11 @@ export async function profileLookup(input, fetcher = fetch) {
       ...a,
       name: dict?.rows.find((c) => c.id === String(a.id))?.name || 'ID ' + a.id,
       icon: dict?.rows.find((c) => c.id === String(a.id))?.icon || null,
-      equipment: a.equipment.map((i) => ({ ...i, name: safe(dict?.labels[i.hash] ?? 'ID ' + i.id) })),
+      equipment: a.equipment.map((i) => ({
+        ...i,
+        name: safe(dict?.labels[i.hash] ?? 'ID ' + i.id),
+        setName: safe(dict?.labels[i.setHash] ?? ''),
+      })),
     })),
   };
 }

@@ -23,6 +23,8 @@ export const genshinCommand = {
   options: [
     sub('komendy', 'Pokaż przewodnik po komendach'),
     sub('menu', 'Menu zależne od kanału'),
+    sub('paszport', 'Pokaż zapisany paszport i ustawienia gracza'),
+    sub('wydarzenia', 'Kalendarz zatwierdzonych wydarzeń'),
     sub('nowosci', 'Oficjalne źródła wiadomości'),
     sub('flex', 'Udostępnij własny build na kanale FLEX', [
       str('postac', 'Nazwa angielska lub ID postaci', true, 80),
@@ -60,8 +62,18 @@ export const genshinCommand = {
       int('masz', 'Posiadana ilość', 0, 9999999),
       int('potrzebujesz', 'Wymagana ilość', 0, 9999999),
     ]),
-    sub('coop', 'Pokaż zgłoszenia lub zgłoś wspólne granie', [str('opis', 'Opcjonalny opis celu')]),
-    sub('pomoc', 'Pokaż prośby lub zgłoś potrzebę pomocy', [str('opis', 'Opcjonalny opis pomocy')]),
+    sub('coop', 'Pokaż zgłoszenia lub zgłoś wspólne granie', [
+      str('opis', 'Opcjonalny opis celu'),
+      str('region', 'eu / na / asia / tw', false, 4),
+      int('swiat', 'Poziom świata gospodarza', 0, 9, false),
+      int('liczba', 'Łączna liczba graczy', 2, 4, false),
+    ]),
+    sub('pomoc', 'Pokaż prośby lub zgłoś potrzebę pomocy', [
+      str('opis', 'Opcjonalny opis pomocy'),
+      str('region', 'eu / na / asia / tw', false, 4),
+      int('swiat', 'Poziom świata gospodarza', 0, 9, false),
+      int('liczba', 'Łączna liczba graczy', 2, 4, false),
+    ]),
     sub('kolejka', 'Zgłoś konto do oceny na streamie lub pokaż kolejkę', [
       str('opis', 'Opcjonalny opis zgłoszenia'),
     ]),

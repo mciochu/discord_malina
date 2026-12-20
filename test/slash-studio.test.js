@@ -37,7 +37,7 @@ test('native subcommands have unique names, typed options and required options f
       }
     }
   }
-  assert.equal(genshinCommand.options.length, 21);
+  assert.equal(genshinCommand.options.length, 23);
   assert.deepEqual(viewerStreamActions, ['ankieta', 'glos']);
 });
 test('registry refuses foreign commands and binds correct guild/application', async () => {
@@ -198,7 +198,10 @@ test('party membership is bounded, isolated, expires and only owner can close', 
   assert.throws(() => changeParty(s, g, 'd', 'join', id, r, 1001), { status: 409 });
   assert.throws(() => changeParty(s, g, other, 'close', id, r, 1001), { status: 403 });
   assert.throws(() => changeParty(s, g, u, 'leave', id, r, 1001), { status: 403 });
-  assert.match(recruitment(s, g, id, 1001).embeds[0].fields[1].name, /4\/4/);
+  assert.match(
+    recruitment(s, g, id, 1001).embeds[0].fields.find((f) => f.name.startsWith('Uczestnicy')).name,
+    /4\/4/
+  );
   changeParty(s, g, 'a', 'leave', id, r, 1001);
   changeParty(s, g, u, 'close', id, r, 1001);
   assert.throws(() => changeParty(s, g, other, 'join', id, r, 1002), { status: 409 });
@@ -297,4 +300,106 @@ test('public quiz posts once, then updates participation while answers and ranki
       .components.every((c) => c.disabled),
     true
   );
+});
+
+test('passport and typed UID confirmation remain scoped and voluntary', async (t) => {
+  const { parseUidMessage, offerUid, handleTools, savePassport, passport } =
+    await import('../src/genshin-tools.js');
+  const { communityGuild, rooms } = await import('../web/genshin-channels.js');
+  const s = store(t),
+    channelId = rooms.find((x) => x.key === 'uid').id;
+  let payload;
+  const m = {
+    guildId: communityGuild,
+    channelId,
+    author: { id: u, bot: false },
+    content: '612345678',
+    reply: async (p) => {
+      payload = p;
+    },
+  };
+  assert.equal(parseUidMessage({ ...m, channelId: r }), null);
+  assert.equal(parseUidMessage({ ...m, content: 'UID 612345678' }), null);
+  assert.equal(await offerUid(m, s), true);
+  assert.equal(s.get(communityGuild, 'genshin-users', u), null);
+  const customId = payload.components[0].toJSON().components[0].custom_id;
+  let reply;
+  const i = {
+    guildId: communityGuild,
+    channelId,
+    customId,
+    user: { id: other },
+    reply: async (p) => {
+      reply = p;
+    },
+  };
+  await handleTools(i, s);
+  assert.equal(s.get(communityGuild, 'genshin-users', other), null);
+  await handleTools({ ...i, user: { id: u } }, s);
+  assert.equal(s.get(communityGuild, 'genshin-users', u).uid, '612345678');
+  savePassport(s, communityGuild, u, 'eu', 8);
+  genshinLocal(s, communityGuild, u, 'uid', '623456789');
+  assert.equal(s.get(communityGuild, 'genshin-users', u).region, 'eu');
+  assert.match(passport(s, communityGuild, u).embeds[0].description, /623456789/);
+  assert.throws(() => savePassport(s, communityGuild, u, 'invalid', 9));
+});
+test('structured parties enforce region, world level and size', async (t) => {
+  const { makeParty, changeParty } = await import('../src/genshin-community.js');
+  const { savePassport } = await import('../src/genshin-tools.js');
+  const s = store(t);
+  genshinLocal(s, g, u, 'uid', '612345678');
+  genshinLocal(s, g, other, 'uid', '623456789');
+  savePassport(s, g, u, 'eu', 8);
+  savePassport(s, g, other, 'na', 9);
+  const id = makeParty(s, g, u, 'coop', 'boss', r, 1000, { size: 2 });
+  assert.throws(() => changeParty(s, g, other, 'join', id, r, 1001));
+  savePassport(s, g, other, 'eu', 7);
+  assert.throws(() => changeParty(s, g, other, 'join', id, r, 1001));
+  savePassport(s, g, other, 'eu', 8);
+  changeParty(s, g, other, 'join', id, r, 1001);
+  assert.equal(s.get(g, 'genshin-parties', id).members.length, 2);
+});
+test('curated calendar and codes validate official sources and explicit offsets', async (t) => {
+  const { saveEvent, eventList, approvedSource, parseDeadline, eventsCard, codesCard } =
+    await import('../src/genshin-tools.js');
+  const s = store(t),
+    now = Date.parse('2026-12-20T12:00Z');
+  assert.throws(() => approvedSource('https://genshin.hoyoverse.com.evil.example/a'));
+  assert.throws(() => parseDeadline('2026-12-22T12:00', false, now));
+  const input = {
+    name: 'Test',
+    source: 'https://genshin.hoyoverse.com/en/news/',
+    start: '2026-12-22T12:00+01:00',
+    end: '2026-12-24T12:00+01:00',
+  };
+  saveEvent(s, g, input, now);
+  assert.equal(eventList(s, g, now).length, 1);
+  assert.equal(eventList(s, other, now).length, 0);
+  assert.match(eventsCard(s, g, now).embeds[0].description, /Test/);
+  assert.equal(eventList(s, g, Date.parse('2026-12-25T00:00Z')).length, 0);
+  assert.match(codesCard(s, g, now).embeds[0].description, /Brak zatwierdzonych/);
+});
+
+test('content editor is administrator-only, and malformed dates are rejected', async (t) => {
+  const { handleTools, parseDeadline } = await import('../src/genshin-tools.js');
+  const s = store(t);
+  let response,
+    opened = 0;
+  const i = {
+    guildId: g,
+    user: { id: u },
+    customId: 'malina-gs:content-admin',
+    guild: { ownerId: other },
+    memberPermissions: { has: () => false },
+    reply: async (p) => {
+      response = p;
+    },
+    showModal: async () => opened++,
+  };
+  assert.equal(await handleTools(i, s), true);
+  assert.match(response.content, /Brak uprawnień/);
+  await handleTools({ ...i, customId: 'malina-gs:event-add', isButton: () => true }, s);
+  assert.equal(opened, 0);
+  assert.throws(() => parseDeadline('2027-02-30T12:00Z', false, Date.parse('2026-12-20T00:00Z')));
+  assert.equal(s.list(g, 'genshin-events').length, 0);
 });
