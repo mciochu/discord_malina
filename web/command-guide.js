@@ -39,7 +39,7 @@ export function commandGuide(ctx, isGenshin) {
     ),
     note(
       isGenshin
-        ? 'Każdy członek serwera może korzystać z Genshina. Nie trzeba nadawać osobnych uprawnień.'
+        ? 'Każdy członek może korzystać z Genshina. UID jest potrzebny tylko do profilu, FLEX i kolejki ocen kont. Rekrutacje nie wymagają wcześniejszej rejestracji.'
         : 'Widzowie głosują. W trybie samych komend zarządzają administratorzy; przypisanie roli streamera ze szkicu nie jest jeszcze stosowane.'
     ),
     ...blocks

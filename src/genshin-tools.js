@@ -28,6 +28,13 @@ const button = (id, label, style = ButtonStyle.Secondary) =>
 const link = (url, label) => new ButtonBuilder().setURL(url).setStyle(ButtonStyle.Link).setLabel(label);
 const embed = (title, description, fields = []) => ({ title, description, fields, color: 0xb64056 });
 export const regionNames = { eu: 'Europa', na: 'Ameryka', asia: 'Azja', tw: 'TW/HK/MO' };
+export function normalizeRegion(value) {
+  const v = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return Object.keys(regionNames).find((k) => k === v || regionNames[k].toLowerCase() === v) ?? null;
+}
+
 const uidRoom = rooms.find((x) => x.key === 'uid').id;
 export function parseUidMessage(m) {
   if (!m || m.author?.bot || m.webhookId || m.system || roomFor(m.guildId, m.channelId)?.key !== 'uid')
@@ -86,10 +93,8 @@ export function passport(store, g, u) {
   };
 }
 export function savePassport(store, g, u, region, world) {
-  const a = store.get(g, 'genshin-users', u);
-  requireThat(
-    a?.uid && Object.hasOwn(regionNames, region) && Number.isInteger(world) && world >= 0 && world <= 9
-  );
+  const a = store.get(g, 'genshin-users', u) ?? {};
+  requireThat(Object.hasOwn(regionNames, region) && Number.isInteger(world) && world >= 0 && world <= 9);
   store.put(g, 'genshin-users', u, { ...a, region, world }, 5000);
 }
 export function approvedSource(value) {
@@ -199,6 +204,10 @@ export function codesCard(store, g, now = Date.now()) {
     ...flags,
   };
 }
+export function withContentAdmin(i, payload) {
+  if (isAdmin(i)) payload.components.push(row(button('content-admin', 'Zarządzaj wpisami')));
+  return payload;
+}
 export function isAdmin(i) {
   return i.guild?.ownerId === i.user.id || !!i.memberPermissions?.has(PermissionFlagsBits.Administrator);
 }
@@ -215,7 +224,7 @@ async function admin(i) {
 }
 const forms = {
   'passport-edit': [
-    ['region', 'Region: eu / na / asia / tw', 4],
+    ['region', 'Region (np. Europa, Azja, Ameryka)', 16],
     ['world', 'Poziom świata (0–9)', 1],
   ],
   'code-add': [
@@ -282,7 +291,7 @@ export async function handleTools(i, store, erase) {
       return true;
     }
     if (action === 'wydarzenia') {
-      await i.reply(eventsCard(store, i.guildId));
+      await i.reply(withContentAdmin(i, eventsCard(store, i.guildId)));
       return true;
     }
     if (action === 'content-admin') {
@@ -337,7 +346,7 @@ export async function handleTools(i, store, erase) {
     if (adminActions.includes(id)) await admin(i);
     if (id === 'passport-edit') {
       requireThat(/^\d$/.test(data.world));
-      savePassport(store, i.guildId, i.user.id, data.region.toLowerCase(), Number(data.world));
+      savePassport(store, i.guildId, i.user.id, normalizeRegion(data.region), Number(data.world));
     } else if (id === 'code-add')
       await codeAdmin({
         guild: i.guild,

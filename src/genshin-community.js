@@ -14,7 +14,15 @@ import { rooms, roomFor, officialLinks } from '../web/genshin-channels.js';
 import { runGenshin } from './genshin.js';
 import { profileLookup } from './enka-profile.js';
 import { openQuiz, answerSlash, handleQuizComponent, forgetQuizParticipant } from './genshin-quiz-live.js';
-import { passport, eventsCard, codesCard, handleTools, regionNames } from './genshin-tools.js';
+import {
+  passport,
+  eventsCard,
+  codesCard,
+  handleTools,
+  regionNames,
+  normalizeRegion,
+  withContentAdmin,
+} from './genshin-tools.js';
 const limits = new Expiring(10000),
   privateReply = { flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 const prefix = 'malina-gs:';
@@ -104,10 +112,9 @@ export function makeParty(store, g, u, kind, desc, channel, now = Date.now(), de
   requireThat(
     ['coop', 'pomoc'].includes(kind) && typeof desc === 'string' && desc.trim() && desc.length <= 160
   );
-  const profile = store.get(g, 'genshin-users', u);
-  requireThat(profile?.uid, 400);
-  const region = details.region ?? profile.region ?? null,
-    world = details.world ?? profile.world ?? null;
+  const profile = store.get(g, 'genshin-users', u) ?? {};
+  const region = details.region !== undefined ? details.region : (profile.region ?? null),
+    world = details.world !== undefined ? details.world : (profile.world ?? null);
   requireThat(region === null || Object.hasOwn(regionNames, region));
   requireThat(world === null || (Number.isInteger(world) && world >= 0 && world <= 9));
   const size = details.size ?? 4;
@@ -143,9 +150,9 @@ export function changeParty(store, g, u, action, id, channel, now = Date.now()) 
   if (action === 'join') {
     requireThat(x.members.includes(u) || x.members.length < (x.size ?? 4), 409);
     const p = store.get(g, 'genshin-users', u);
-    if (!x.members.includes(u) && x.region) requireThat(p?.region === x.region, 400);
-    if (!x.members.includes(u) && x.world !== null && x.world !== undefined)
-      requireThat(Number.isInteger(p?.world) && p.world >= x.world, 400);
+    // Unknown preferences must not block first-time users. World level is advisory:
+    // domains and other activities may have different eligibility rules.
+    if (!x.members.includes(u) && x.region && p?.region) requireThat(p.region === x.region, 422);
     if (!x.members.includes(u)) x.members.push(u);
   } else if (action === 'leave') {
     requireThat(u !== x.owner, 403);
@@ -193,9 +200,9 @@ const fields = {
 };
 const partyForm = [
   ['opis', 'Cel lub problem', 160],
-  ['region', 'Region eu / na / asia / tw', 4],
-  ['swiat', 'Poziom świata gospodarza (0–9)', 1],
-  ['liczba', 'Łączna liczba graczy (2–4)', 1],
+  ['region', 'Region (np. Europa) – opcjonalnie', 16],
+  ['swiat', 'Poziom świata (opcjonalnie)', 1],
+  ['liczba', 'Liczba graczy (domyślnie 4)', 1],
 ];
 const calculators = {
   pity: [
@@ -225,8 +232,8 @@ const news = () => ({
 });
 export async function communityAction(i, store, action, options = i.options) {
   if (action === 'paszport') return passport(store, i.guildId, i.user.id);
-  if (action === 'wydarzenia') return eventsCard(store, i.guildId);
-  if (action === 'kody') return codesCard(store, i.guildId);
+  if (action === 'wydarzenia') return withContentAdmin(i, eventsCard(store, i.guildId));
+  if (action === 'kody') return withContentAdmin(i, codesCard(store, i.guildId));
   if (action === 'quiz') return openQuiz(i, store);
   if (action === 'odpowiedz') return answerSlash(i, store, options.getInteger('numer', true));
   if (action === 'usun') await forgetQuizParticipant(i, store);
@@ -513,9 +520,8 @@ export async function handleCommunityComponent(i, store) {
     }
     if (i.isButton() && ['coop', 'pomoc'].includes(action)) {
       requireThat(roomFor(i.guildId, i.channelId)?.key === action, 403);
-      const p = store.get(i.guildId, 'genshin-users', i.user.id);
-      requireThat(p?.uid);
-      const defaults = { region: p.region ?? 'eu', swiat: String(p.world ?? ''), liczba: '4' };
+      const p = store.get(i.guildId, 'genshin-users', i.user.id) ?? {};
+      const defaults = { region: regionNames[p.region] ?? '', swiat: String(p.world ?? ''), liczba: '4' };
       await i.showModal(
         new ModalBuilder()
           .setCustomId(prefix + 'party:' + action)
@@ -527,7 +533,7 @@ export async function handleCommunityComponent(i, store) {
                 .setLabel(label)
                 .setStyle(key === 'opis' ? TextInputStyle.Paragraph : TextInputStyle.Short)
                 .setMaxLength(max)
-                .setRequired(true);
+                .setRequired(key === 'opis');
               if (defaults[key]) f.setValue(defaults[key]);
               return row(f);
             })
@@ -577,26 +583,29 @@ export async function handleCommunityComponent(i, store) {
       requireThat(['coop', 'pomoc'].includes(id) && roomFor(i.guildId, i.channelId)?.key === id, 403);
       act = id;
       const val = (key) => i.fields.getTextInputValue(key).trim();
+      const rawRegion = val('region'),
+        region = normalizeRegion(rawRegion),
+        world = val('swiat'),
+        size = val('liczba');
       requireThat(
-        /^\d$/.test(val('swiat')) &&
-          /^[234]$/.test(val('liczba')) &&
-          Object.hasOwn(regionNames, val('region').toLowerCase())
+        (!rawRegion || region) && (!world || /^\d$/.test(world)) && (!size || /^[234]$/.test(size))
       );
       data = {
         opis: val('opis'),
-        region: val('region').toLowerCase(),
-        swiat: Number(val('swiat')),
-        liczba: Number(val('liczba')),
+        region: region || null,
+        swiat: world ? Number(world) : null,
+        liczba: size ? Number(size) : 4,
       };
-      const profile = store.get(i.guildId, 'genshin-users', i.user.id);
-      requireThat(profile?.uid);
-      store.put(
-        i.guildId,
-        'genshin-users',
-        i.user.id,
-        { ...profile, region: data.region, world: data.swiat },
-        5000
-      );
+      // Remember the optional preferences only when provided; no separate registration.
+      const profile = store.get(i.guildId, 'genshin-users', i.user.id) ?? {};
+      if (region || world)
+        store.put(
+          i.guildId,
+          'genshin-users',
+          i.user.id,
+          { ...profile, ...(region ? { region } : {}), ...(world ? { world: Number(world) } : {}) },
+          5000
+        );
     } else if (i.isModalSubmit() && action === 'calc') {
       requireThat(calculators[id], 400);
       act = id;
@@ -652,15 +661,23 @@ export async function handleCommunityComponent(i, store) {
     const content =
       e.status === 409
         ? 'Masz już aktywne zgłoszenie albo rekrutacja jest zamknięta.'
-        : e.status === 403
-          ? 'Użyj odpowiedniego kanału lub poproś gospodarza.'
-          : 'Sprawdź dane. Do tworzenia drużyn i FLEX potrzebujesz UID; przy dołączaniu ustaw zgodny region i odpowiedni poziom świata w paszporcie.';
+        : e.status === 422
+          ? 'Twój zapisany region różni się od regionu gospodarza. Jeśli dane są nieaktualne, zmień je w paszporcie.'
+          : e.status === 403
+            ? 'Użyj odpowiedniego kanału lub poproś gospodarza.'
+            : 'Sprawdź podane dane. UID jest potrzebny tylko do funkcji związanych z profilem gry, nie do rekrutacji.';
     if (
       i.deferred &&
       i.isButton() &&
       ['join', 'leave', 'close'].includes(i.customId.slice(prefix.length).split(':')[0])
     )
-      await i.followUp({ ...privateReply, content }).catch(() => {});
+      await i
+        .followUp({
+          ...privateReply,
+          content,
+          ...(e.status === 422 ? { components: [row(button('passport', 'Zmień region'))] } : {}),
+        })
+        .catch(() => {});
     else if (i.deferred)
       await i
         .editReply({ content, embeds: [], components: [], allowedMentions: { parse: [] } })

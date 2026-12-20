@@ -343,7 +343,7 @@ test('passport and typed UID confirmation remain scoped and voluntary', async (t
   assert.match(passport(s, communityGuild, u).embeds[0].description, /623456789/);
   assert.throws(() => savePassport(s, communityGuild, u, 'invalid', 9));
 });
-test('structured parties enforce region, world level and size', async (t) => {
+test('structured parties enforce known region and capacity without blocking unregistered players', async (t) => {
   const { makeParty, changeParty } = await import('../src/genshin-community.js');
   const { savePassport } = await import('../src/genshin-tools.js');
   const s = store(t);
@@ -354,8 +354,6 @@ test('structured parties enforce region, world level and size', async (t) => {
   const id = makeParty(s, g, u, 'coop', 'boss', r, 1000, { size: 2 });
   assert.throws(() => changeParty(s, g, other, 'join', id, r, 1001));
   savePassport(s, g, other, 'eu', 7);
-  assert.throws(() => changeParty(s, g, other, 'join', id, r, 1001));
-  savePassport(s, g, other, 'eu', 8);
   changeParty(s, g, other, 'join', id, r, 1001);
   assert.equal(s.get(g, 'genshin-parties', id).members.length, 2);
 });
@@ -402,4 +400,76 @@ test('content editor is administrator-only, and malformed dates are rejected', a
   assert.equal(opened, 0);
   assert.throws(() => parseDeadline('2027-02-30T12:00Z', false, Date.parse('2026-12-20T00:00Z')));
   assert.equal(s.list(g, 'genshin-events').length, 0);
+});
+
+test('first-time players create and join a party without saving UID or settings', async (t) => {
+  const { makeParty, changeParty } = await import('../src/genshin-community.js');
+  const s = store(t);
+  const id = makeParty(s, g, u, 'coop', 'Farmienie', r, 1000, { region: 'eu', world: 8, size: 4 });
+  changeParty(s, g, other, 'join', id, r, 1001);
+  assert.equal(s.get(g, 'genshin-parties', id).members.length, 2);
+  assert.equal(s.get(g, 'genshin-users', u), null);
+  assert.equal(s.get(g, 'genshin-users', other), null);
+});
+test('public guides hide admin controls; admins see them only in private results', async (t) => {
+  const { rooms } = await import('../web/genshin-channels.js');
+  const { codesCard, withContentAdmin } = await import('../src/genshin-tools.js');
+  const s = store(t);
+  assert.ok(rooms.every((r) => !r.buttons.some((b) => b[0] === 'content-admin')));
+  assert.equal(withContentAdmin({ user: { id: u } }, codesCard(s, g)).components.length, 1);
+  assert.equal(
+    withContentAdmin({ user: { id: u }, guild: { ownerId: u } }, codesCard(s, g)).components.length,
+    2
+  );
+});
+
+test('recruitment opens one form for a new player, requiring only the goal', async (t) => {
+  const { handleCommunityComponent } = await import('../src/genshin-community.js');
+  const { communityGuild, rooms } = await import('../web/genshin-channels.js');
+  const s = store(t),
+    channelId = rooms.find((x) => x.key === 'coop').id;
+  let modal;
+  await handleCommunityComponent(
+    {
+      guildId: communityGuild,
+      channelId,
+      user: { id: u },
+      customId: 'malina-gs:coop',
+      isButton: () => true,
+      isModalSubmit: () => false,
+      showModal: async (m) => {
+        modal = m.toJSON();
+      },
+    },
+    s
+  );
+  assert.ok(modal);
+  assert.deepEqual(
+    modal.components.map((x) => x.components[0].required),
+    [true, false, false, false]
+  );
+  let result;
+  await handleCommunityComponent(
+    {
+      guildId: communityGuild,
+      channelId,
+      user: { id: u },
+      customId: 'malina-gs:party:coop',
+      isButton: () => false,
+      isModalSubmit: () => true,
+      fields: { getTextInputValue: (k) => (k === 'opis' ? 'Boss' : '') },
+      deferReply: async (p) => {
+        assert.equal(p.flags, undefined);
+      },
+      editReply: async (p) => {
+        result = p;
+      },
+      fetchReply: async () => ({ id: 'm1' }),
+    },
+    s
+  );
+  assert.ok(result?.embeds);
+  assert.match(result.embeds[0].description, /Boss/);
+  assert.equal(s.list(communityGuild, 'genshin-parties').length, 1);
+  assert.equal(s.get(communityGuild, 'genshin-users', u), null);
 });

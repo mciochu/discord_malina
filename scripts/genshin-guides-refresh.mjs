@@ -10,7 +10,7 @@ const changes = [
   [
     'uid',
     '1584222380971139194',
-    'Zapisz swój UID: /genshin uid lub przycisk Rejestruj UID. /genshin profil pokazuje wizytówkę.',
+    'Wpisz sam UID (potwierdź przyciskiem) lub użyj formularza. Paszport: /genshin paszport. Dane zapisywane dobrowolnie.',
   ],
   [
     'genshin',
@@ -20,27 +20,27 @@ const changes = [
   [
     'pomoc',
     '1584222386704613408',
-    'Potrzebujesz pomocy? /genshin pomoc opis:... lub przycisk Poproś o pomoc. /genshin anuluj wycofuje zgłoszenia.',
+    'Poproś o pomoc przez formularz. Region, poziom świata, 2–4 graczy. /genshin pomoc • lista zgłoszeń.',
   ],
   [
     'flex',
     '1584222390089683069',
-    'Pochwal się postacią: /genshin flex postac:... . Prywatny podgląd: /genshin build. Porównanie: /genshin porownaj.',
+    'FLEX: wybierz postać z wizytówki i pokaż broń, artefakty, CV oraz statystyki. /genshin flex • /genshin porownaj.',
   ],
   [
     'kody',
     '1584222392727769243',
-    'Kody zatwierdzone w Malinie: /genshin kody. Odbieranie nagród na oficjalnej stronie HoYoverse.',
+    'Kody zatwierdzone przez administrację: /genshin kody. Daty ważności, odbiór nagród, ręczne zarządzanie bez automatycznych postów.',
   ],
   [
     'nowosci',
     '1584222397588840661',
-    'Oficjalne informacje: /genshin nowosci. Bez automatycznych postów Maliny.',
+    'Kalendarz zatwierdzonych wydarzeń: /genshin wydarzenia. Oficjalne źródła: /genshin nowosci. Bez automatycznych postów.',
   ],
   [
     'coop',
     '1584222399799500842',
-    'Utwórz drużynę: /genshin coop opis:... lub przycisk Utwórz drużynę. Dołączaj do ogłoszeń.',
+    'Utwórz drużynę 2–4 osób przez formularz lub /genshin coop. Ustaw region i poziom świata w paszporcie, aby dołączyć.',
   ],
 ];
 for (const [key, message, oldTopic] of changes) {

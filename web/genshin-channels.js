@@ -8,7 +8,7 @@ export const rooms = [
     title: 'Paszport podróżnika',
     topic:
       'Wpisz sam UID (potwierdź przyciskiem) lub użyj formularza. Paszport: /genshin paszport. Dane zapisywane dobrowolnie.',
-    body: '**Wpisz sam numer UID** lub kliknij Rejestruj. Potwierdź zapis, a Malina zapamięta konto. Paszport pozwala ustawić region i poziom świata potrzebne do co-opu, sprawdzić wynik quizu i usunąć dane. Samo powiązanie UID nie potwierdza własności konta.',
+    body: 'Wpisz sam UID i potwierdź zapis albo kliknij Rejestruj. Od tej pory możesz wyświetlać profil i buildy bez wpisywania numeru. Paszport zawiera ustawienia i możliwość usunięcia danych.',
     buttons: [
       ['uid', 'Rejestruj / zmień UID'],
       ['profil', 'Mój profil'],
@@ -21,7 +21,7 @@ export const rooms = [
     title: 'Centrum Teyvatu',
     topic:
       'Quiz dnia — kliknij odpowiedź lub wpisz 1/2/3 podczas otwartej rundy. /genshin menu • postacie, losowanie drużyny i kalkulatory.',
-    body: '**Wspólna zabawa:** kliknij Wspólny quiz, a Malina pokaże jedno publiczne pytanie dla wszystkich. Odpowiadaj przyciskiem lub wpisz 1/2/3 przez pierwsze 15 minut (później odpowiedz na kartę). Karta pokazuje uczestników, wynik osobisty pozostaje prywatny.\n\nLosowanie drużyny i wyszukiwanie postaci są publiczne na tym kanale. Kalkulatory pozostają prywatne.',
+    body: 'Quiz dla wszystkich: kliknij i odpowiedz przyciskiem lub wpisz 1/2/3 przez pierwsze 15 minut. Później odpowiedz na kartę. Losowanie i wyszukiwanie postaci są publiczne; kalkulatory prywatne.',
     buttons: [
       ['quiz', 'Wspólny quiz'],
       ['druzyna', 'Losuj drużynę'],
@@ -37,12 +37,11 @@ export const rooms = [
     id: '1583616413761802322',
     title: 'Gildia poszukiwaczy przygód',
     topic:
-      'Poproś o pomoc przez formularz. Region, poziom świata, 2–4 graczy. /genshin pomoc • lista zgłoszeń.',
-    body: 'Wypełnij krótki formularz: problem, region, poziom świata i liczba graczy. Inni dołączają przyciskiem po sprawdzeniu zgodności zadeklarowanego regionu i poziomu świata. Rekrutacja trwa 6 godzin. Ustaw paszport, aby dołączyć.',
+      'Potrzebujesz pomocy? Kliknij Poproś o pomoc i wpisz cel. Dołączaj do ogłoszeń bez rejestrowania UID.',
+    body: 'Opisz problem i opublikuj kartę. Region, poziom świata i liczba graczy są opcjonalne. Dołączasz jednym kliknięciem, bez rejestracji UID. Karta wygasa po 6 godzinach.',
     buttons: [
       ['pomoc', 'Poproś o pomoc'],
       ['pomoc-list', 'Lista zgłoszeń'],
-      ['passport', 'Mój paszport'],
     ],
   },
   {
@@ -51,7 +50,7 @@ export const rooms = [
     title: 'Galeria buildów',
     topic:
       'FLEX: wybierz postać z wizytówki i pokaż broń, artefakty, CV oraz statystyki. /genshin flex • /genshin porownaj.',
-    body: 'Kliknij Pokaż mój build, wybierz postać z listy i opublikuj jej kartę. Zapisz UID w kanale UID i włącz szczegóły publicznej wizytówki w grze. Ocena na streamie: /genshin kolejka opis:...',
+    body: 'Wybierz postać z publicznej wizytówki i pokaż build. UID zapisujesz tylko raz. Możesz też zgłosić konto do oceny na streamie.',
     buttons: [
       ['flex', 'Pokaż mój build'],
       ['build', 'Prywatny podgląd'],
@@ -64,11 +63,10 @@ export const rooms = [
     title: 'Kody i nagrody',
     topic:
       'Kody zatwierdzone przez administrację: /genshin kody. Daty ważności, odbiór nagród, ręczne zarządzanie bez automatycznych postów.',
-    body: 'Sprawdź kody zapisane przez administrację wraz z terminem (jeśli znany) i odnośnikiem do odbioru. Administrator może dodawać i usuwać wpisy. Malina nie publikuje automatycznych kodów ani nie potwierdza ich ważności w grze.',
+    body: 'Sprawdź zapisane kody i przejdź prosto do odbioru nagrody. Termin jest widoczny, jeśli został podany. Malina nie publikuje kodów automatycznie.',
     buttons: [
       ['kody', 'Kody w Malinie'],
       ['redeem', 'Odbierz kod'],
-      ['content-admin', 'Zarządzaj (admin)'],
     ],
   },
   {
@@ -77,24 +75,21 @@ export const rooms = [
     title: 'Wieści z Teyvatu',
     topic:
       'Kalendarz zatwierdzonych wydarzeń: /genshin wydarzenia. Oficjalne źródła: /genshin nowosci. Bez automatycznych postów.',
-    body: 'Sprawdź kalendarz zatwierdzonych wydarzeń: daty rozpoczęcia, zakończenia i odnośniki do źródła. Administrator może zarządzać wpisami. Malina nie publikuje automatycznych aktualności ani przecieków.',
+    body: 'Sprawdź zapisane wydarzenia i terminy albo przejdź do oficjalnych wiadomości. Bez automatycznych ogłoszeń.',
     buttons: [
       ['wydarzenia', 'Kalendarz'],
       ['nowosci', 'Źródła aktualności'],
-      ['content-admin', 'Zarządzaj (admin)'],
     ],
   },
   {
     key: 'coop',
     id: '1583616678170722398',
     title: 'Wspólne granie',
-    topic:
-      'Utwórz drużynę 2–4 osób przez formularz lub /genshin coop. Ustaw region i poziom świata w paszporcie, aby dołączyć.',
-    body: 'Zbierz 2–4 osoby (z gospodarzem). Formularz zapisuje cel, region, poziom świata i limit osób. Kliknięcia aktualizują tę samą kartę, a zgodność regionu i poziomu jest sprawdzana według paszportów. Rekrutacja wygasa po 6 godzinach.',
+    topic: 'Kliknij Utwórz drużynę, wpisz cel i graj. Dołączanie jednym kliknięciem, bez rejestracji UID.',
+    body: 'Podaj cel wyprawy. Pozostałe pola są opcjonalne; jeśli je zapiszesz, Malina je zapamięta. Kliknij Dołącz na karcie. Rekrutacja wygasa po 6 godzinach.',
     buttons: [
       ['coop', 'Utwórz drużynę'],
       ['coop-list', 'Lista zgłoszeń'],
-      ['passport', 'Mój paszport'],
     ],
   },
 ];
