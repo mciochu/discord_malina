@@ -34,13 +34,13 @@ export function commandGuide(ctx, isGenshin) {
     title('Komendy Discord • /' + command.name),
     note(
       server.preview
-        ? 'Tryb szkiców nie uruchamia automatyzacji. W społeczności Genshin działa /genshin menu oraz przyciski kanałów. Quiz dnia, losowanie drużyny, wyszukiwanie postaci, karty FLEX i rekrutacje mogą być publiczne na właściwych kanałach. Quiz obsługuje przyciski i krótkie odpowiedzi tekstowe. Paszport, rekrutacje, kalendarz i zatwierdzone kody działają w oddzielnej bazie komend; szkice WWW nie są stosowane na żywo.'
+        ? 'W zakładce Interakcje możesz sprawdzić przykłady i włączyć odpowiedzi na czacie. Szkice modułów pozostają oddzielne od ustawień działających na Discordzie.'
         : 'Po włączeniu modułu Discord podpowiada komendy i ich parametry.'
     ),
     note(
       isGenshin
         ? 'Każdy członek może korzystać z Genshina. UID jest potrzebny tylko do profilu, FLEX i kolejki ocen kont. Rekrutacje nie wymagają wcześniejszej rejestracji.'
-        : 'Widzowie głosują. W trybie samych komend zarządzają administratorzy; przypisanie roli streamera ze szkicu nie jest jeszcze stosowane.'
+        : 'Widzowie głosują, a administratorzy prowadzą sesję. Rola ze szkicu nie przyznaje uprawnień.'
     ),
     ...blocks
   );

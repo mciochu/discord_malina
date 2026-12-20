@@ -1,9 +1,10 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { questionForDay, genshinLocal } from './genshin.js';
-import { communityGuild, rooms } from '../web/genshin-channels.js';
+import { communityGuild, roomByKey } from '../web/genshin-channels.js';
 import { requireThat } from './policy.js';
 
-const channelId = rooms.find((r) => r.key === 'genshin').id;
+import { choice } from '../web/natural.js';
+const quizChannel = () => roomByKey('genshin').id;
 const ns = 'genshin-quiz-live',
   key = 'daily';
 const queue = new Map();
@@ -11,7 +12,7 @@ const dayOf = (now) => Math.floor(now / 86400000);
 const privateFlags = { flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 const current = (store, g) => store.get(g, ns, key);
 export function inQuizChannel(g, c) {
-  return g === communityGuild && c === channelId;
+  return g === communityGuild && !!c && c === quizChannel();
 }
 function serial(g, fn) {
   const previous = queue.get(g) || Promise.resolve();
@@ -39,7 +40,7 @@ export function quizCard(state, now = Date.now()) {
   return {
     embeds: [
       {
-        title: '✦ Quiz dnia • Teyvat',
+        title: '✦ Quiz dnia  ·  ' + (q[3] ?? (q[0].includes('reakcj') ? 'Średni' : 'Łatwy')),
         description:
           '**' +
           q[0] +
@@ -48,7 +49,7 @@ export function quizCard(state, now = Date.now()) {
           '\n\n' +
           (closed
             ? 'Ta runda jest zakończona.'
-            : 'Kliknij odpowiedź. Przez 15 minut od otwarcia możesz też po prostu napisać **1**, **2**, **3** (lub A/B/C) na tym kanale. Później odpowiedz na tę wiadomość lub użyj przycisku.'),
+            : 'Przez 15 min wpisz numer, literę lub treść odpowiedzi. Potem odpowiedz na kartę lub kliknij przycisk.'),
         color: 0xb64056,
         fields: [
           {
@@ -57,8 +58,7 @@ export function quizCard(state, now = Date.now()) {
           },
           {
             name: 'Zasady',
-            value:
-              'Jedna punktowana odpowiedź dziennie. Wynik osobisty jest prywatny; uczestnicy są widoczni dla wszystkich. Kliknij Mój wynik, by sprawdzić odpowiedź.',
+            value: 'Jedna próba dziennie. Wynik zobaczysz tylko Ty.',
           },
         ],
         footer: {
@@ -95,9 +95,11 @@ export function parseQuizText(message, state, now = Date.now()) {
   const match = String(message.content ?? '')
     .trim()
     .match(/^([123abc])$/i);
-  if (!match) return null;
+  const named = choice(message.content, questionForDay(state.day)[1]);
+  if (!match && !named) return null;
   const reply = message.reference?.messageId;
   if (reply ? reply !== state.message : now > state.created + 15 * 60000) return null;
+  if (named) return named;
   const value = match[1].toLowerCase();
   return 'abc'.includes(value) ? 'abc'.indexOf(value) + 1 : Number(value);
 }
@@ -120,17 +122,21 @@ export async function openQuiz(i, store, now = Date.now()) {
   if (!inQuizChannel(i.guildId, i.channelId)) {
     return {
       ...privateFlags,
-      content:
-        'Wspólny quiz znajdziesz na <#' + channelId + '>. Kliknij Quiz dnia — wszyscy zobaczą jedną kartę.',
+      content: quizChannel()
+        ? 'Quiz znajdziesz na <#' + quizChannel() + '>.'
+        : 'Nie przypisano kanału quizu.',
     };
   }
   return serial(i.guildId, async () => {
     let state = current(store, i.guildId);
+    if (state && state.channel !== i.channelId)
+      state = { ...state, channel: i.channelId, message: null, created: now };
     if (state?.day === dayOf(now) && state.message) {
       try {
         await i.channel.messages.fetch(state.message);
         return {
           ...privateFlags,
+          ...(i.author ? { existing: true } : {}),
           content:
             'Quiz już trwa: https://discord.com/channels/' +
             i.guildId +
@@ -173,7 +179,7 @@ export async function answerSlash(i, store, answer) {
   if (!inQuizChannel(i.guildId, i.channelId)) return null;
   return serial(i.guildId, async () => {
     const state = current(store, i.guildId);
-    if (!state || state.day !== dayOf(Date.now())) return null;
+    if (!state || state.channel !== i.channelId || state.day !== dayOf(Date.now())) return null;
     const result = submitQuiz(store, i.guildId, i.user.id, state, answer);
     if (!result.duplicate) await refresh(i.channel, result.state).catch(() => {});
     return { ...privateFlags, content: result.text };
@@ -262,7 +268,7 @@ export async function forgetQuizParticipant(i, store) {
     if (!s?.participants.includes(i.user.id)) return;
     const state = { ...s, participants: s.participants.filter((u) => u !== i.user.id) };
     store.put(i.guildId, ns, key, state);
-    const channel = await i.client.channels.fetch(channelId).catch(() => null);
+    const channel = await i.client.channels.fetch(state.channel).catch(() => null);
     if (channel?.guildId === i.guildId) await refresh(channel, state).catch(() => {});
   });
 }

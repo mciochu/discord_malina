@@ -1,6 +1,6 @@
 // Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
 // role changes, generic message logging, schedulers or administration IPC.
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits as P } from 'discord.js';
 import { readConfig } from './config.js';
 import { openStore } from './store.js';
 import { snowflake } from './policy.js';
@@ -9,19 +9,29 @@ import { registerGenshin, handleGenshin, forgetGenshin } from './genshin.js';
 import { registerStream, handleStream, forgetStream } from './stream-studio.js';
 
 import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
-import { roomFor } from '../web/genshin-channels.js';
-import { offerUid } from './genshin-tools.js';
-import { handleQuizText } from './genshin-quiz-live.js';
+import { roomFor, applyChannels } from '../web/genshin-channels.js';
+import { createNatural, canPost } from './natural-live.js';
+import { configService, listenConfig } from './natural-config.js';
 const target = process.env.MALINA_COMMAND_GUILD;
 if (!snowflake(target)) throw Error('Explicit command guild required');
 const { token } = readConfig();
 const store = openStore('commands.sqlite');
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMessageReactions,
+  ],
+  partials: [Partials.Message, Partials.Reaction],
+
   allowedMentions: { parse: [] },
 });
+let mapping, control;
+const natural = createNatural({ store, guild: target, config: () => mapping });
 const host = {
   preview: false,
+  refreshPoll: () => natural.refreshPoll(client),
   configured: (g) =>
     g === target
       ? [
@@ -36,6 +46,8 @@ async function stop(code) {
   if (stopping) return;
   stopping = true;
   ready = false;
+  natural.close();
+  control?.close();
   await client.destroy();
   store.close();
   process.exitCode = code;
@@ -63,6 +75,28 @@ async function register() {
         throw Error('Registration not verified: ' + name);
       console.log('Registered /' + name + ' (' + count + ' subcommands)');
     }
+    const service = configService(
+      store,
+      target,
+      (id) => canPost(guild.channels.cache.get(id)),
+      (next) => {
+        mapping = next;
+        applyChannels(next.channels);
+      }
+    );
+    control = await listenConfig(service, undefined, async (actor) => {
+      const member = await guild.members.fetch({ user: actor, force: true }).catch(() => null);
+      return (
+        member && !member.user.bot && (actor === guild.ownerId || member.permissions.has(P.Administrator))
+      );
+    });
+    console.log(
+      'Chat channels ready:',
+      Object.entries(mapping.channels)
+        .filter(([k, id]) => id && canPost(guild.channels.cache.get(id)))
+        .map(([k]) => k)
+        .join(', ')
+    );
     ready = true;
     console.log('COMMAND ONLY READY — no unsolicited channel posts');
   } catch (e) {
@@ -82,7 +116,7 @@ client.on(Events.InteractionCreate, async (i) => {
   if (!ready || stopping || i.applicationId !== client.user.id || i.guildId !== target || !i.inCachedGuild())
     return;
   if (i.isButton() || i.isModalSubmit() || i.isStringSelectMenu()) {
-    await handleCommunityComponent(i, store);
+    if (!(await natural.component(i))) await handleCommunityComponent(i, store);
     return;
   }
   if (!i.isChatInputCommand()) return;
@@ -90,12 +124,11 @@ client.on(Events.InteractionCreate, async (i) => {
     await handleGenshin(i, host, store, { communityAction, bindPartyMessage, roomFor });
   if (i.commandName === 'stream') await handleStream(i, host, store);
 });
-// Only exact answers on the designated Genshin channel during a user-started quiz.
 client.on(Events.MessageCreate, (m) => {
-  if (!ready || stopping || m.guildId !== target) return;
-  const key = roomFor(m.guildId, m.channelId)?.key;
-  if (key === 'genshin') handleQuizText(m, store).catch(() => console.error('Quiz answer failed'));
-  if (key === 'uid') offerUid(m, store).catch(() => {});
+  if (ready && !stopping) natural.message(m).catch(() => console.error('Natural response unavailable'));
+});
+client.on(Events.MessageReactionAdd, (r, user) => {
+  if (ready && !stopping) natural.reaction(r, user).catch(() => {});
 });
 client.on(Events.Error, () => console.error('Command gateway connection error'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stop(0));

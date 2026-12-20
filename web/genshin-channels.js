@@ -8,7 +8,7 @@ export const rooms = [
     title: 'Wyszukiwarka UID',
     topic:
       'Wpisz sam UID dowolnego gracza, aby zobaczyć jego profil. Kliknij To moje konto tylko przy własnym UID. Nic nie zapisuje się automatycznie.',
-    body: 'Wpisz sam UID dowolnego gracza. Malina pokaże publiczny profil i postacie. **To moje konto** przypisuje UID tylko wtedy, gdy klikniesz przycisk pod własnym wyszukiwaniem. Możesz oglądać cudze konta bez zapisywania ich. Zapisany UID pozwala używać FLEX bez ponownego wpisywania numeru.',
+    body: 'Wpisz numer UID lub „pokaż profil” i numer. **To moje konto** zapisze UID do późniejszego użycia we FLEX.',
     buttons: [
       ['profil', 'Mój profil'],
       ['passport', 'Moje ustawienia'],
@@ -20,7 +20,7 @@ export const rooms = [
     title: 'Centrum Teyvatu',
     topic:
       'Quiz dnia — kliknij odpowiedź lub wpisz 1/2/3 podczas otwartej rundy. /genshin menu • postacie, losowanie drużyny i kalkulatory.',
-    body: 'Quiz dla wszystkich: kliknij i odpowiedz przyciskiem lub wpisz 1/2/3 przez pierwsze 15 minut. Później odpowiedz na kartę. Losowanie i wyszukiwanie postaci są publiczne; kalkulatory prywatne.',
+    body: 'Napisz „Quiz”, „Wylosuj mi drużynę” lub zapytaj o żywicę. Prywatne obliczenia są pod przyciskami.',
     buttons: [
       ['quiz', 'Wspólny quiz'],
       ['druzyna', 'Losuj drużynę'],
@@ -37,7 +37,7 @@ export const rooms = [
     title: 'Gildia poszukiwaczy przygód',
     topic:
       'Potrzebujesz pomocy? Kliknij Poproś o pomoc i wpisz cel. Dołączaj do ogłoszeń bez rejestrowania UID.',
-    body: 'Opisz problem i opublikuj kartę. Region, poziom świata i liczba graczy są opcjonalne. Dołączasz jednym kliknięciem, bez rejestracji UID. Karta wygasa po 6 godzinach.',
+    body: 'Napisz, z czym potrzebujesz pomocy. Potwierdź publikację karty przyciskiem. Region, poziom świata i liczba graczy są opcjonalne. Dołączasz jednym kliknięciem, bez rejestracji UID. Karta wygasa po 6 godzinach.',
     buttons: [
       ['pomoc', 'Poproś o pomoc'],
       ['pomoc-list', 'Lista zgłoszeń'],
@@ -49,7 +49,7 @@ export const rooms = [
     title: 'Galeria buildów',
     topic:
       'FLEX: wybierz postać z wizytówki i pokaż broń, artefakty, CV oraz statystyki. /genshin flex • /genshin porownaj.',
-    body: 'Wybierz postać z publicznej wizytówki i pokaż build. UID zapisujesz tylko raz. Możesz też zgłosić konto do oceny na streamie.',
+    body: 'Napisz „Pokaż moją Furinę” albo podaj UID i nazwę postaci. Możesz też porównać dwa buildy.',
     buttons: [
       ['flex', 'Pokaż mój build'],
       ['build', 'Prywatny podgląd'],
@@ -85,15 +85,21 @@ export const rooms = [
     id: '1583616678170722398',
     title: 'Wspólne granie',
     topic: 'Kliknij Utwórz drużynę, wpisz cel i graj. Dołączanie jednym kliknięciem, bez rejestracji UID.',
-    body: 'Podaj cel wyprawy. Pozostałe pola są opcjonalne; jeśli je zapiszesz, Malina je zapamięta. Kliknij Dołącz na karcie. Rekrutacja wygasa po 6 godzinach.',
+    body: 'Napisz „Szukam dwóch osób na bossy” i potwierdź rekrutację. Zgłoszenie jest otwarte przez 6 godzin.',
     buttons: [
       ['coop', 'Utwórz drużynę'],
       ['coop-list', 'Lista zgłoszeń'],
     ],
   },
 ];
+// Keep the reviewed defaults immutable. A running gateway has exactly one guild.
+let liveRooms = rooms;
+export function applyChannels(channels) {
+  liveRooms = rooms.map((room) => ({ ...room, id: channels[room.key] }));
+}
+export const roomByKey = (key) => liveRooms.find((r) => r.key === key);
 export const roomFor = (guild, channel) =>
-  guild === communityGuild ? rooms.find((r) => r.id === channel) : undefined;
+  guild === communityGuild && channel ? liveRooms.find((r) => r.id === channel) : undefined;
 export const officialLinks = {
   redeem: 'https://genshin.hoyoverse.com/en/gift',
   news: 'https://genshin.hoyoverse.com/en/news/',

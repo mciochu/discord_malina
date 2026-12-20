@@ -1,7 +1,8 @@
+import {naturalView} from './natural-panel.js';
 import {catalog} from './blueprints.js';
 import {draftView,historySearch} from './drafts.js';
 let preferred,seed;
-function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany szkicu?')}
+function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany?')}
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
 import {onboardingView,activityView,automodView,musicView,migrationView,economyView} from './replacement.js';
 import {creatorView} from './creator.js';
@@ -75,7 +76,9 @@ Object.assign(cast,{
  Zasoby:['Pandemonica','pandemonica','Zaplanuj zmiany i przygotuj materiały.']
 });
 Object.assign(icons,{Uprawnienia:icons.Role,AutoMod:icons.Bezpieczeństwo,Wydarzenia:icons.Historia,Przygody:icons.Gaming,Zasoby:icons.Archiwum});
-const castOrder = ['Uprawnienia','AutoMod','Wydarzenia','Przygody','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Tawerna','Gaming','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja','Skarbiec'];
+cast['Interakcje']=['Malina','malina','Sprawdź, kiedy Malina odpowie, i przypisz kanały do rozmów.'];
+icons['Interakcje']='M4 4h16v13H9l-5 4z M8 9h8 M8 13h5';
+const castOrder = ['Interakcje','Uprawnienia','AutoMod','Wydarzenia','Przygody','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Tawerna','Gaming','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja','Skarbiec'];
 const tabs = ['Przegląd', ...castOrder];
 const sectionDescription = {
   Przegląd: 'Stan serwera, aktywne funkcje i ostatnie zmiany.',
@@ -93,7 +96,7 @@ const navGroups = [
   ['Administracja', ['Historia', 'Bezpieczeństwo','Moderacja','AutoMod','Archiwum','Migracja']],
   ['Społeczność',['Powitania','Aktywność','Społeczność','Wydarzenia','Muzyka']],
   ['Rozrywka',['Tawerna','Skarbiec','Przygody','Gaming']],
-  ['Studio twórcy',['Genshin','TikTok LIVE']],
+  ['Studio twórcy',['Interakcje','Genshin','TikTok LIVE']],
 ];
 
 const moduleCast = {
@@ -391,6 +394,7 @@ function draw({ preserveScroll = false } = {}) {
     el('div', 'sidebar-footer', el('span', 'connection-dot'), el('span', '', 'Dostęp zweryfikowany'))
   );
   const view = {
+    Interakcje:()=>naturalView(context()),
     Przegląd: overview,
     Kanały: channels,
     Role: roles,
@@ -506,7 +510,7 @@ function overview() {
       )
     ),
     shortcuts,
-    server.preview?box(row(title('Pracownia Maliny'),pill('Discord OFF',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Migracja','TikTok LIVE','Genshin','Moduły'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
+    server.preview?box(row(title('Pracownia Maliny'),pill('Szkice',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Interakcje','Migracja','TikTok LIVE','Genshin','Moduły'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
     el('div', 'activity', modulesSummary, historyView(4)),
     server.administrator ? warning() : null
   );

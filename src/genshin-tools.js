@@ -10,9 +10,9 @@ import {
 } from 'discord.js';
 import { randomBytes } from 'node:crypto';
 import { Expiring, requireThat } from './policy.js';
-import { validUid, profileLookup } from './enka-profile.js';
+import { profileLookup } from './enka-profile.js';
 import { genshinLocal, activeCodes } from './genshin.js';
-import { roomFor, rooms, officialLinks } from '../web/genshin-channels.js';
+import { roomFor, officialLinks } from '../web/genshin-channels.js';
 import { action as codeAdmin } from './modules/genshin.js';
 
 const prefix = 'malina-gs:';
@@ -35,41 +35,14 @@ export function normalizeRegion(value) {
   return Object.keys(regionNames).find((k) => k === v || regionNames[k].toLowerCase() === v) ?? null;
 }
 
-const uidRoom = rooms.find((x) => x.key === 'uid').id;
 export function parseUidMessage(m) {
   if (!m || m.author?.bot || m.webhookId || m.system || roomFor(m.guildId, m.channelId)?.key !== 'uid')
     return null;
-  const uid = String(m.content ?? '').trim();
-  return validUid(uid) ? uid : null;
+  return uidFrom(m.content);
 }
-export function uidPreview(profile, uid) {
-  const clean = (value) =>
-    String(value ?? '')
-      .replace(/[@`*_~|<>\[\]\\]/g, '')
-      .slice(0, 100);
-  const fields = [
-    { name: 'Adventure Rank', value: clean(profile.ar) || '—', inline: true },
-    { name: 'Poziom świata', value: clean(profile.world) || '—', inline: true },
-    { name: 'Osiągnięcia', value: clean(profile.achievements) || '—', inline: true },
-  ];
-  if (profile.abyss != null)
-    fields.push({ name: 'Spiral Abyss • piętro', value: clean(profile.abyss) || '—', inline: true });
-  const characters = (profile.showcase ?? [])
-    .slice(0, 12)
-    .map((a) => clean(a.name) + ' • lvl ' + (clean(a.level) || '—'));
-  fields.push({
-    name: 'Publiczne postacie',
-    value: characters.join('\n').slice(0, 1024) || 'Brak udostępnionych szczegółów postaci.',
-  });
-  return {
-    ...embed(
-      '✦ ' + (clean(profile.nickname) || 'Podróżnik'),
-      'UID: **' + uid + '**\nPubliczne dane z gry. Samo wyszukanie niczego nie przypisuje.',
-      fields
-    ),
-    footer: { text: 'Enka.Network • przypisanie dobrowolne, bez weryfikacji własności konta' },
-  };
-}
+export { uidPreview } from '../web/natural-cards.js';
+import { uidPreview, cleanName } from '../web/natural-cards.js';
+import { uidFrom } from '../web/natural.js';
 export async function offerUid(m, store, lookup = profileLookup) {
   const uid = parseUidMessage(m);
   if (!uid) return false;
@@ -79,10 +52,7 @@ export async function offerUid(m, store, lookup = profileLookup) {
     profile = await lookup({ uid });
   } catch {
     await m.reply({
-      content:
-        'Nie udało się pobrać publicznej wizytówki dla UID ' +
-        uid +
-        '. Sprawdź numer lub spróbuj później. Nie zapisano żadnych zmian.',
+      content: 'Enka.Network nie zwróciła wizytówki. Sprawdź UID lub spróbuj później.',
       allowedMentions: { parse: [], repliedUser: false },
     });
     return true;
@@ -95,8 +65,7 @@ export async function offerUid(m, store, lookup = profileLookup) {
     buttons.unshift(button('uid-confirm:' + id, 'To moje konto', ButtonStyle.Success));
   }
   const card = uidPreview(profile, uid);
-  if (saved) card.description += '\n✅ Masz już ten UID zapisany.';
-  else card.description += '\nJeśli to Twoje konto, możesz przypisać je przyciskiem.';
+  buttons.push(button('profil', 'Mój profil'), button('build', 'Moje postacie'));
   await m.reply({
     embeds: [card],
     components: [row(...buttons)],
@@ -110,7 +79,7 @@ export function passport(store, g, u) {
   return {
     embeds: [
       embed(
-        '✦ Paszport podróżnika',
+        'Mój profil',
         a?.uid
           ? 'Zapisany UID: **' + a.uid + '**\nTo jest powiązanie dobrowolne, nie dowód własności konta.'
           : 'Nie masz jeszcze zapisanego UID.',
@@ -184,65 +153,96 @@ export function eventList(store, g, now = Date.now()) {
     .sort((a, b) => a.data.start - b.data.start)
     .slice(0, 12);
 }
-export function eventsCard(store, g, now = Date.now()) {
-  const list = eventList(store, g, now);
-  const text = list
+function sourceLink(x) {
+  try {
+    const url = new URL(approvedSource(x.source));
+    const label = url.hostname === 'genshin.hoyoverse.com' ? 'HoYoverse' : 'HoYoLAB • wpis społeczności';
+    return '[' + label + '](' + url.href.replaceAll(')', '%29').replaceAll('(', '%28') + ')';
+  } catch {
+    return '';
+  }
+}
+export function eventsCard(store, g, now = Date.now(), kind = 'calendar') {
+  const all = store
+    .list(g, 'genshin-events', 100)
+    .map((x) => x.data)
+    .filter((x) => x.end > now && sourceLink(x))
+    .sort((a, b) => a.start - b.start);
+  const selected = all.filter((x) => {
+    const banner = x.kind === 'banner' || /\b(ban{1,2}er\w*|event wish|wish banner)\b/i.test(x.name);
+    if (kind === 'banners') return banner;
+    if (['events', 'deadline'].includes(kind)) return !banner && x.start <= now;
+    return true;
+  });
+  const title =
+    {
+      events: 'Trwające wydarzenia',
+      deadline: 'Terminy wydarzeń',
+      banners: 'Banery',
+      news: 'Wieści z Teyvatu',
+    }[kind] ?? 'Kalendarz Teyvatu';
+  const lines = selected
+    .slice(0, 5)
     .map(
-      ({ data: x }) =>
+      (x) =>
         '**' +
-        x.name +
+        cleanName(x.name) +
         '**\n' +
-        (x.start <= now ? 'Trwa • koniec ' : 'Start <t:' + Math.floor(x.start / 1000) + ':f> • koniec ') +
-        '<t:' +
+        (x.start <= now ? 'Trwa' : 'Start <t:' + Math.floor(x.start / 1000) + ':f>') +
+        ' · do <t:' +
         Math.floor(x.end / 1000) +
-        ':R> • [Źródło](' +
-        x.source +
-        ')'
-    )
-    .join('\n\n');
+        ':f>\n' +
+        sourceLink(x)
+    );
+  const card = embed(
+    title,
+    lines.join('\n\n') || 'Brak wpisów z podanym źródłem. Sprawdź najnowsze komunikaty HoYoverse.'
+  );
+  card.footer = { text: 'Kalendarz społeczności  ·  wpisy administracji' };
   return {
-    embeds: [
-      embed(
-        '✦ Kalendarz Teyvatu',
-        text.slice(0, 4000) ||
-          'Nie dodano jeszcze aktywnych lub nadchodzących wydarzeń. Sprawdź oficjalne źródła.'
-      ),
-    ],
-    components: [
-      row(link(officialLinks.news, 'Oficjalne wiadomości'), button('wydarzenia', 'Odśwież kalendarz')),
-    ],
+    embeds: [card],
+    components: [row(link(officialLinks.news, 'Ogłoszenia HoYoverse'), button('wydarzenia', 'Kalendarz'))],
     ...flags,
   };
 }
-export function codesCard(store, g, now = Date.now()) {
-  const list = activeCodes(store, g, now).slice(0, 10);
-  return {
-    embeds: [
-      embed(
-        '✦ Kody zatwierdzone przez administrację',
-        list.length
-          ? list
-              .map(
-                (x) =>
-                  '**' +
-                  x.code +
-                  '** • ' +
-                  x.reward +
-                  '\n' +
-                  (x.expires
-                    ? 'Ważność wg wpisu <t:' + Math.floor(x.expires / 1000) + ':R>'
-                    : 'Termin nieznany') +
-                  ' • [Odbierz](https://genshin.hoyoverse.com/en/gift?code=' +
-                  encodeURIComponent(x.code) +
-                  ')'
-              )
-              .join('\n\n')
-          : 'Brak zatwierdzonych kodów. Malina nie zgaduje ważności i nie pobiera ich automatycznie.'
-      ),
-    ],
-    components: [row(link(officialLinks.redeem, 'Odbierz nagrodę'), button('kody', 'Odśwież listę'))],
-    ...flags,
+export function codesCard(store, g, now = Date.now(), page = 0) {
+  const all = activeCodes(store, g, now).filter((x) => sourceLink(x) && /^[A-Z0-9]{4,32}$/.test(x.code));
+  const pages = Math.max(1, Math.ceil(all.length / 4));
+  page = Math.min(page, pages - 1);
+  const list = all.slice(page * 4, page * 4 + 4);
+  const card = embed(
+    'Kody i nagrody',
+    list
+      .map(
+        (x) =>
+          '**' +
+          x.code +
+          '**  ·  ' +
+          cleanName(x.reward) +
+          '\n' +
+          (x.expires ? 'Do <t:' + Math.floor(x.expires / 1000) + ':f>' : 'Termin nieznany') +
+          '  ·  ' +
+          sourceLink(x)
+      )
+      .join('\n\n') || 'Brak zatwierdzonych kodów na liście.'
+  );
+  card.footer = {
+    text:
+      'Wpisy administracji  ·  działanie kodów niezweryfikowane' +
+      (pages > 1 ? '  ·  ' + (page + 1) + '/' + pages : ''),
   };
+  const components = [];
+  if (list.length)
+    components.push(
+      row(...list.map((x) => link(officialLinks.redeem + '?code=' + encodeURIComponent(x.code), x.code)))
+    );
+  components.push(
+    row(
+      link(officialLinks.redeem, 'Odbierz nagrodę'),
+      ...(pages > 1 ? [button('codes-page:' + ((page + 1) % pages), 'Następne kody')] : [])
+    )
+  );
+  return { embeds: [card], components, ...flags };
 }
 export function withContentAdmin(i, payload) {
   if (isAdmin(i)) payload.components.push(row(button('content-admin', 'Zarządzaj wpisami')));
@@ -275,7 +275,7 @@ const forms = {
   ],
   'code-delete': [['code', 'Kod do usunięcia', 32]],
   'event-add': [
-    ['name', 'Nazwa wydarzenia', 100],
+    ['name', 'Nazwa wydarzenia lub „Baner – nazwa”', 100],
     ['source', 'Oficjalny adres źródła HTTPS', 500],
     ['start', 'Start ISO, np. 2026-12-25T12:00+01:00', 40],
     ['end', 'Koniec ISO z offsetem', 40],
@@ -289,6 +289,7 @@ export async function handleTools(i, store, erase) {
   const recognized =
     [
       'uid-confirm',
+      'codes-page',
       'passport',
       'erase-confirm',
       'erase-now',
@@ -306,11 +307,14 @@ export async function handleTools(i, store, erase) {
       genshinLocal(store, i.guildId, i.user.id, 'uid', p.uid);
       await i.reply({
         ...flags,
-        content:
-          '✅ Przypisano UID ' +
-          p.uid +
-          ' do Twojego konta Discord. Malina użyje go w przyszłych komendach. Możesz zmienić UID, wyszukując inny profil i ponownie klikając To moje konto.',
+        content: 'Zapisano UID ' + p.uid + '. Możesz go zmienić lub usunąć w ustawieniach.',
+        components: [row(button('passport', 'Ustawienia'), button('build', 'Moje postacie'))],
       });
+      return true;
+    }
+    if (action === 'codes-page') {
+      requireThat(/^\d{1,2}$/.test(id));
+      await i.reply(withContentAdmin(i, codesCard(store, i.guildId, Date.now(), Number(id))));
       return true;
     }
     if (action === 'passport') {
@@ -370,7 +374,15 @@ export async function handleTools(i, store, erase) {
       await i.showModal(
         new ModalBuilder()
           .setCustomId(prefix + 'tools-form:' + action)
-          .setTitle('Malina • ' + action)
+          .setTitle(
+            {
+              'code-add': 'Dodaj kod',
+              'code-delete': 'Usuń kod',
+              'event-add': 'Dodaj wydarzenie',
+              'event-delete': 'Usuń wydarzenie',
+              'passport-edit': 'Region i poziom świata',
+            }[action]
+          )
           .addComponents(
             forms[action].map(([key, label, max]) =>
               row(

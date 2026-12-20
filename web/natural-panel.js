@@ -1,0 +1,306 @@
+import { input, select } from './common.js';
+import { purposes, examples, recognize, choice, character } from './natural.js';
+import { basicCard, buildCard, uidPreview, embed } from './natural-cards.js';
+
+const demo = {
+  nickname: 'Aster',
+  ar: 58,
+  world: 8,
+  achievements: 843,
+  showcase: [
+    {
+      id: 1,
+      name: 'Furina',
+      element: 'Water',
+      level: 90,
+      crit: 68,
+      damage: 171,
+      er: 165,
+      atk: 1267,
+      def: 721,
+      hp: 36120,
+      em: 60,
+      constellations: 1,
+      talents: [{ level: 6 }, { level: 9 }, { level: 10 }],
+      equipment: [
+        { type: 'weapon', name: 'Fleuve Cendre Ferryman', level: 90, refinement: 5, stats: [] },
+        {
+          type: 'artifact',
+          name: 'Golden Song’s Variation',
+          setName: 'Golden Troupe',
+          level: 21,
+          slot: 'EQUIP_BRACER',
+          main: { name: 'FIGHT_PROP_HP', value: 4780 },
+          stats: [
+            { name: 'FIGHT_PROP_CRITICAL', value: 7.8 },
+            { name: 'FIGHT_PROP_CRITICAL_HURT', value: 14.8 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 2,
+      name: 'Neuvillette',
+      element: 'Water',
+      level: 90,
+      crit: 56,
+      damage: 190,
+      er: 130,
+      atk: 1177,
+      hp: 38002,
+      def: 726,
+      em: 43,
+      constellations: 0,
+      equipment: [],
+    },
+    {
+      id: 3,
+      name: 'Amber',
+      element: 'Fire',
+      level: 80,
+      crit: 53,
+      damage: 155,
+      er: 120,
+      atk: 1755,
+      hp: 15800,
+      def: 512,
+      em: 123,
+      constellations: 3,
+      equipment: [],
+    },
+  ],
+};
+const opts = ['Electro', 'Cryo', 'Geo'];
+const poll = { id: 'mock', active: true, options: ['Bossy', 'Domeny'] };
+export function simulate(key, text, active = false) {
+  const hit = recognize(key, text, {
+    quizAnswer:
+      key === 'genshin' && active
+        ? choice(text, opts) || { a: 1, b: 2, c: 3 }[text.trim().toLowerCase()]
+        : null,
+    poll: active ? poll : null,
+  });
+  if (!hit) return null;
+  const person = hit.name ? character(demo.showcase, hit.name) : null;
+  const sample = (data, buttons = []) => ({ data, buttons });
+  switch (hit.type) {
+    case 'uid':
+      return sample(uidPreview(demo, hit.uid), [
+        'To moje konto',
+        'Pełny profil',
+        'Mój profil',
+        'Moje postacie',
+      ]);
+    case 'flex':
+      return person
+        ? sample(buildCard(demo, person), hit.uid ? ['Profil'] : ['Profil', 'Porównaj', 'Zgłoś na stream'])
+        : hit.implicit
+          ? null
+          : sample(embed('Postać', 'Postać spoza przykładowego katalogu.'));
+    case 'quiz':
+      return sample(
+        embed(
+          '✦ Quiz dnia  ·  Średni',
+          'Jaki żywioł aktywuje Hyperbloom na rdzeniu Dendro?\n\n1. Electro\n2. Cryo\n3. Geo',
+          [{ name: 'Uczestnicy  ·  0', value: 'Czekamy na pierwszego podróżnika.' }]
+        ),
+        [...opts, 'Mój wynik', 'Ranking']
+      );
+    case 'answer':
+      return sample(
+        embed('Aktualizacja karty quizu', 'Odpowiedź ' + hit.index + ' przyjęta. Wynik pozostaje prywatny.'),
+        ['Mój wynik', 'Ranking']
+      );
+    case 'vote':
+      return sample(embed('Aktualizacja głosowania', 'Głos na „' + poll.options[hit.index - 1] + '”.'));
+    case 'codes':
+      return sample(embed('Kody i nagrody', 'Brak zatwierdzonych kodów na liście.'), ['Odbierz nagrodę']);
+    case 'banners':
+    case 'news':
+    case 'events':
+    case 'deadline':
+      return sample(
+        embed(
+          {
+            banners: 'Banery',
+            news: 'Wieści z Teyvatu',
+            events: 'Trwające wydarzenia',
+            deadline: 'Terminy wydarzeń',
+          }[hit.type],
+          'Brak wpisów z podanym źródłem. Sprawdź najnowsze komunikaty HoYoverse.'
+        ),
+        ['Ogłoszenia HoYoverse', 'Kalendarz']
+      );
+    default: {
+      const buttons = {
+        party: [key === 'pomoc' ? 'Poproś o pomoc' : 'Otwórz rekrutację'],
+        compare: ['Wybierz dwie postacie ▾'],
+        flexList: ['Wybierz postać ▾'],
+        team: ['Losuj ponownie', 'Własna lista'],
+        challenge: ['Gram / rezygnuję'],
+        profile: ['Mój profil', 'Moje postacie'],
+        characters: ['Mój profil', 'Moje postacie'],
+        redeem: ['Odbierz w HoYoverse'],
+        pity: !hit.cap && hit.have < 90 ? (hit.have < 80 ? ['Postać', 'Broń'] : ['Postać']) : [],
+        poll: active ? ['1', '2'] : [],
+      };
+      if (hit.have === null || hit.goal === null) buttons[hit.type] = ['Uzupełnij'];
+      return sample(
+        basicCard(hit, {
+          text,
+          person,
+          team: ['Furina', 'Amber', 'Kaeya', 'Lisa'],
+          ranking: '1. Aster  ·  12 pkt',
+          challenge: 'Pokonajcie bossa bez używania potraw.',
+          poll: active ? 'Co gramy?\n1. Bossy\n2. Domeny' : null,
+        }),
+        buttons[hit.type]
+      );
+    }
+  }
+}
+
+export function naturalView(ctx) {
+  const { el, server, field, box, row, block, title, note, pill, button, toast, call } = ctx;
+  const config = server.natural;
+  const room = select(Object.entries(purposes), 'genshin');
+  room.id = 'natural-room';
+  const text = input(examples.genshin[0], 'text', {
+    maxLength: 160,
+    id: 'natural-input',
+    autocomplete: 'off',
+  });
+  const state = input(false, 'checkbox');
+  const mode = el('label', 'nat-toggle', state, el('span'));
+  const hints = el('div', 'nat-hints'),
+    out = el('div', 'nat-out');
+  out.setAttribute('aria-live', 'polite');
+  const render = () => {
+    const k = room.value;
+    const mock = simulate(k, text.value, state.checked);
+    const enabled =
+      config &&
+      server.natural.channels[k] &&
+      (k === 'stream' ? server.natural.stream : server.natural.genshin);
+    const status = enabled ? 'Kanał aktywny' : 'Tylko symulacja';
+    if (!mock) {
+      out.replaceChildren(pill('Brak reakcji', false), note('Malina zostawi tę wiadomość bez odpowiedzi.'));
+      return;
+    }
+    const { data, buttons } = mock;
+    const plain = (x) => x.replaceAll('**', '');
+    const avatar = el('img', 'nat-avatar');
+    avatar.alt = '';
+    avatar.src = '/assets/malina.png';
+    const msg = el(
+      'article',
+      'nat-card',
+      el('strong', 'nat-title', data.title),
+      el('p', '', plain(data.description)),
+      el(
+        'div',
+        'nat-fields',
+        ...data.fields.map((f) =>
+          el('div', f.inline ? '' : 'nat-full', el('strong', '', f.name), el('div', '', f.value))
+        )
+      ),
+      data.footer ? el('small', '', data.footer.text) : null
+    );
+    msg.dataset.color = String(data.color);
+    out.replaceChildren(
+      row(avatar, el('strong', '', 'Malina'), el('span', 'nat-badge', 'APP'), pill(status, !!enabled)),
+      msg,
+      el('div', 'nat-buttons', ...buttons.map((x) => el('span', '', x)))
+    );
+  };
+  const change = () => {
+    const key = room.value;
+    state.checked = key === 'stream';
+    mode.hidden = !['stream', 'genshin'].includes(key);
+    mode.lastChild.textContent =
+      key === 'stream' ? 'Trwa ankieta „Bossy / Domeny”' : 'Trwa quiz „Electro / Cryo / Geo”';
+    text.value = examples[key][0];
+    hints.replaceChildren(
+      ...examples[key].map((x) =>
+        button(
+          x,
+          () => {
+            text.value = x;
+            render();
+          },
+          'secondary'
+        )
+      )
+    );
+    render();
+  };
+  room.onchange = change;
+  text.oninput = state.onchange = render;
+  change();
+  const simulation = box(
+    row(title('Symulator czatu'), pill('Bez publikacji', false)),
+    note(
+      'Wpisz wiadomość lub wybierz przykład. Dane graczy i aktywności są fikcyjne. Tekst zostaje w przeglądarce.'
+    ),
+    field('Przeznaczenie kanału', room),
+    field('Wiadomość na Discordzie', text),
+    mode,
+    out,
+    hints
+  );
+  if (!config)
+    return block(
+      simulation,
+      box(title('Konfiguracja niedostępna'), note('Sprawdź połączenie z usługą komend dla tego serwera.'))
+    );
+  const channels = server.inventory.channels.filter(
+    (c) => c.type === 'GuildText' && c.send && c.view && c.history
+  );
+  const items = [['', 'Bez kanału'], ...channels.map((c) => [c.id, '# ' + c.name])];
+  const options = Object.fromEntries(
+    Object.entries(purposes).map(([k]) => [k, select(items, config.channels[k])])
+  );
+  const genshin = input(config.genshin, 'checkbox'),
+    stream = input(config.stream, 'checkbox');
+  const group = (s, control) => el('label', 'nat-toggle', control, el('strong', '', s));
+  const values = () => ({
+    version: server.natural.version,
+    genshin: genshin.checked,
+    stream: stream.checked,
+    channels: Object.fromEntries(Object.entries(options).map(([k, v]) => [k, v.value])),
+  });
+  const save = button(
+    'Zastosuj na Discordzie',
+    async () => {
+      const next = values(),
+        ids = Object.values(next.channels).filter(Boolean);
+      if (new Set(ids).size !== ids.length)
+        return toast('Wybierz różne kanały dla każdego zastosowania.', true);
+      if (next.stream && !next.channels.stream) return toast('Wybierz kanał ankiet.', true);
+      const saved = await call('natural', next);
+      server.natural = saved;
+      panel.dataset.dirty = String(JSON.stringify(values()) !== JSON.stringify(saved));
+      render();
+      toast('Zapisano ustawienia czatu. Komendy nadal działają.');
+    },
+    'primary'
+  );
+  const panel = box(
+    title('Kanały na Discordzie'),
+    note('Zmiany działają od zapisu. Wyłączenie odpowiedzi na tekst zachowuje komendy i przyciski kart.'),
+    group('Naturalne interakcje Genshin', genshin),
+    el(
+      'div',
+      'nat-map',
+      ...Object.entries(purposes)
+        .filter(([k]) => k !== 'stream')
+        .map(([k, label]) => field(label, options[k]))
+    ),
+    group('Głosowania streamera', stream),
+    field(purposes.stream, options.stream),
+    note('Bez automatycznych ogłoszeń, publikacji kodów i ingerencji w inne boty.'),
+    save
+  );
+  panel.addEventListener('change', () => (panel.dataset.dirty = 'true'));
+  return el('div', 'nat-layout', simulation, panel);
+}

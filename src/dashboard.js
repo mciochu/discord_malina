@@ -1,3 +1,5 @@
+import {requestMapping,validateMapping} from './natural-config.js';
+import {communityGuild} from '../web/genshin-channels.js';
 import {profileLookup} from './enka-profile.js';
 import {timingSafeEqual,createHash} from 'node:crypto';
 import http from 'node:http';
@@ -27,9 +29,10 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab','adventure','events','command-catalog','command-guide'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab','adventure','events','command-catalog','command-guide','natural','natural-cards','natural-panel'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
   ['/src/templates.js', ['../src/templates.js', 'text/javascript']],
   ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
+  ['/natural.css',['natural.css','text/css']],
   ['/drafts.css',['drafts.css','text/css']],
   ['/workspace.css', ['workspace.css', 'text/css']],
   ...['pandemonica', 'cerberus', 'lucifer', 'azazel', 'judgement', 'loremaster', 'justice'].map((name) => [
@@ -67,7 +70,7 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
+export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
   const storage=preview?drafts(draftPath):null;
@@ -215,7 +218,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|economy))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|economy))?$/.exec(
             path
           );
         requireThat(match, 404);
@@ -224,6 +227,16 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
         const input = post ? await readBody(req, 14000) : undefined;
         const isAdmin = (await oauth.guilds(user.access)).some((g) => g.id === guild);
         requireThat(isAdmin && valid(sid, user), 403);
+        if(op==='natural'){
+          requireThat(preview&&guild===communityGuild,403);
+          limits.hit('natural:'+actor,15);
+          const view=await bot({op:'view',guild,actor});
+          requireThat(view.id===guild&&valid(sid,user),403);
+          validateMapping(input,id=>view.inventory.channels.some(c=>c.id===id&&c.type==='GuildText'&&c.send&&c.history&&c.view));
+          const saved=await mapping({guild,actor,input});
+          requireThat(valid(sid,user),401);
+          return send(res,200,saved);
+        }
         if(preview){
           if(op==='profile'){
             exact(input,['uid']);requireThat(typeof input.uid==='string'&&(input.uid===''||/^[1-9]\d{8,9}$/.test(input.uid)));
@@ -237,7 +250,9 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
             const view=await bot({op:op?'view':url.searchParams.get('fresh')==='1'?'refresh':'view',guild,actor});
             requireThat(view.id===guild&&valid(sid,user),403);
             if(op)return send(res,200,storage.save(guild,input,view.inventory));
-            return send(res,200,{...previewData(view,storage),monitor:{uptime:Math.round(process.uptime()),samples}});
+            const natural=guild===communityGuild?await mapping({guild,actor,input:null}).catch(()=>null):null;
+            requireThat(valid(sid,user),401);
+            return send(res,200,{...previewData(view,storage),natural,monitor:{uptime:Math.round(process.uptime()),samples}});
           }
           requireThat(allowed(op,input),403);
         }else requireThat(op!=='draft',404);

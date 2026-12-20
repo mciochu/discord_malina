@@ -319,7 +319,7 @@ test('passport and typed UID confirmation remain scoped and voluntary', async (t
     },
   };
   assert.equal(parseUidMessage({ ...m, channelId: r }), null);
-  assert.equal(parseUidMessage({ ...m, content: 'UID 612345678' }), null);
+  assert.equal(parseUidMessage({ ...m, content: 'UID 612345678' }), '612345678');
   const lookup = async ({ uid }) => ({
     uid,
     nickname: 'Podróżnik testowy',

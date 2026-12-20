@@ -16,27 +16,27 @@ const guild = '123456789012345678',
   clientId = '456789012345678901';
 const host = 'malina.test',
   origin = 'https://' + host;
-async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview=true, draftPath,lookup } = {}) {
+async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview=true, draftPath,lookup,mapping,scope=guild,channels=[] } = {}) {
   const calls = [];
   const oauth = {
     ready: () => true,
     authorize: (s) => 'https://discord.com/?state=' + s,
     exchange: async () => ({ actor, access: 'private-access', username: 'tester', ttl: 300, ...identity }),
     guilds: async () => [
-      { id: guild, name: 'visible' },
+      { id: scope, name: 'visible' },
       { id: other, name: 'hidden' },
     ],
     revoke: async () => {},
   };
   const bot = async (req) => {
     calls.push(req);
-    if (req.op === 'guilds') return { ids: [guild], clientId };
-    if (req.guild !== guild) throw new Failure(403);
-    return {ok:true,id:guild,modules:[],inventory:{channels:[],roles:[]}};
+    if (req.op === 'guilds') return { ids: [scope], clientId };
+    if (req.guild !== scope) throw new Failure(403);
+    return {ok:true,id:scope,modules:[],inventory:{channels,roles:[]}};
   };
   let server;
   async function start() {
-    server = createPanel({ origin, clientId, oauth, bot, sessionPath, relayKey, relayGuild, preview, draftPath,lookup });
+    server = createPanel({ origin, clientId, oauth, bot, sessionPath, relayKey, relayGuild, preview, draftPath,lookup,mapping });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
   }
@@ -466,4 +466,26 @@ test('public Enka lookup is opt-in and gated by both live admin checks and CSRF'
  oauth.guilds=async()=>[];
  assert.equal((await http(url,{...auth,body})).status,403);
  assert.equal(requests,1);
+});
+
+test('live chat settings require OAuth, guild, CSRF, a readable text channel and no extra actions',async t=>{
+  const {communityGuild:scope}=await import('../web/genshin-channels.js');
+  const {defaults}=await import('../src/natural-config.js');
+  const cfg=defaults(),writes=[];
+  const channels=Object.values(cfg.channels).filter(Boolean).map(id=>({id,type:'GuildText',view:true,history:true,send:true}));
+  const mapping=async data=>{if(data.input)writes.push(data);return {...cfg,version:writes.length}};
+  const {http,login,calls}=await fixture(t,{scope,channels,mapping});
+  const base='/api/guilds/'+scope,url=base+'/natural';
+  assert.equal((await http(url,{body:cfg})).status,401);
+  const auth=await login();
+  assert.equal((await http(url,{body:cfg,cookie:auth.cookie})).status,403);
+  assert.equal((await http(url,{body:cfg,...auth,headers:{origin:'https://other.invalid'}})).status,403);
+  assert.equal((await http(url,{body:{...cfg,roles:[]},...auth})).status,400);
+  assert.equal((await http(base,auth)).json().natural.version,0);
+  channels[0].send=false;
+  assert.equal((await http(url,{body:cfg,...auth})).status,409);
+  channels[0].send=true;
+  assert.equal((await http(url,{body:cfg,...auth})).json().version,1);
+  assert.equal(writes.length,1);assert.equal(writes[0].actor,actor);
+  assert.ok(calls.every(x=>['guilds','view'].includes(x.op)));
 });

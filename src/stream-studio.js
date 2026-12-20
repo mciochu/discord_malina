@@ -243,14 +243,28 @@ export async function handleStream(i, host, store) {
         403
       );
     const result = runStream(store, i.guildId, i.user.id, action, i.options);
+    if (host.refreshPoll && ['glos', 'zamknij', 'stop'].includes(action))
+      await host.refreshPoll().catch(() => {});
     await i.editReply({
       embeds: [
-        { title: 'Studio streamera • ' + action, description: result.slice(0, 4000), color: 0xb64056 },
+        {
+          title:
+            {
+              ankieta: 'Ankieta',
+              glos: 'Twój głos',
+              glosowanie: 'Nowe głosowanie',
+              kolejka: 'Kolejka ocen',
+              nastepny: 'Następne zgłoszenie',
+              znacznik: 'Znacznik klipu',
+            }[action] ?? 'Studio streamera',
+          description: result.slice(0, 4000),
+          color: 0xa25485,
+        },
       ],
       allowedMentions: { parse: [] },
     });
   } catch {
-    const content = 'Funkcja niedostępna, brak wymaganej roli, aktywnej sesji lub nieprawidłowe dane.';
+    const content = 'Sprawdź uprawnienia, sesję i podane dane.';
     if (i.deferred) await i.editReply(content).catch(() => {});
     else await i.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
   }

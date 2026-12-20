@@ -140,7 +140,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/guilds/' + id) {
       res.setHeader('content-type', 'application/json');
-      return res.end(JSON.stringify(previewData(guild, storage)));
+      return res.end(
+        JSON.stringify({
+          ...previewData(guild, storage),
+          natural: {
+            version: 0,
+            genshin: true,
+            stream: false,
+            channels: Object.fromEntries(
+              ['uid', 'genshin', 'pomoc', 'flex', 'kody', 'nowosci', 'coop', 'stream'].map((k, i) => [
+                k,
+                i === 7 ? '' : channels[i + 1].id,
+              ])
+            ),
+          },
+        })
+      );
     }
     if (req.method !== 'GET') {
       writes.push(path);
@@ -269,6 +284,20 @@ try {
       await sleep(20);
       assert.equal(await run('document.querySelector("main").dataset.section'), name, JSON.stringify(errors));
       if (name === 'Moduły') assert.equal(await run('document.querySelectorAll("[role=switch]").length'), 7);
+      if (name === 'Interakcje') {
+        assert.equal(await run('document.querySelectorAll(".nat-map select").length'), 7);
+        assert.ok(await run('document.querySelector(".nat-out").innerText.includes("10 godz. 40 min")'));
+        await run(
+          'document.querySelector("#natural-input").value="to zwykła rozmowa";document.querySelector("#natural-input").dispatchEvent(new Event("input"))'
+        );
+        assert.ok(await run('document.querySelector(".nat-out").innerText.includes("Brak reakcji")'));
+        await run(
+          'document.querySelector("#natural-room").value="flex";document.querySelector("#natural-room").dispatchEvent(new Event("change"))'
+        );
+        assert.ok(await run('document.querySelector(".nat-out").innerText.includes("Furina")'));
+        assert.ok(await run('document.querySelector(".nat-out").innerText.includes("30.4 CV")'));
+        assert.equal(await run('document.querySelectorAll(".nat-layout [data-dirty=true]").length'), 0);
+      }
       const layout = await run('document.documentElement.scrollWidth');
       if (layout > width + 1)
         console.log(

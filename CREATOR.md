@@ -16,22 +16,44 @@ Kanały, połączenia z profilami oraz role wybiera się dla konkretnego serwera
 - Komendy mają prywatne odpowiedzi Embed. UID kolejki jest widoczny jedynie dla uprawnionych osób. /stream nastepny nie usuwa zgłoszenia, /stream zakoncz-ocene kończy zgłoszenie wskazanego gracza.
 - W trybie podglądu role i kanały zapisują się jako szkice, nie są stosowane na Discordzie. Rejestracja i obsługa komend są blokowane w tym trybie. Brak automatycznych wiadomości, banerów i kalendarza na tym etapie.
 
-### Tryb samych komend na żywym serwerze
-Osobna usługa command-only uruchamia wyłącznie /genshin i /stream w jawnie wskazanej gildii. Nie rejestruje innych komend, nie przetwarza wiadomości, nie wykonuje harmonogramów ani akcji na kanałach. Odpowiedzi są prywatne. Ma własną bazę SQLite; szkice WWW nie są stosowane, a zarządzanie studiem jest domyślnie dostępne administratorom. Danych komend nie należy jeszcze traktować jako zsynchronizowanych z panelem. Przed pełnym przełączeniem bota konieczne jest zatrzymanie usługi i migracja danych.
+### Interakcje na czacie
 
-### Centrum Genshin na kanałach
-Mapowanie siedmiu kanałów jest jawne w web/genshin-channels.js. Skrypt genshin-guides.mjs plan/apply dodaje instrukcje i opisy tylko w tej kategorii (nie nadpisuje innych opisów). /genshin menu oraz przyciski nie wymagają Message Content Intent. FLEX i rekrutacje są publiczne tylko po wyraźnym wywołaniu w odpowiednim kanale. Pozostałe odpowiedzi są prywatne. Nie ma automatycznego publikowania kodów ani aktualności; wpisanie samego numeru UID w wiadomości nie jest przechwytywane. Rekrutacje trwają 6 godzin, nie są automatycznie usuwane z kanału.
+Na tawernie oddzielna usługa malina-commands obsługuje /genshin, /stream, przyciski i jeden router wiadomości dla jednej wskazanej społeczności. Główny proces pozostaje na swoim wydaniu. Szkice modułów nie uruchamiają żadnych automatyzacji. Zakładka **Studio twórcy → Interakcje** zapisuje wyłącznie powiązania kanałów i dwa przełączniki naturalnej obsługi. Zmiana przypisania wpływa też na miejsce działania odpowiednich publicznych komend. Wyłączenie obsługi tekstu nie usuwa komend ani danych.
 
-### Quiz społecznościowy i szybkie przyciski
-Quiz dnia otwiera jedną wspólną kartę na kanale Genshin, tylko na żądanie. Odpowiedzi przez przyciski albo wiadomości 1/2/3 lub A/B/C w pierwszych 15 minutach; odpowiedź na kartę jest dostępna do końca dnia UTC. Bot przetwarza tylko takie odpowiedzi w wyznaczonym kanale, nie przechowuje treści rozmów. Karta aktualizuje listę uczestników bez pingów. Wynik osobisty i ranking są dostępne przez przyciski, bez dodatkowych postów. Publiczne wyszukiwanie postaci i losowanie drużyny działa na kanale Genshin. Pozostałe kanały zachowują poprzednie zachowanie, bez automatycznych publikacji.
+1. W symulatorze wybierz przeznaczenie kanału i wpisz tekst. Podgląd korzysta ze wspólnych reguł i przykładowych danych, bez połączenia z Discordem ani Enką. Włącz przykładową rundę, aby sprawdzić krótkie odpowiedzi.
+2. Przypisz każdy kanał najwyżej raz. Do wyboru są kanały tekstowe widoczne dla Maliny z prawem wysyłania i czytania historii. Przy zapisie usługa komend sprawdza jeszcze uprawnienie do wysyłania embedów i aktualny status administratora.
+3. Kliknij **Zastosuj na Discordzie**. Zapis działa od razu. Przy równoczesnej edycji przez dwóch administratorów drugi zapis wymaga odświeżenia. Usługi wymieniają tylko ustawienia przez lokalne gniazdo Unix. W razie braku połączenia zapis nie jest oferowany.
 
-### Rozbudowane centrum Genshin
-- Paszport (/genshin paszport) przechowuje UID, opcjonalny deklarowany region i poziom świata. Na kanale UID dokładny numer wywołuje jednorazowe potwierdzenie ważne 10 minut; tylko autor może zapisać numer. Nie potwierdza to własności konta. Prywatne dane i wyniki można usunąć; opublikowane wcześniej karty i wiadomości użytkownika mogą pozostać na Discordzie.
-- Pomoc i co-op korzystają z formularza celu, regionu, poziomu świata oraz limitu 2–4 osób. Nie wymaga UID ani wcześniejszej konfiguracji. Tylko cel jest wymagany, limit domyślnie 4; region i poziom świata opcjonalne. Znana różnica regionów blokuje dołączenie, poziom świata jest informacją dla graczy. Nie sprawdza dostępu do gry ani blokad fabularnych. Publiczne karty powstają tylko w odpowiednim kanale. Lista linkuje do kart, a wygasłe karty nie przyjmują zgłoszeń.
-- FLEX pokazuje osobno broń i artefakty, statystyki główne, substaty, konstelacje, dostępne poziomy umiejętności oraz CV substatów (2×CR+CD). Nie jest to ocena jakości buildu ani DPS.
-- Kody oraz kalendarz (/genshin wydarzenia) mają ręczny zapis/usuwanie przez administratora, z oficjalnym źródłem i datą ISO z offsetem. Nie ma automatycznego pobierania lub publikowania, ani potwierdzania skuteczności kodu. Dane są w bazie usługi komend, nie w szkicach WWW.
+| Kanał | Przykład | Wynik |
+| --- | --- | --- |
+| UID | Pokaż profil 712345678 | Publiczne dane z Enka.Network. Tylko autor może przez 10 minut zapisać numer przyciskiem „To moje konto”. Powiązanie jest deklaracją. |
+| Genshin | Mam 45 pity | Wybór baneru i prywatny wynik. Pełne pytania o żywicę lub Morę dają wynik na kanale. |
+| Genshin | Quiz | Jedna karta dziennie według UTC. Numer, litera lub dokładna treść odpowiedzi przez 15 minut, później odpowiedź na kartę albo przycisk. Pierwsza próba liczy się do rankingu. |
+| Genshin | Wylosuj mi drużynę | Cztery różne postacie z katalogu Enki, ponowne losowanie zmienia kartę. Wyzwanie dnia ma wspólny licznik chętnych. |
+| Pomoc i wspólne granie | Szukam dwóch osób na bossy | Autor potwierdza cel przyciskiem. Karta pokazuje 1/3 osób, region i poziom świata, jeśli są znane. Dołączenie przyciskiem lub reakcją 🎮. Wyjście i zamknięcie przyciskami. Bez UID. |
+| FLEX | Pokaż moją Furinę | Portret, broń, talenty bazowe, konstelacje i statystyki. CV obejmuje wyłącznie substaty artefaktów. Jedna lista pozwala porównać dwie postacie. Dwa konta porównasz przez /genshin porownaj. |
+| Kody | Pokaż kody | Wpisy zatwierdzone przez administratorów, z datą ważności, jeśli jest znana. Odbiór prowadzi do HoYoverse. Skuteczność nie jest potwierdzana. |
+| Nowości | Jakie są banery? | Oficjalne komunikaty z angielskiej strony gry oraz osobno kalendarz społeczności. Brak automatycznych publikacji. |
+| Stream | Głosuję na 2 | Po przypisaniu kanału i włączeniu modułu widz głosuje w aktywnej ankiecie. „Pokaż ankietę” tworzy wspólną kartę, na którą można też odpowiedzieć numerem albo nazwą opcji. |
 
-Zasada UX: żadnych nowych funkcji tylko dla zwiększania ich liczby. Najczęstsze działania bez komendy, jedno krótkie okno maksymalnie, opcjonalne dane zapamiętywane. Zarządzanie kodami i wydarzeniami jest widoczne wyłącznie dla administratorów w prywatnym wyniku. Nie dodawać obowiązkowej rejestracji do funkcji niezwiązanych z profilem gry.
+### Dane i źródła
 
-### Naturalne wyszukiwanie UID
-Wpisanie numeru na kanale UID wyświetla publiczną wizytówkę z Enka.Network (nick, AR, poziom świata, osiągnięcia i dostępne postacie). Nie zmienia zapisanych danych. Przycisk „To moje konto” pod wynikiem jest dostępny dla autora zapytania przez 10 minut; dopiero kliknięcie zapisuje UID. Nie jest to weryfikacja własności konta. Błąd pobierania nie tworzy powiązania. Dotychczas zapisany UID pozostaje przy wyszukiwaniu innych profili.
+Router sprawdza serwer, uprawnienia, autora i przeznaczenie kanału. Pierwszeństwo ma dokładna odpowiedź w otwartej rundzie. Jedna wiadomość daje co najwyżej jedną akcję. Limity użytkownika i kanału oraz pamięć identyfikatorów wiadomości są krótkotrwałe. Propozycja rekrutacji czeka do 10 minut w pamięci. Po zatwierdzeniu opis trafia do istniejącego zgłoszenia ważnego 6 godzin. Ogólna rozmowa nie trafia do bazy ani do modelu językowego. Usunięcie danych przez /genshin usun nie kasuje wcześniejszych wiadomości na Discordzie.
+
+- [HoYoverse o żywicy](https://support.hoyoverse.com/hc/en-us/articles/50333934832537-Effective-Resin-Management) i [o progach losowań](https://support.hoyoverse.com/hc/en-us/articles/50333940684953-How-does-the-Wish-guarantee-system-work).
+- [Reakcje Dendro w poradniku KeqingMains](https://keqingmains.com/misc/dendro/).
+- [Wiadomości HoYoverse](https://genshin.hoyoverse.com/en/news/) są pobierane tylko na żądanie. Ostatnie 20 wpisów ma wspólną pamięć podręczną na 15 minut. Rozpoznawane są wybrane formaty angielskich ogłoszeń. Data wygaśnięcia artykułu nie służy do obliczania czasu wydarzenia. Przy braku wpisów pozostaje link wydawcy. Informacji z HoYoLAB nie przedstawiamy jako oficjalnej zapowiedzi.
+- Administrator może zarządzać kodami i kalendarzem w prywatnym wyniku /genshin kody lub /genshin wydarzenia. Nazwę baneru zacznij od słowa „Baner”. Daty wpisuj z przesunięciem UTC.
+
+### Przegląd pozostałych modułów i interfejsu
+
+| Obszar | Decyzja |
+| --- | --- |
+| Profile, ustawienia, kolejka | Prywatne okna z potwierdzeniem zapisu i usunięcia. UID jest potrzebny do kolejki ocen. Zgłoszenie nie uruchamia automatycznej oceny. |
+| Rankingi i minigry | Wspólna runda, jawne dołączenie i ranking quizu. Wynik osobisty pod przyciskiem. Nie włączamy osobnego naliczania aktywności ani drugiej ekonomii. |
+| Muzyka | Swobodny link do utworu nie powinien uruchamiać odtwarzania ani zmieniać kolejki innego bota. Moduł pozostaje w szkicach. |
+| Ekonomia i profile społecznościowe | Saldo i ustawienia wymagają prywatnej odpowiedzi. Przelew, zakup i publikacja profilu wymagają świadomej decyzji. Brak akcji na podstawie tekstu. |
+| Studio | Zmiana głosu aktualizuje istniejącą kartę. Zarządzanie sesją nadal wymaga uprawnień. Głosowanie tekstowe domyślnie wyłączone do przypisania kanału. |
+| Powitania, role, moderacja, ogłoszenia | Zachowujemy istniejące ustawienia kart, szablony i kontrole uprawnień. Brak podłączenia do routera wiadomości. |
+
+Nowe reguły dodawaj do web/natural.js z przykładem i przypadkiem negatywnym. Widoki współdzielone są w web/natural-cards.js, a src/natural-live.js odpowiada za uprawnienia, stan i komunikację z Discordem. Testy wykonuje npm run verify. Skrypt scripts/preview-smoke.mjs sprawdza podgląd w czterech rozmiarach okna. Wdrażaj z gałęzi malina/panel-preview najpierw usługę komend, potem panel. Skrypty zachowują poprzednie jednostki na wypadek nieudanego startu.

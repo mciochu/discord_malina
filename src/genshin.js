@@ -38,6 +38,24 @@ const extendedQuiz = [
   ['Jakie połączenie wywołuje Quicken?', ['Dendro + Electro', 'Hydro + Cryo', 'Pyro + Geo'], 0],
   ['Z jakim żywiołem związana jest Inazuma?', ['Hydro', 'Electro', 'Cryo'], 1],
   ['Z jakim żywiołem związane jest Sumeru?', ['Geo', 'Anemo', 'Dendro'], 2],
+  [
+    'Który pocisk powstaje po trafieniu rdzenia Dendro atakiem Electro?',
+    ['Burgeon', 'Hyperbloom', 'Spread'],
+    1,
+    'Średni',
+  ],
+  ['Co nałożysz na Quicken, żeby wywołać Aggravate?', ['Pyro', 'Hydro', 'Electro'], 2, 'Trudny'],
+  [
+    'Która reakcja zmienia rdzeń w obszarowy wybuch po trafieniu Pyro?',
+    ['Burgeon', 'Spread', 'Bloom'],
+    0,
+    'Trudny',
+  ],
+  ['Ile żywicy odnowi się w 2 godziny bez osiągnięcia limitu?', ['12', '15', '20'], 1, 'Średni'],
+  ['Jaka reakcja następuje po nałożeniu Dendro na Quicken?', ['Bloom', 'Burning', 'Spread'], 2, 'Trudny'],
+  ['Co pojawia się po reakcji Bloom?', ['Rdzeń Dendro', 'Kryształ Geo', 'Tarcza'], 0, 'Średni'],
+  ['Który typ baneru wydarzenia ma próg 80 losowań na 5★?', ['Postaci', 'Broni', 'Oba'], 1, 'Średni'],
+  ['Ile żywicy dostaniesz z jednej Fragile Resin?', ['20', '40', '60'], 2, 'Łatwy'],
 ];
 const cutover = Math.floor(Date.parse('2026-12-21T00:00:00Z') / 86400000);
 export function questionForDay(day) {
@@ -66,7 +84,7 @@ export function genshinLocal(store, g, u, action, arg = '', now = Date.now(), pi
   if (action === 'uid') {
     requireThat(validUid(arg));
     store.put(g, 'genshin-users', u, { ...store.get(g, 'genshin-users', u), uid: arg }, 5000);
-    return 'Zapisano Twój UID. Profil możesz wyświetlić komendą profil.';
+    return 'Zapisano Twój UID.';
   }
   if (action === 'kody')
     return (
@@ -155,7 +173,9 @@ export function genshinLocal(store, g, u, action, arg = '', now = Date.now(), pi
     const uid = store.get(g, 'genshin-users', u)?.uid;
     requireThat(uid && arg.trim().length <= 160);
     store.put(g, ns, u, { uid, description: arg.trim(), created: now, expires: now + ttl }, 100);
-    return 'Zapisano zgłoszenie. Opis jest widoczny dla członków serwera; przy coop i pomocy widoczny jest też Twój Discord, aby można było się z Tobą skontaktować. UID jest dostępny w kolejce oceny kont administratora.';
+    return ns === 'genshin-queue'
+      ? 'Zapisano zgłoszenie. Opis jest widoczny dla członków serwera, UID dla obsługi streamu.'
+      : 'Zapisano zgłoszenie. Gracze zobaczą opis i Twoją nazwę na Discordzie.';
   }
   return null;
 }
@@ -319,12 +339,27 @@ export async function handleGenshin(i, host, store, community = null) {
     }
     const result = await runGenshin(i, store, action);
     await i.editReply({
-      embeds: [{ title: 'Genshin Impact • ' + action, description: result.slice(0, 4000), color: 0xb64056 }],
+      embeds: [
+        {
+          title:
+            {
+              resin: 'Żywica',
+              pity: 'Licznik pity',
+              druzyna: 'Wylosowana drużyna',
+              postac: 'Katalog postaci',
+              komendy: 'Komendy Genshin',
+              porownaj: 'Porównanie buildów',
+              materialy: 'Materiały',
+              kolejka: 'Kolejka do oceny',
+            }[action] ?? 'Genshin Impact',
+          description: result.slice(0, 4000),
+          color: 0xb64056,
+        },
+      ],
       allowedMentions: { parse: [] },
     });
   } catch {
-    const content =
-      'Funkcja niedostępna, błędne dane lub limit zapytań. Sprawdź UID, widoczność profilu i konfigurację.';
+    const content = 'Nie udało się wykonać tej czynności. Sprawdź dane i spróbuj ponownie.';
     if (i.deferred) await i.editReply(content).catch(() => {});
     else await i.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
   }
