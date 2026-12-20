@@ -1577,14 +1577,71 @@
   inset: 0;
   background: linear-gradient(90deg, transparent 78%, #b5254720 78% 79%, transparent 79%);
 }
+/* Portrait direction: fit the actual illustration, not its transparent canvas.
+   Width, height and edge offsets are calibrated separately for the eight assets. */
+.off-frame .companion {
+  --art-width: 32vw;
+  --art-height: 84dvh;
+  --art-right: -1vw;
+  --art-bottom: -5dvh;
+  --art-opacity: 0.92;
+}
+.off-frame .companion[data-character='malina'] {
+  --art-width: 31vw;
+  --art-height: 77dvh;
+  --art-right: -2vw;
+  --art-bottom: -7dvh;
+}
+.off-frame .companion[data-character='pandemonica'] {
+  --art-width: 31vw;
+  --art-height: 94dvh;
+  --art-right: -1vw;
+  --art-bottom: -8dvh;
+}
+.off-frame .companion[data-character='cerberus'] {
+  --art-width: 36vw;
+  --art-height: 70dvh;
+  --art-right: 0vw;
+  --art-bottom: -2dvh;
+}
+.off-frame .companion[data-character='lucifer'] {
+  --art-width: 32vw;
+  --art-height: 86dvh;
+  --art-right: -1vw;
+  --art-bottom: -5dvh;
+}
+.off-frame .companion[data-character='azazel'] {
+  --art-width: 30vw;
+  --art-height: 91dvh;
+  --art-right: 0vw;
+  --art-bottom: -6dvh;
+}
+.off-frame .companion[data-character='judgement'] {
+  --art-width: 36vw;
+  --art-height: 75dvh;
+  --art-right: -1vw;
+  --art-bottom: -3dvh;
+}
+.off-frame .companion[data-character='loremaster'] {
+  --art-width: 32vw;
+  --art-height: 87dvh;
+  --art-right: -1vw;
+  --art-bottom: -6dvh;
+}
+.off-frame .companion[data-character='justice'] {
+  --art-width: 32vw;
+  --art-height: 91dvh;
+  --art-right: -2vw;
+  --art-bottom: -7dvh;
+}
 .off-frame .companion-art {
   position: absolute;
   display: block;
-  width: min(50vw, 1000px);
-  height: 118dvh;
-  right: max(-19.9vw, -398px);
-  bottom: -19dvh;
-  opacity: 0.86;
+  width: min(var(--art-width), 950px);
+  height: min(var(--art-height), 1200px);
+  right: var(--art-right);
+  bottom: var(--art-bottom);
+  opacity: var(--art-opacity);
 }
 .off-frame .companion-art:before {
   display: none;
@@ -1596,11 +1653,6 @@
   object-fit: contain;
   object-position: bottom right;
   filter: drop-shadow(6px 6px 0 #12091155);
-}
-.off-frame .companion[data-character='cerberus'] .companion-art,
-.off-frame .companion[data-character='judgement'] .companion-art {
-  width: min(68vw, 1360px);
-  right: max(-35vw, -700px);
 }
 .off-frame .companion-signature {
   position: absolute;
@@ -1695,10 +1747,10 @@
     grid-template-columns: 1fr;
   }
   .off-frame .companion-art {
-    width: 55vw;
-    right: -25vw;
-    bottom: -12dvh;
-    height: 105dvh;
+    width: min(calc(var(--art-width) * 1.12), 440px);
+    height: calc(var(--art-height) * 0.85);
+    right: var(--art-right);
+    bottom: var(--art-bottom);
     opacity: 0.65;
   }
 }
@@ -1717,16 +1769,15 @@
     background: radial-gradient(ellipse at 100% 18%, var(--cast-glow), transparent 43%), #15111a;
   }
   .off-frame .companion-art {
-    width: min(92vw, 590px);
-    height: 82dvh;
-    right: -38vw;
-    bottom: -13dvh;
-    opacity: 0.26;
+    width: min(calc(var(--art-width) * 2.15), 450px);
+    height: min(calc(var(--art-height) * 0.67), 510px);
+    right: var(--art-right);
+    top: 125px;
+    bottom: auto;
+    opacity: 0.24;
   }
-  .off-frame .companion[data-character='cerberus'] .companion-art,
-  .off-frame .companion[data-character='judgement'] .companion-art {
-    width: 124vw;
-    right: -67vw;
+  .off-frame .companion-image {
+    object-position: top right;
   }
   .off-frame .companion-signature {
     display: none;
@@ -1752,26 +1803,9 @@
 }
 
 /* Keep all controls above the viewport-sized artwork, including on mobile. */
-@media (min-width: 1081px) {
-  .off-frame .companion[data-character='pandemonica'] .companion-art,
-  .off-frame .companion[data-character='justice'] .companion-art {
-    right: max(-15vw, -300px);
-  }
-}
 @media (max-width: 800px) {
   .off-frame .workbench-sidebar,
   .off-frame .workbench-top {
     position: relative;
-  }
-  .off-frame .companion-art {
-    top: 100px;
-    bottom: auto;
-    right: -32vw;
-    height: min(63dvh, 550px);
-    opacity: 0.31;
-  }
-  .off-frame .companion[data-character='cerberus'] .companion-art,
-  .off-frame .companion[data-character='judgement'] .companion-art {
-    right: -59vw;
   }
 }
