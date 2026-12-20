@@ -51,6 +51,14 @@ export function openStore(path = 'data/malina.sqlite') {
     trim.run(guild, guild);
   }
   return {
+    atomic(fn){
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const result=fn();
+        if(result?.then)throw Error('Transaction callback must be synchronous');
+        db.exec('COMMIT');return result;
+      }catch(e){db.exec('ROLLBACK');throw e}
+    },
     settings(guild) {
       return Object.fromEntries(query.all(guild).map((m) => [m.name, !!m.enabled]));
     },

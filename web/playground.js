@@ -1,3 +1,5 @@
+import { adventure, duelPlan, bingoBoard, settle } from './adventure.js';
+import { election, playlist, attend, caseStep } from './events.js';
 import { botMap } from './simulations.js';
 import {
   migrationCheck,
@@ -353,6 +355,258 @@ export function playground(ctx, id, get) {
       )
     );
   }
+  if (id === 'adventures') {
+    let p = { coins: 0, xp: 0, cards: {} },
+      now = Date.now();
+    const summary = el('div', 'draft-report', 'Rozpocznij próbę, aby utworzyć tymczasowego bohatera.');
+    function update() {
+      const a = p.adventure;
+      if (!a) return;
+      summary.replaceChildren(
+        el(
+          'strong',
+          '',
+          a.element +
+            ' • ranga ' +
+            (1 + Math.floor(a.experience / 100)) +
+            ' • ' +
+            p.xp +
+            ' XP • saldo ' +
+            p.coins
+        ),
+        note(
+          'Broń +' +
+            a.weapon +
+            ' • artefakt +' +
+            a.artifact +
+            ' • ruda ' +
+            a.ore +
+            ' • energia ' +
+            a.energy +
+            ' • karty ' +
+            Object.values(p.cards).reduce((a, b) => a + b, 0)
+        ),
+        note(
+          a.trip
+            ? 'Koniec wyprawy za ' + Math.ceil(Math.max(0, a.trip.end - now) / 60000) + ' min'
+            : a.fight
+              ? 'Tura ' +
+                (a.fight.turn + 1) +
+                ' • HP ' +
+                a.fight.hp +
+                ' • przeciwnik ' +
+                a.fight.enemy +
+                ' • ładunek ' +
+                a.fight.charge +
+                '/3'
+              : a.last || 'Gotowość do wyprawy'
+        ),
+        note([...a.badges, ...a.titles].join(' • ') || 'Bez odznak')
+      );
+    }
+    function doStep(label, kind) {
+      return button(label, () => {
+        try {
+          p = adventure(p, { kind, revision: p.adventure?.revision ?? 0, consent: true }, get(), now);
+          update();
+          out.hidden = true;
+        } catch (e) {
+          show(e.message);
+        }
+      });
+    }
+    return panel(
+      'Próba RPG',
+      note('Osobna symulacja bez zapisu. Czas możesz przewijać. Zmiana zakładki kończy próbę.'),
+      summary,
+      row(
+        doStep('Rozpocznij próbę', 'join'),
+        doStep('Wyrusz', 'travel'),
+        button('Przewiń czas', () => {
+          now = Math.max(now + 60000, p.adventure?.trip?.end ?? 0);
+          update();
+        }),
+        doStep('Odbierz nagrodę', 'collect')
+      ),
+      row(
+        doStep('Domena', 'domain'),
+        doStep('Boss', 'boss'),
+        doStep('Atak', 'strike'),
+        doStep('Obrona', 'guard'),
+        doStep('Zdolność', 'skill')
+      ),
+      row(doStep('Wykuj broń', 'forge'), doStep('Odbierz kartę', 'card'), doStep('Odbierz tytuł', 'title'))
+    );
+  }
+  if (id === 'economy') {
+    const price = data(100, 'number'),
+      balance = data(150, 'number'),
+      seller = data(0, 'number');
+    return panel(
+      'Rozliczenie jednej oferty',
+      note('Próba dotyczy fikcyjnej waluty. Każde obliczenie zaczyna się od wpisanych sald.'),
+      row(field('Cena', price), field('Saldo kupującego', balance), field('Saldo sprzedawcy', seller)),
+      tryIt('Przelicz ofertę', (v) => {
+        const result = settle(balance.valueAsNumber, seller.valueAsNumber, price.valueAsNumber, v.fee);
+        show(
+          'Kupujący • ' + result.buyer + ' ' + v.currency,
+          'Sprzedawca • ' + result.seller + ' ' + v.currency,
+          'Opłata • ' + result.charge + ' ' + v.currency
+        );
+      })
+    );
+  }
+  if (id === 'event') {
+    const user = data('Osoba 1');
+    let state = { confirmed: [], waiting: [] };
+    const update = (consent) =>
+      tryIt(consent ? 'Zapisz uczestnika' : 'Wycofaj zapis', (v) => {
+        state = attend(state, user.value, consent, v.limit);
+        show('Na liście: ' + state.confirmed.join(', '), 'Rezerwa: ' + state.waiting.join(', '));
+      });
+    return panel(
+      'Próba zapisów',
+      note('Użyj pseudonimów testowych. Pierwsza osoba z rezerwy automatycznie zajmuje zwolnione miejsce.'),
+      field('Uczestnik', user),
+      row(update(true), update(false))
+    );
+  }
+  if (id === 'moderation' || id === 'servertools') {
+    let state = null;
+    const phases = {
+      open: 'Otwarte',
+      claimed: 'W toku',
+      closed: 'Zamknięte',
+      appeal: 'W odwołaniu',
+      reversed: 'Decyzja uchylona',
+    };
+    const step = (name, action, actor, staff = false) =>
+      button(name, () => {
+        try {
+          state = caseStep(state, action, actor, staff, get().reopen);
+          show(phases[state.phase] + ' • liczba kroków ' + state.log.length);
+        } catch {
+          show('Ten krok wymaga innego stanu sprawy lub opiekuna.');
+        }
+      });
+    return panel(
+      'Próbna sprawa',
+      note('Role testowe obejmują zgłaszającego, opiekuna i niezależną osobę rozpatrującą odwołanie.'),
+      row(
+        step('Zgłoś', 'open', 'owner'),
+        step('Przejmij', 'claim', 'staff', true),
+        step('Zamknij', 'close', 'staff', true),
+        step('Otwórz ponownie', 'reopen', 'owner')
+      ),
+      row(
+        step('Odwołaj się', 'appeal', 'owner'),
+        step('Utrzymaj decyzję', 'uphold', 'reviewer', true),
+        step('Uchyl decyzję', 'reverse', 'reviewer', true),
+        button('Nowa próba', () => {
+          state = null;
+          show('Wyczyszczono sprawę próbną.');
+        })
+      )
+    );
+  }
+  if (id === 'music') {
+    let play, source;
+    const change = (name, action) =>
+      tryIt(name, (v) => {
+        const key = JSON.stringify([v.tracks, v.max]);
+        if (key !== source) {
+          play = playlist(lines(v.tracks), v.max);
+          source = key;
+        }
+        const r = play(action);
+        show(r.index + ' / ' + r.size + ' • ' + r.current + ' • ' + (r.paused ? 'pauza' : 'wybrany'));
+      });
+    return panel(
+      'Próba kolejki',
+      note('Symulacja sterowania bez odtwarzania dźwięku.'),
+      row(change('Start / pauza', 'toggle'), change('Następny', 'next'), change('Zatrzymaj', 'stop'))
+    );
+  }
+  if (id === 'poll') {
+    let vote,
+      key,
+      now = 1;
+    const user = data('Osoba 1'),
+      choice = data('1');
+    function update(v, action) {
+      const source = JSON.stringify([v.question, v.choices, v.multiple, v.hours]);
+      if (source !== key) {
+        vote = election({ options: lines(v.choices), until: 1 + v.hours * 3600000, multiple: v.multiple });
+        key = source;
+        now = 1;
+      }
+      if (action === 'close') now += v.hours * 3600000;
+      const r =
+        action === 'close'
+          ? vote.result(now)
+          : vote.vote(
+              user.value,
+              action === 'withdraw' ? [] : choice.value.split(',').map((s) => Number(s) - 1),
+              now
+            );
+      show(
+        (r.closed ? 'Koniec' : 'W toku') + ' • głosujący ' + r.participants,
+        ...r.order.map((x) => x.name + ' • ' + x.votes),
+        r.closed && r.tie ? 'Remis' : ''
+      );
+    }
+    return panel(
+      'Próba głosowania',
+      row(field('Uczestnik', user), field('Numery opcji po przecinku', choice)),
+      row(
+        tryIt('Zagłosuj', (v) => update(v, 'vote')),
+        tryIt('Wycofaj głos', (v) => update(v, 'withdraw')),
+        tryIt('Zamknij próbę', (v) => update(v, 'close')),
+        button('Reset próby', () => {
+          key = null;
+          out.hidden = true;
+        })
+      )
+    );
+  }
+  if (id === 'community') {
+    const people = data('A\nB\nC\nD', 'area'),
+      grid = el('div', 'bingo');
+    const words = data(
+      'Wspólny boss\nNowy rekord\nZagadka\nPowrót do bazy\nWyzwanie\nWybór widzów\nZdjęcie grupowe\nOstatnia runda\nNiespodzianka',
+      'area'
+    );
+    return panel(
+      'Tawerna na próbę',
+      note('Lista wyłącznie dla chętnych. Wynik pozostaje na tym ekranie.'),
+      field('Po jednej osobie w wierszu', people),
+      row(
+        tryIt('Losuj osobę', () => show(...draw(people.value, 1))),
+        tryIt('Losuj zadanie', (v) => show(...draw(v.prompts, 1))),
+        tryIt('Losuj parę', () => show(...draw(people.value, 2)))
+      ),
+      field('Bingo • 9 różnych haseł', words),
+      tryIt('Ułóż planszę', () => {
+        const rows = lines(words.value);
+        if (rows.length !== 9) return show('Podaj 9 haseł.');
+        const b = bingoBoard(draw(words.value, 9));
+        grid.replaceChildren(
+          ...b.cells.map((name, i) => {
+            const k = button(name, () => {
+              const r = b.toggle(i);
+              k.setAttribute('aria-pressed', String(r.active));
+              show('Zaznaczone: ' + r.count + ' / 9 • linie: ' + r.lines);
+            });
+            k.setAttribute('aria-pressed', 'false');
+            return k;
+          })
+        );
+        show('Zaznaczaj zrealizowane pola.');
+      }),
+      grid
+    );
+  }
+
   if (id === 'gaming') {
     const list = data('Ola / 10\nJan / 8\nAla / 7\nAda / 5', 'area');
     return panel(
@@ -366,6 +620,13 @@ export function playground(ctx, id, get) {
             )
           )
         ),
+        tryIt('Rozpisz ligę', (v) =>
+          show(
+            ...duelPlan(teams(list.value, v.limit).flatMap((g) => g.members)).map(
+              (r, i) => 'Runda ' + (i + 1) + ' • ' + r.map((p) => p.join(' ↔ ')).join(', ')
+            )
+          )
+        ),
         tryIt('Pierwsza runda', (v) =>
           show(
             ...bracket(teams(list.value, v.limit).flatMap((g) => g.members)).map(
@@ -376,14 +637,13 @@ export function playground(ctx, id, get) {
       )
     );
   }
-  if (['community', 'contest', 'poll'].includes(id)) {
+  if (id === 'contest') {
     const input = data('A\nB\nC\nD', 'area');
     return panel(
       'Losowanie próbne',
       note('Wpisuj wyłącznie chętne osoby. Wynik jest lokalny.'),
       field('Po jednej osobie w wierszu', input),
-      tryIt('Losuj', (v) => show(...draw(input.value, v.winners || 1))),
-      id === 'community' ? tryIt('Losuj zadanie', (v) => show(...draw(v.prompts, 1))) : null
+      tryIt('Losuj', (v) => show(...draw(input.value, v.winners || 1)))
     );
   }
   return null;

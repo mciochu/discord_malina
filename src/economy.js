@@ -1,3 +1,4 @@
+import {removeProfile} from './market.js';
 import {randomInt} from 'node:crypto';
 import {ApplicationCommandOptionType as O,MessageFlags} from 'discord.js';
 import {exact,requireThat,Expiring} from './policy.js';
@@ -15,7 +16,7 @@ export const config=(s,g)=>s.get(g,'economy','config');
 const profile=(s,g,u)=>s.get(g,'profiles',u)||{coins:0,xp:0,lastDaily:0,cards:{}};
 const save=(s,g,u,p)=>s.put(g,'profiles',u,p,10000);
 export function playEconomy(s,g,u,action,arg='',now=Date.now(),pick=randomInt){
-  if(action==='usun'){s.remove(g,'profiles',u);return 'Usunięto wspólny profil ekonomii, przedmioty i kolekcję kart.';}
+  if(action==='usun'){removeProfile(s,g,u);return 'Usunięto wspólny profil ekonomii, przedmioty i kolekcję kart.';}
   const cfg=config(s,g);requireThat(cfg,403);
   const p=profile(s,g,u),currency=cfg.currency;
   if(action==='saldo')return p.coins+' '+currency+' • poziom kolekcjonera '+(1+Math.floor(p.xp/100));

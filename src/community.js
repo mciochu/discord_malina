@@ -1,3 +1,4 @@
+import {removeProfile} from './market.js';
 import {social} from './community-social.js';
 import { ApplicationCommandOptionType as O, MessageFlags } from 'discord.js';
 import { randomInt } from 'node:crypto';
@@ -28,7 +29,7 @@ export async function registerCommunity(guild,commands) {
 export function play(store,guild,user,action,text='',now=Date.now(),pick=randomInt) {
   const config=store.get(guild,'community','settings') || {};
   const pickOne=a=>a[pick(a.length)];
-  if (action==='usunprofil') {store.remove(guild,'profiles',user);return 'Usunięto profil ekonomii i kolekcję.';}
+  if (action==='usunprofil') {removeProfile(store,guild,user);return 'Usunięto profil ekonomii i kolekcję.';}
   const extra=social(store,guild,user,action,text,now,pick);
   if(extra!==null)return extra;
   if (action==='pomoc') return 'Dostępne: '+actions.join(', ')+'. Funkcje uruchamia administrator.';
