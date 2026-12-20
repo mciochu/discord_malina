@@ -203,3 +203,98 @@ test('party membership is bounded, isolated, expires and only owner can close', 
   changeParty(s, g, u, 'close', id, r, 1001);
   assert.throws(() => changeParty(s, g, other, 'join', id, r, 1002), { status: 409 });
 });
+
+test('live quiz accepts only exact answers in the designated channel and current round', async () => {
+  const { parseQuizText } = await import('../src/genshin-quiz-live.js');
+  const { communityGuild, rooms } = await import('../web/genshin-channels.js');
+  const channelId = rooms.find((x) => x.key === 'genshin').id;
+  const now = 1700000000000;
+  const state = {
+    day: Math.floor(now / 86400000),
+    channel: channelId,
+    message: 'quiz',
+    created: now,
+    participants: [],
+  };
+  const m = { guildId: communityGuild, channelId, author: { id: u, bot: false }, content: 'B' };
+  assert.equal(parseQuizText(m, state, now), 2);
+  assert.equal(parseQuizText({ ...m, content: '3' }, state, now), 3);
+  assert.equal(parseQuizText({ ...m, content: '3.' }, state, now), null);
+  assert.equal(parseQuizText({ ...m, content: 'I have 3' }, state, now), null);
+  assert.equal(parseQuizText({ ...m, channelId: r }, state, now), null);
+  assert.equal(parseQuizText({ ...m, author: { bot: true } }, state, now), null);
+  assert.equal(parseQuizText({ ...m, reference: { messageId: 'other' } }, state, now), null);
+  assert.equal(parseQuizText(m, state, now + 16 * 60000), null);
+  assert.equal(parseQuizText({ ...m, reference: { messageId: 'quiz' } }, state, now + 16 * 60000), 2);
+});
+test('public quiz posts once, then updates participation while answers and ranking persist', async (t) => {
+  const { openQuiz, handleQuizText, handleQuizComponent, quizCard } =
+    await import('../src/genshin-quiz-live.js');
+  const { communityGuild, rooms } = await import('../web/genshin-channels.js');
+  const { questionForDay } = await import('../src/genshin.js');
+  const s = store(t),
+    now = Date.now(),
+    day = Math.floor(now / 86400000),
+    channelId = rooms.find((x) => x.key === 'genshin').id;
+  let sends = 0,
+    edits = 0,
+    reactions = 0,
+    last;
+  const channel = {
+    send: async (payload) => {
+      sends++;
+      last = payload;
+      return { id: 'quiz' };
+    },
+    messages: {
+      fetch: async (id) => ({ id }),
+      edit: async (id, p) => {
+        edits++;
+        last = p;
+      },
+    },
+  };
+  const i = { guildId: communityGuild, channelId, channel, user: { id: u } };
+  await Promise.all([openQuiz(i, s), openQuiz(i, s)]);
+  assert.equal(sends, 1);
+  assert.equal(last.components.length, 2);
+  const answer = questionForDay(day)[2] + 1;
+  const m = {
+    guildId: communityGuild,
+    channelId,
+    channel,
+    author: { id: u, bot: false },
+    content: String(answer),
+    react: async () => reactions++,
+  };
+  assert.equal(await handleQuizText(m, s), true);
+  assert.equal(await handleQuizText(m, s), true);
+  assert.equal(reactions, 1);
+  assert.equal(s.get(communityGuild, 'genshin-quiz', u).score, 1);
+  assert.equal(s.get(communityGuild, 'genshin-quiz', u).lastCorrect, true);
+  let response;
+  const click = {
+    ...i,
+    user: { id: other },
+    customId: 'malina-gs:quiz-answer:' + day + ':' + answer,
+    message: { id: 'quiz' },
+    deferReply: async () => {},
+    editReply: async (p) => {
+      response = p;
+    },
+  };
+  assert.equal(await handleQuizComponent(click, s), true);
+  assert.match(response.content, /Dobrze/);
+  assert.equal(edits, 2);
+  assert.equal(sends, 1);
+  assert.match(last.embeds[0].fields[0].name, /2/);
+  assert.match(last.embeds[0].fields[0].value, new RegExp(other));
+  assert.equal(s.genshinQuizRanking(communityGuild).length, 2);
+  const state = s.get(communityGuild, 'genshin-quiz-live', 'daily');
+  assert.equal(
+    quizCard(state, now + 86400000)
+      .components[0].toJSON()
+      .components.every((c) => c.disabled),
+    true
+  );
+});

@@ -13,11 +13,11 @@ base=/opt/malina-commands/releases
 dest=$base/$sha
 unit=malina-commands.service
 node=/usr/local/lib/malina/node
-list=(package.json package-lock.json src/command-only.js src/genshin-community.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
+list=(package.json package-lock.json src/command-only.js src/genshin-community.js src/genshin-quiz-live.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}"|tar -xf - -C "$tmp/site"
-(cd "$tmp/site"; npm ci --no-fund --no-audit --ignore-scripts; "$node" --check src/command-only.js; "$node" --input-type=module -e "await import('./src/genshin.js');await import('./src/stream-studio.js');")
+(cd "$tmp/site"; npm ci --no-fund --no-audit --ignore-scripts; "$node" --check src/command-only.js; "$node" --input-type=module -e "await import('./src/genshin.js');await import('./src/stream-studio.js');await import('./src/genshin-quiz-live.js');")
 echo "Isolated command gateway stage passed."
 [[ $mode == stage ]] && exit 0
 [[ $mode == activate ]]
@@ -82,7 +82,8 @@ sudo -n systemctl enable "$unit"
 sudo -n systemctl restart "$unit"
 healthy=0
 for i in $(seq 1 20); do
- if journalctl -u "$unit" --since "$since" --no-pager -o cat | grep -q 'COMMAND ONLY READY';then healthy=1;break;fi
+ invocation=$(systemctl show "$unit" -p InvocationID --value)
+ if [[ -n "$invocation" ]] && journalctl _SYSTEMD_INVOCATION_ID="$invocation" --no-pager -o cat | grep -q 'COMMAND ONLY READY';then healthy=1;break;fi
  sleep 1
 done
 if [[ $healthy != 1 ]];then

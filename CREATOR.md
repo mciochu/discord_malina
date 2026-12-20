@@ -21,3 +21,6 @@ Osobna usługa command-only uruchamia wyłącznie /genshin i /stream w jawnie ws
 
 ### Centrum Genshin na kanałach
 Mapowanie siedmiu kanałów jest jawne w web/genshin-channels.js. Skrypt genshin-guides.mjs plan/apply dodaje instrukcje i opisy tylko w tej kategorii (nie nadpisuje innych opisów). /genshin menu oraz przyciski nie wymagają Message Content Intent. FLEX i rekrutacje są publiczne tylko po wyraźnym wywołaniu w odpowiednim kanale. Pozostałe odpowiedzi są prywatne. Nie ma automatycznego publikowania kodów ani aktualności; wpisanie samego numeru UID w wiadomości nie jest przechwytywane. Rekrutacje trwają 6 godzin, nie są automatycznie usuwane z kanału.
+
+### Quiz społecznościowy i szybkie przyciski
+Quiz dnia otwiera jedną wspólną kartę na kanale Genshin, tylko na żądanie. Odpowiedzi przez przyciski albo wiadomości 1/2/3 lub A/B/C w pierwszych 15 minutach; odpowiedź na kartę jest dostępna do końca dnia UTC. Bot przetwarza tylko takie odpowiedzi w wyznaczonym kanale, nie przechowuje treści rozmów. Karta aktualizuje listę uczestników bez pingów. Wynik osobisty i ranking są dostępne przez przyciski, bez dodatkowych postów. Publiczne wyszukiwanie postaci i losowanie drużyny działa na kanale Genshin. Pozostałe kanały zachowują poprzednie zachowanie, bez automatycznych publikacji.

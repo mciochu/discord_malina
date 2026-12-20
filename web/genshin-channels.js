@@ -17,12 +17,17 @@ export const rooms = [
     key: 'genshin',
     id: '1583633625629589584',
     title: 'Centrum Teyvatu',
-    topic: 'Narzędzia, quizy i kalkulatory: /genshin menu, /genshin postac, /genshin resin, /genshin pity.',
-    body: 'Wyszukuj postacie, licz żywicę, materiały i pity, losuj drużynę. /genshin komendy pokazuje pełną listę. Quiz dnia jest dostępny dla każdego.',
+    topic:
+      'Quiz dnia — kliknij odpowiedź lub wpisz 1/2/3 podczas otwartej rundy. /genshin menu • postacie, losowanie drużyny i kalkulatory.',
+    body: '**Wspólna zabawa:** kliknij Wspólny quiz, a Malina pokaże jedno publiczne pytanie dla wszystkich. Odpowiadaj przyciskiem lub wpisz 1/2/3 przez pierwsze 15 minut (później odpowiedz na kartę). Karta pokazuje uczestników, wynik osobisty pozostaje prywatny.\n\nLosowanie drużyny i wyszukiwanie postaci są publiczne na tym kanale. Kalkulatory pozostają prywatne.',
     buttons: [
-      ['quiz', 'Quiz dnia'],
-      ['komendy', 'Wszystkie komendy'],
+      ['quiz', 'Wspólny quiz'],
+      ['druzyna', 'Losuj drużynę'],
+      ['postac', 'Szukaj postaci'],
       ['resin', 'Żywica'],
+      ['pity', 'Pity'],
+      ['materialy', 'Materiały'],
+      ['komendy', 'Wszystkie komendy'],
     ],
   },
   {
@@ -43,7 +48,7 @@ export const rooms = [
     title: 'Galeria buildów',
     topic:
       'Pochwal się postacią: /genshin flex postac:... . Prywatny podgląd: /genshin build. Porównanie: /genshin porownaj.',
-    body: 'Udostępnij publiczną kartę własnej postaci. Zapisz UID w kanale UID i włącz szczegóły publicznej wizytówki w grze. Ocena na streamie: /genshin kolejka opis:...',
+    body: 'Kliknij Pokaż mój build, wybierz postać z listy i opublikuj jej kartę. Zapisz UID w kanale UID i włącz szczegóły publicznej wizytówki w grze. Ocena na streamie: /genshin kolejka opis:...',
     buttons: [
       ['flex', 'Pokaż mój build'],
       ['build', 'Prywatny podgląd'],

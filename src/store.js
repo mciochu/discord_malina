@@ -92,6 +92,7 @@ export function openStore(path = 'data/malina.sqlite') {
       put.run(guild, ns, key, data, Date.now());
       return value;
     },
+    genshinQuizRanking(guild){return db.prepare("SELECT key, CAST(json_extract(data,'$.score') AS INTEGER) AS score FROM suite WHERE guild=? AND namespace='genshin-quiz' ORDER BY score DESC,key LIMIT 10").all(guild);},
     activityRanking(guild){return db.prepare("SELECT key, CAST(json_extract(data,'$.xp') AS INTEGER) AS xp FROM suite WHERE guild=? AND namespace='activity-users' AND json_extract(data,'$.ranking')=1 AND json_extract(data,'$.optout')=0 ORDER BY xp DESC,key LIMIT 10").all(guild);},
     ranking(guild) {
       return db.prepare("SELECT key, CAST(json_extract(data,'$.xp') AS INTEGER) AS xp FROM suite WHERE guild=? AND namespace='profiles' AND json_extract(data,'$.ranking')=1 ORDER BY xp DESC,key LIMIT 10").all(guild);

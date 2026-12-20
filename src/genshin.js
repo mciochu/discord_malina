@@ -15,6 +15,36 @@ export const quiz = [
   ['Który żywioł wywołuje reakcję Swirl?', ['Geo', 'Anemo', 'Dendro'], 1],
   ['Jaka reakcja łączy Pyro i Cryo?', ['Melt', 'Bloom', 'Crystallize'], 0],
 ];
+const extendedQuiz = [
+  ...quiz,
+  ['Który żywioł reprezentuje Amber?', ['Hydro', 'Pyro', 'Cryo'], 1],
+  ['Jaki żywioł ma Lisa?', ['Electro', 'Geo', 'Anemo'], 0],
+  ['Którym żywiołem włada Kaeya?', ['Pyro', 'Dendro', 'Cryo'], 2],
+  ['Którym żywiołem włada Barbara?', ['Hydro', 'Geo', 'Electro'], 0],
+  ['Jaki żywioł ma Noelle?', ['Cryo', 'Geo', 'Anemo'], 1],
+  ['Jaki żywioł reprezentuje Collei?', ['Hydro', 'Pyro', 'Dendro'], 2],
+  ['Którym żywiołem włada Kazuha?', ['Anemo', 'Electro', 'Hydro'], 0],
+  ['Jaką broń nosi Amber?', ['Miecz', 'Łuk', 'Włócznia'], 1],
+  ['Jaką broń nosi Lisa?', ['Łuk', 'Włócznia', 'Katalizator'], 2],
+  ['Jaką broń nosi Noelle?', ['Claymore', 'Łuk', 'Katalizator'], 0],
+  ['Jaki żywioł jest związany z Barbatos?', ['Electro', 'Anemo', 'Geo'], 1],
+  ['Jaki żywioł jest związany z Rex Lapis?', ['Hydro', 'Pyro', 'Geo'], 2],
+  ['Które żywioły tworzą reakcję Vaporize?', ['Hydro + Pyro', 'Cryo + Geo', 'Anemo + Dendro'], 0],
+  ['Które żywioły tworzą Superconduct?', ['Pyro + Hydro', 'Cryo + Electro', 'Geo + Dendro'], 1],
+  ['Które żywioły tworzą Bloom?', ['Geo + Cryo', 'Pyro + Anemo', 'Hydro + Dendro'], 2],
+  ['Jaki żywioł aktywuje Hyperbloom na rdzeniu Dendro?', ['Electro', 'Cryo', 'Geo'], 0],
+  ['Jaki żywioł aktywuje Burgeon na rdzeniu Dendro?', ['Hydro', 'Pyro', 'Anemo'], 1],
+  ['Które żywioły wywołują Burning?', ['Geo + Hydro', 'Electro + Cryo', 'Dendro + Pyro'], 2],
+  ['Jakie połączenie wywołuje Quicken?', ['Dendro + Electro', 'Hydro + Cryo', 'Pyro + Geo'], 0],
+  ['Z jakim żywiołem związana jest Inazuma?', ['Hydro', 'Electro', 'Cryo'], 1],
+  ['Z jakim żywiołem związane jest Sumeru?', ['Geo', 'Anemo', 'Dendro'], 2],
+];
+const cutover = Math.floor(Date.parse('2026-12-21T00:00:00Z') / 86400000);
+export function questionForDay(day) {
+  return day < cutover
+    ? quiz[day % quiz.length]
+    : extendedQuiz[(day - cutover + quiz.length) % extendedQuiz.length];
+}
 const registry = slashRegistry(command, 'Malina • narzędzia Genshin Impact'),
   limits = new Expiring(10000);
 export const registerGenshin = registry.register;
@@ -81,19 +111,25 @@ export function genshinLocal(store, g, u, action, arg = '', now = Date.now(), pi
   }
   if (action === 'quiz' || action === 'odpowiedz') {
     const day = Math.floor(now / 86400000),
-      q = quiz[day % quiz.length],
+      q = questionForDay(day),
       old = store.get(g, 'genshin-quiz', u);
     if (action === 'quiz')
       return (
         q[0] +
         '\n' +
         q[1].map((x, i) => i + 1 + '. ' + x).join('\n') +
-        '\nOdpowiedz: /genshin odpowiedz numer:1'
+        '\nNa kanale Genshin użyj przycisku Quiz dnia. Możesz odpowiedzieć przyciskiem lub krótką wiadomością.'
       );
     requireThat(/^[123]$/.test(arg));
     if (old?.day === day) return 'Dzisiaj już odpowiadałeś.';
     const correct = Number(arg) - 1 === q[2];
-    store.put(g, 'genshin-quiz', u, { day, score: (old?.score || 0) + Number(correct) }, 5000);
+    store.put(
+      g,
+      'genshin-quiz',
+      u,
+      { day, score: (old?.score || 0) + Number(correct), lastCorrect: correct },
+      5000
+    );
     return (correct ? 'Dobrze!' : 'Nie tym razem.') + ' Poprawna odpowiedź: ' + q[1][q[2]] + '.';
   }
   if (action === 'anuluj') {
@@ -269,6 +305,7 @@ export async function handleGenshin(i, host, store, community = null) {
     const pub =
       community &&
       ((action === 'flex' && key === 'flex') ||
+        (key === 'genshin' && ['druzyna', 'postac'].includes(action)) ||
         (['coop', 'pomoc'].includes(action) && key === action && i.options.getString('opis')));
     await i.deferReply(pub ? {} : { flags: MessageFlags.Ephemeral });
     const special = await community?.communityAction(i, store, action);

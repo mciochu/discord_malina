@@ -5,6 +5,7 @@ import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
+  StringSelectMenuBuilder,
   MessageFlags,
 } from 'discord.js';
 import { randomBytes } from 'node:crypto';
@@ -12,6 +13,7 @@ import { Expiring, requireThat } from './policy.js';
 import { rooms, roomFor, officialLinks } from '../web/genshin-channels.js';
 import { runGenshin } from './genshin.js';
 import { profileLookup } from './enka-profile.js';
+import { openQuiz, answerSlash, handleQuizComponent, forgetQuizParticipant } from './genshin-quiz-live.js';
 const limits = new Expiring(10000),
   privateReply = { flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 const prefix = 'malina-gs:';
@@ -32,13 +34,17 @@ export function guide(room) {
         footer: { text: 'Malina • Centrum Genshin • przewodnik v1' },
       },
     ],
-    components: [
+    components: Array.from({ length: Math.ceil(room.buttons.length / 5) }, (_, i) =>
       row(
-        ...room.buttons.map(([key, label]) =>
-          key === 'redeem' ? link(officialLinks.redeem, label) : button(key, label)
-        )
-      ),
-    ],
+        ...room.buttons
+          .slice(i * 5, i * 5 + 5)
+          .map(([key, label]) =>
+            key === 'redeem'
+              ? link(officialLinks.redeem, label)
+              : button(key, label, key === 'quiz' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+          )
+      )
+    ),
     allowedMentions: { parse: [] },
   };
 }
@@ -164,6 +170,20 @@ const fields = {
   pomoc: ['Opisz problem, region i poziom świata', 160],
   kolejka: ['Co mamy ocenić na streamie?', 160],
   resin: ['Aktualna żywica (0–200)', 3],
+  druzyna: ['Nazwy postaci oddzielone przecinkiem (min. 4)', 900],
+  postac: ['Nazwa postaci, żywioł lub broń', 80],
+};
+const calculators = {
+  pity: [
+    ['losowania', 'Losowania od ostatniej nagrody', 3],
+    ['prog', 'Próg gwarantowanej rzadkości', 3],
+    ['gwarancja', 'Gwarancja celu? tak / nie', 3],
+  ],
+  materialy: [
+    ['nazwa', 'Nazwa materiału', 80],
+    ['masz', 'Posiadana ilość', 7],
+    ['potrzebujesz', 'Wymagana ilość', 7],
+  ],
 };
 const args = (data) => ({
   getString: (k) => data[k] ?? null,
@@ -180,6 +200,9 @@ const news = () => ({
   components: [row(link(officialLinks.news, 'Genshin — wiadomości'), link(officialLinks.hoyolab, 'HoYoLAB'))],
 });
 export async function communityAction(i, store, action, options = i.options) {
+  if (action === 'quiz') return openQuiz(i, store);
+  if (action === 'odpowiedz') return answerSlash(i, store, options.getInteger('numer', true));
+  if (action === 'usun') await forgetQuizParticipant(i, store);
   if (action === 'menu') return { ...menu(i), ...privateReply };
   if (action === 'nowosci') return { ...news(), ...privateReply };
   const room = roomFor(i.guildId, i.channelId);
@@ -261,6 +284,7 @@ export async function communityAction(i, store, action, options = i.options) {
 }
 export async function handleCommunityComponent(i, store) {
   if (!i.customId?.startsWith(prefix)) return false;
+  if (await handleQuizComponent(i, store)) return true;
   try {
     limits.hit(i.guildId + ':' + i.user.id, 10);
     const code = i.customId.slice(prefix.length),
@@ -276,6 +300,66 @@ export async function handleCommunityComponent(i, store) {
       } finally {
         updating.delete(id);
       }
+      return true;
+    }
+    if (i.isButton() && action === 'flex' && roomFor(i.guildId, i.channelId)?.key === 'flex') {
+      const uid = store.get(i.guildId, 'genshin-users', i.user.id)?.uid;
+      requireThat(uid);
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const p = await profileLookup({ uid });
+      const choices = p.showcase
+        .filter((a) => a.id && a.name)
+        .slice(0, 25)
+        .map((a) => ({
+          label: a.name.slice(0, 100),
+          value: String(a.id),
+          description: ('Poziom ' + (a.level ?? '—')).slice(0, 100),
+        }));
+      if (!choices.length) {
+        await i.editReply({ content: 'Nie masz publicznych postaci. Włącz szczegóły wizytówki w grze.' });
+        return true;
+      }
+      await i.editReply({
+        content: 'Wybierz postać, aby opublikować jej kartę na tym kanale.',
+        components: [
+          row(
+            new StringSelectMenuBuilder()
+              .setCustomId(prefix + 'flex-select:' + i.user.id)
+              .setPlaceholder('Wybierz postać do pokazania')
+              .addOptions(choices)
+          ),
+        ],
+      });
+      return true;
+    }
+    if (i.isStringSelectMenu?.() && action === 'flex-select') {
+      requireThat(
+        id === i.user.id && roomFor(i.guildId, i.channelId)?.key === 'flex' && i.values.length === 1,
+        403
+      );
+      await i.deferReply({});
+      const result = await communityAction(i, store, 'flex', args({ postac: i.values[0] }));
+      await i.editReply(result);
+      return true;
+    }
+    if (i.isButton() && calculators[action]) {
+      await i.showModal(
+        new ModalBuilder()
+          .setCustomId(prefix + 'calc:' + action)
+          .setTitle('Genshin • ' + action)
+          .addComponents(
+            calculators[action].map(([key, label, max]) =>
+              row(
+                new TextInputBuilder()
+                  .setCustomId(key)
+                  .setLabel(label)
+                  .setStyle(TextInputStyle.Short)
+                  .setMaxLength(max)
+                  .setRequired(true)
+              )
+            )
+          )
+      );
       return true;
     }
     if (i.isButton() && fields[action]) {
@@ -296,12 +380,28 @@ export async function handleCommunityComponent(i, store) {
     }
     let act = action,
       data = {};
-    if (i.isModalSubmit()) {
+    if (i.isModalSubmit() && action === 'calc') {
+      requireThat(calculators[id], 400);
+      act = id;
+      for (const [key] of calculators[id]) {
+        const v = i.fields.getTextInputValue(key).trim();
+        if (key === 'nazwa') data[key] = v;
+        else if (key === 'gwarancja') {
+          requireThat(['tak', 'nie'].includes(v.toLowerCase()));
+          data[key] = v.toLowerCase() === 'tak';
+        } else {
+          requireThat(/^\d{1,7}$/.test(v));
+          data[key] = Number(v);
+        }
+      }
+    } else if (i.isModalSubmit()) {
       requireThat(action === 'form' && fields[id], 400);
       act = id;
       const val = i.fields.getTextInputValue('value').trim();
       if (act === 'uid') data.uid = val;
       else if (act === 'flex') data.postac = val;
+      else if (act === 'druzyna') data.postacie = val;
+      else if (act === 'postac') data.nazwa = val;
       else if (act === 'resin') data.aktualna = /^\d{1,3}$/.test(val) ? Number(val) : NaN;
       else data.opis = val;
     } else if (
@@ -314,6 +414,7 @@ export async function handleCommunityComponent(i, store) {
       room = roomFor(i.guildId, i.channelId);
     const pub =
       (act === 'flex' && room?.key === 'flex') ||
+      (room?.key === 'genshin' && ['druzyna', 'postac'].includes(act)) ||
       (['coop', 'pomoc'].includes(act) && room?.key === act && data.opis);
     await i.deferReply(pub ? {} : { flags: MessageFlags.Ephemeral });
     const result = (await communityAction(i, store, act, opts)) || {
@@ -322,6 +423,10 @@ export async function handleCommunityComponent(i, store) {
       ],
       allowedMentions: { parse: [] },
     };
+    if (act === 'druzyna' && room?.key === 'genshin')
+      result.components = [row(button('druzyna', 'Losuj swoją drużynę', ButtonStyle.Primary))];
+    if (act === 'postac' && room?.key === 'genshin')
+      result.components = [row(button('postac', 'Szukaj innej postaci'))];
     delete result.flags;
     await i.editReply(result);
     await bindPartyMessage(i, store, result);
@@ -331,7 +436,7 @@ export async function handleCommunityComponent(i, store) {
         ? 'Masz już aktywne zgłoszenie albo rekrutacja jest zamknięta.'
         : e.status === 403
           ? 'Użyj odpowiedniego kanału lub poproś gospodarza.'
-          : 'Sprawdź dane. Do tworzenia drużyn i udostępniania buildów najpierw zapisz UID.';
+          : 'Sprawdź dane i spróbuj ponownie. Do tworzenia drużyn i udostępniania buildów potrzebujesz zapisanego UID.';
     if (
       i.deferred &&
       i.isButton() &&

@@ -1,5 +1,5 @@
-// Isolated, explicit opt-in gateway: no unsolicited channel publishing, event automation,
-// role changes, message monitoring, schedulers or administration IPC.
+// Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
+// role changes, generic message logging, schedulers or administration IPC.
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { readConfig } from './config.js';
 import { openStore } from './store.js';
@@ -10,11 +10,15 @@ import { registerStream, handleStream, forgetStream } from './stream-studio.js';
 
 import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
 import { roomFor } from '../web/genshin-channels.js';
+import { handleQuizText } from './genshin-quiz-live.js';
 const target = process.env.MALINA_COMMAND_GUILD;
 if (!snowflake(target)) throw Error('Explicit command guild required');
 const { token } = readConfig();
 const store = openStore('commands.sqlite');
-const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: { parse: [] } });
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  allowedMentions: { parse: [] },
+});
 const host = {
   preview: false,
   configured: (g) =>
@@ -76,7 +80,7 @@ client.on(Events.GuildDelete, (g) => {
 client.on(Events.InteractionCreate, async (i) => {
   if (!ready || stopping || i.applicationId !== client.user.id || i.guildId !== target || !i.inCachedGuild())
     return;
-  if (i.isButton() || i.isModalSubmit()) {
+  if (i.isButton() || i.isModalSubmit() || i.isStringSelectMenu()) {
     await handleCommunityComponent(i, store);
     return;
   }
@@ -84,6 +88,11 @@ client.on(Events.InteractionCreate, async (i) => {
   if (i.commandName === 'genshin')
     await handleGenshin(i, host, store, { communityAction, bindPartyMessage, roomFor });
   if (i.commandName === 'stream') await handleStream(i, host, store);
+});
+// Only exact answers on the designated Genshin channel during a user-started quiz.
+client.on(Events.MessageCreate, (m) => {
+  if (ready && !stopping && m.guildId === target && roomFor(m.guildId, m.channelId)?.key === 'genshin')
+    handleQuizText(m, store).catch(() => console.error('Quiz answer failed'));
 });
 client.on(Events.Error, () => console.error('Command gateway connection error'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => stop(0));
