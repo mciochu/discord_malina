@@ -149,6 +149,8 @@ const server = http.createServer(async (req, res) => {
             version: 0,
             genshin: true,
             stream: false,
+            brain: true,
+            brainChannel: '',
             channels: Object.fromEntries(
               ['uid', 'genshin', 'pomoc', 'flex', 'kody', 'nowosci', 'coop', 'stream'].map((k, i) => [
                 k,

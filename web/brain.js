@@ -1,0 +1,465 @@
+// Local, deterministic dialogue policy. No LLM, external API or transcript storage.
+import { fold, recognize } from './natural.js';
+const entry = (examples, replies) => ({ examples, replies });
+export const dialogue = {
+  hello: entry(
+    [
+      'czesc',
+      'hej',
+      'siema',
+      'witaj',
+      'dzien dobry',
+      'hejka',
+      'yo',
+      'dobry wieczor',
+      'elo',
+      'siemanko',
+      'witam cie',
+    ],
+    [
+      'Siema. Co tam u ciebie?',
+      'Hej! Co dziś gramy?',
+      'No hej. Wreszcie ktoś się odezwał.',
+      'Witaj, podróżniku.',
+    ]
+  ),
+  goodbye: entry(
+    [
+      'dobranoc',
+      'ide spac',
+      'do jutra',
+      'do zobaczenia',
+      'zegnaj',
+      'nara',
+      'pa pa',
+      'spadam',
+      'milego wieczoru',
+    ],
+    ['Dobranoc! Nie zapomnij się wyspać.', 'Do następnego. Teyvat nie ucieknie.', 'Trzymaj się, do później.']
+  ),
+  thanks: entry(
+    [
+      'dzieki',
+      'dziekuje',
+      'dzieki za pomoc',
+      'bardzo dziekuje',
+      'wielkie dzieki',
+      'dzieki wielkie',
+      'pomoglas mi',
+      'super dzieki',
+    ],
+    [
+      'Nie ma za co.',
+      'Spoko, po to tu jestem.',
+      'Do usług. Tylko nie przyzwyczajaj się.',
+      'Cieszę się, że pomogłam.',
+    ]
+  ),
+  mood: entry(
+    [
+      'jak sie masz',
+      'co u ciebie',
+      'jak leci',
+      'jak tam',
+      'co slychac',
+      'jak sie czujesz',
+      'jak ci mija dzien',
+      'co porabiasz',
+    ],
+    [
+      'Dobrze. Pilnuję porządku w moim małym świecie. A u ciebie?',
+      'Całkiem nieźle. Czekam na ciekawą rozmowę.',
+      'Mam dobry humor. Korzystaj, póki trwa.',
+    ]
+  ),
+  identity: entry(
+    [
+      'kim jestes',
+      'czy jestes botem',
+      'jestes ai',
+      'czy jestes czlowiekiem',
+      'jestes prawdziwa',
+      'powiedz cos o sobie',
+      'jak masz na imie',
+    ],
+    [
+      'Jestem Malina, bot tej społeczności. Mam własny lokalny silnik rozmowy, ale nie jestem człowiekiem.',
+      'Malina. Pomagam w Genshinie, prowadzę zabawy i potrafię trochę pogadać. Jestem botem, nie człowiekiem.',
+    ]
+  ),
+  abilities: entry(
+    [
+      'co potrafisz',
+      'co umiesz',
+      'co mozesz zrobic',
+      'jakie masz funkcje',
+      'jak dzialasz',
+      'co robisz na serwerze',
+      'jak cię używać',
+      'w czym pomagasz',
+      'jak z ciebie korzystac',
+    ],
+    [
+      'Potrafię pokazywać profile i buildy, liczyć żywicę i pity, prowadzić quizy oraz pomagać w szukaniu drużyny. Napisz, czego potrzebujesz.',
+      'Mam narzędzia Genshina i kilka zabaw. Spróbuj „quiz”, „wylosuj drużynę” albo „mam 45 pity”.',
+    ]
+  ),
+  bored: entry(
+    [
+      'nudzi mi sie',
+      'ale nuda',
+      'nie mam co robic',
+      'co by tu robic',
+      'zabaw mnie',
+      'daj cos ciekawego',
+      'nudzimy sie',
+      'co robimy',
+      'masz pomysl na zabawe',
+    ],
+    [
+      'Quiz czy losowanie drużyny? Wybieraj.',
+      'Zróbmy coś. Wolisz quiz, wyzwanie czy drużynę z losowania?',
+      'Mam pomysł: quiz albo losowy skład. Na co masz ochotę?',
+    ]
+  ),
+  win: entry(
+    [
+      'wygralem',
+      'wygralam',
+      'udalo mi sie',
+      'wygralem walke',
+      'pokonalem bossa',
+      'wreszcie wygralem',
+      'mam nowa postac',
+      'wygralem 50/50',
+      'wygralam 50/50',
+      'wpadlo mi piec gwiazdek',
+      'ale mam szczescie',
+    ],
+    [
+      'No proszę, gratulacje!',
+      'Nieźle! To się nazywa dobry dzień.',
+      'Dobra, szanuję.',
+      'Ładnie! Opowiadaj, co wpadło.',
+    ]
+  ),
+  loss: entry(
+    [
+      'przegralem',
+      'przegralam',
+      'nie udalo mi sie',
+      'znowu przegralem',
+      'przegralem 50/50',
+      'przegralam 50/50',
+      'nie mam szczescia',
+      'mam pecha',
+      'zginolem',
+      'boss mnie zabil',
+      'nie moge pokonac bossa',
+    ],
+    [
+      'Aj. Następnym razem może być lepiej.',
+      'Klasyka gier. Co tym razem poszło nie tak?',
+      'Szkoda. Chcesz o tym pogadać czy spróbować jeszcze raz?',
+    ]
+  ),
+  gacha: entry(
+    [
+      'przegralem 50 50',
+      'przegralam 50 50',
+      'przegralem fifty fifty',
+      'nie trafilem postaci na banerze',
+      'przegralem losowanie postaci',
+    ],
+    [
+      'Auć. Ile masz teraz pity? Jeśli to baner wydarzenia postaci, możemy policzyć maksymalną liczbę losowań do 5★.',
+      'No to gacha dała popalić. Podaj pity od ostatniej 5★; policzymy próg baneru postaci.',
+    ]
+  ),
+  joke: entry(
+    [
+      'opowiedz zart',
+      'powiedz dowcip',
+      'rozbaw mnie',
+      'znasz jakis zart',
+      'daj dowcip',
+      'powiedz cos smiesznego',
+      'chce zart',
+    ],
+    [
+      'Mój plan na oszczędzanie primogemów? Nie otwierać ekranu życzeń. Plan zawiódł na pierwszym kroku.',
+      'Najrzadszy artefakt w Teyvacie? Taki, który ulepsza się w statystyki, których potrzebujesz.',
+      'Co mówi gracz przed losowaniem? Tylko jedno. Co mówi po losowaniu? Jeszcze jedno.',
+    ]
+  ),
+  compliment: entry(
+    [
+      'jestes fajna',
+      'lubie cie',
+      'jestes super',
+      'kocham cie',
+      'jestes najlepsza',
+      'dobry bot',
+      'fajny bot',
+      'swietnie ci idzie',
+      'dobra robota',
+      'ladnie odpowiadasz',
+    ],
+    ['Heh, miło mi.', 'Dzięki. Zapiszę sobie to w honorowej księdze… metaforycznie.', 'No proszę. Doceniam.']
+  ),
+  apology: entry(
+    ['przepraszam', 'sorki', 'wybacz', 'moja wina', 'sorry', 'nie chcialem', 'nie chcialam'],
+    ['Spoko, nie ma sprawy.', 'Przyjęte. Gramy dalej?', 'W porządku.']
+  ),
+  frustration: entry(
+    [
+      'jestem wkurzony',
+      'jestem wkurzona',
+      'ale mnie to denerwuje',
+      'jestem zmeczony',
+      'mam dosc tej gry',
+      'ale lipa',
+      'wszystko mnie irytuje',
+      'jestem sfrustrowany',
+    ],
+    [
+      'Brzmi jak ciężka sesja. Może chwila przerwy albo zmiana aktywności?',
+      'Rozumiem, że to potrafi zirytować. Co się stało?',
+      'Nie musisz wygrywać za każdym razem.',
+    ]
+  ),
+  preferences: entry(
+    [
+      'jaka jest twoja ulubiona gra',
+      'kogo lubisz w genshinie',
+      'jaka postac lubisz',
+      'jaka jest twoja ulubiona postac',
+      'lubisz gry',
+      'lubisz genshina',
+    ],
+    [
+      'W mojej botowej osobowości królują gry i odrobina chaosu. W Genshinie ciekawią mnie nietypowe drużyny.',
+      'Mam słabość do gier i rywalizacji. A jaka postać jest twoją ulubioną?',
+    ]
+  ),
+  teasing: entry(
+    ['jestes glupia', 'glupi bot', 'co za bot', 'nie umiesz grac', 'slabo ci idzie', 'ale z ciebie noob'],
+    [
+      'Możliwe, że potrzebuję patcha. Co poprawić?',
+      'No dobra, przyjmuję krytykę. Co konkretnie nie działa?',
+      'Zamiast pojedynku na docinki, daj mi konkretne zadanie.',
+    ]
+  ),
+  help: entry(
+    [
+      'pomoz mi',
+      'potrzebuje pomocy',
+      'mam pytanie',
+      'czy mozesz mi pomoc',
+      'mam problem',
+      'jak to zrobic',
+      'nie rozumiem',
+      'wyjasnij mi',
+    ],
+    ['Pewnie. Chodzi o grę, działanie bota czy coś innego?', 'Jasne. Opisz konkretnie, z czym masz problem.']
+  ),
+  profile: entry(
+    [
+      'jak sprawdzic moj profil',
+      'jak zapisac uid',
+      'jak przypisac konto',
+      'jak pokazac build',
+      'jak sprawdzic postacie',
+      'jak zmienic uid',
+      'jak usunac uid',
+    ],
+    [
+      'Na kanale UID wpisz numer gracza. Kliknięcie „To moje konto” zapisuje UID. Potem na FLEX wybierasz postać. Dane usuniesz przez /genshin usun.',
+    ]
+  ),
+  coop: entry(
+    [
+      'jak dolaczyc do druzyny',
+      'jak znalezc graczy',
+      'jak szukac pomocy',
+      'jak zrobic druzyne',
+      'jak dziala wspolne granie',
+      'jak kogos zaprosic',
+    ],
+    [
+      'Na kanale wspólnego grania napisz, co chcesz zrobić, albo kliknij Utwórz drużynę. Inni dołączą przyciskiem. UID nie jest wymagany.',
+    ]
+  ),
+  quizinfo: entry(
+    [
+      'jak dziala quiz',
+      'jak zdobywac punkty',
+      'jak odpowiadac na quiz',
+      'jak grac w quiz',
+      'ile razy moge odpowiedziec',
+    ],
+    [
+      'Otwórz quiz dnia na kanale Genshin. Odpowiedz przyciskiem, krótkim tekstem lub numerem w aktywnej rundzie. Jedna punktowana odpowiedź dziennie.',
+    ]
+  ),
+  stop: entry(
+    [
+      'nie odpowiadaj',
+      'przestan odpisywac',
+      'daj spokoj',
+      'nie pisz do mnie',
+      'skoncz rozmowe',
+      'zostaw mnie',
+      'cisza',
+    ],
+    ['Jasne. Nie będę kontynuować rozmowy.']
+  ),
+  yes: entry(
+    ['tak', 'jasne', 'pewnie', 'dobra', 'ok', 'dawaj', 'no dawaj', 'zrobmy to'],
+    ['Dobra. Co konkretnie wybierasz?']
+  ),
+  no: entry(
+    ['nie', 'nie dzieki', 'moze pozniej', 'innym razem', 'nie chce', 'odpusc'],
+    ['Spoko. Innym razem.']
+  ),
+};
+export const fallback = [
+  'Tego jeszcze nie umiem dobrze rozpoznać. Możesz napisać trochę konkretniej?',
+  'Nie jestem pewna, o co chodzi. Spróbuj inaczej to ująć.',
+  'Na razie nie mam odpowiedzi na to pytanie. Nie będę zgadywać.',
+];
+const norm = (s) =>
+  fold(s)
+    .replace(/50\s*\/\s*50/g, '50 50')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+const fillers = new Set([
+  'no',
+  'ej',
+  'hej',
+  'prosze',
+  'mi',
+  'ty',
+  'czy',
+  'moze',
+  'wiesz',
+  'kurde',
+  'wlasnie',
+  'teraz',
+  'bardzo',
+  'dzisiaj',
+]);
+function features(text) {
+  const words = norm(text).split(' ').filter(Boolean);
+  const f = new Map();
+  const add = (k, w) => f.set(k, Math.max(f.get(k) || 0, w));
+  for (const w of words) {
+    add('w:' + w, fillers.has(w) ? 0.25 : 2);
+    if (w.length >= 4) for (let i = 0; i < w.length - 2; i++) add('g:' + w.slice(i, i + 3), 0.18);
+  }
+  for (let i = 0; i < words.length - 1; i++) add('b:' + words[i] + ' ' + words[i + 1], 0.8);
+  return f;
+}
+const index = Object.entries(dialogue).flatMap(([intent, x]) =>
+  x.examples.map((text) => ({ intent, text: norm(text), features: features(text) }))
+);
+function similarity(a, b) {
+  let shared = 0,
+    aa = 0,
+    bb = 0;
+  for (const [k, v] of a) {
+    aa += v * v;
+    shared += v * (b.get(k) || 0);
+  }
+  for (const v of b.values()) bb += v * v;
+  return aa && bb ? shared / Math.sqrt(aa * bb) : 0;
+}
+export function classify(text) {
+  const clean = norm(text);
+  if (!clean || clean.length > 240) return null;
+  // Stop requests always take precedence; don't interpret a negated action as consent.
+  if (
+    /^(?:nie (?:pisz|odpisuj|odpowiadaj)|przestan (?:pisac|odpisywac|odpowiadac)|daj spokoj|zostaw mnie)\b/.test(
+      clean
+    )
+  )
+    return { intent: 'stop', score: 1 };
+  if (/^(?:przegralem|przegralam)\b.*\b50 50\b/.test(clean)) return { intent: 'gacha', score: 1 };
+  if (/^(?:wygralem|wygralam)\b.*\b50 50\b/.test(clean)) return { intent: 'win', score: 1 };
+  const exact = index.find((x) => x.text === clean);
+  if (exact) return { intent: exact.intent, score: 1 };
+  const f = features(clean),
+    scores = new Map();
+  for (const x of index) scores.set(x.intent, Math.max(scores.get(x.intent) || 0, similarity(f, x.features)));
+  const [first, second] = [...scores].sort((a, b) => b[1] - a[1]);
+  if (!first || first[1] < 0.69 || first[1] - (second?.[1] || 0) < 0.09) return null;
+  // Safety-sensitive or complex free-form prompts aren't suitable for canned conversational guesses.
+  if (/\b(nie|nigdy|samoboj|zabic|umrzec|krzywd|depresj|lek|chorob|haslo|token)\w*\b/.test(clean))
+    return null;
+  return { intent: first[0], score: first[1] };
+}
+export const brainStats = {
+  intents: Object.keys(dialogue).length,
+  examples: index.length,
+  replies: Object.values(dialogue).reduce((n, x) => n + x.replies.length, 0) + fallback.length,
+};
+export function address(text, botId) {
+  const raw = String(text ?? '').trim();
+  const mention = botId && /^\d+$/.test(botId) ? new RegExp('^<@!?' + botId + '>[\\s,!:.-]*', 'i') : null;
+  if (mention?.test(raw)) return { direct: true, text: raw.replace(mention, '').trim() };
+  const match = raw.match(/^(?:(?:hej|ej|siema)\s+)?malin[ao](?:[,!:?.-]+\s*|\s+)(.*)$/i);
+  if (match && /^malina\s+(?:jest|byla|bedzie|ma|robi|napisala|odpowiada|dziala|potrafi)\b/i.test(fold(raw)))
+    return { direct: false, text: raw };
+  if (match) return { direct: true, text: match[1].trim() || 'hej' };
+  if (/^malin[ao][?!]?$/i.test(raw)) return { direct: true, text: 'hej' };
+  if (/[, ]malin[ao][?!.,]*$/i.test(raw))
+    return { direct: true, text: raw.replace(/[, ]+malin[ao][?!.,]*$/i, '').trim() };
+  return { direct: false, text: raw };
+}
+export function planDialogue(text, previous = {}, key = 'genshin') {
+  const s = norm(text);
+  const hit = classify(text);
+  if (hit?.intent === 'stop') return { intent: 'stop', next: null };
+  if (previous.await === 'pity' && /^(?:mam )?\d{1,2}(?: pity)?$/.test(s)) {
+    const have = Number(s.match(/\d+/)[0]);
+    if (have < 90)
+      return {
+        intent: 'pity-result',
+        next: null,
+        reply:
+          'Masz ' +
+          have +
+          ' pity. Na banerze wydarzenia postaci do 5★ pozostało maksymalnie ' +
+          (90 - have) +
+          ' losowań. Gwarancja konkretnej postaci zależy od stanu gwarancji.',
+      };
+  }
+  if (previous.await === 'activity') {
+    const choice = /^(?:dawaj |poprosze |chce )?(quiz|druzyn[ae]|team|wyzwanie)$/.exec(s)?.[1];
+    if (choice)
+      return {
+        intent: 'action',
+        action: { type: choice === 'quiz' ? 'quiz' : choice === 'wyzwanie' ? 'challenge' : 'team' },
+        next: null,
+      };
+  }
+  if (key === 'genshin' || key === 'chat') {
+    const action = recognize('genshin', text);
+    if (
+      action &&
+      ['team', 'quiz', 'challenge', 'ranking', 'resin', 'pity', 'mora', 'reaction', 'element'].includes(
+        action.type
+      )
+    )
+      return { intent: 'action', action, next: null };
+  }
+  const intent = hit?.intent ?? 'unknown';
+  return { intent, next: intent === 'bored' ? 'activity' : intent === 'gacha' ? 'pity' : null };
+}
+export function chooseReply(intent, last, random = Math.random) {
+  const options = dialogue[intent]?.replies ?? fallback;
+  const pool = options.filter((s) => s !== last);
+  const list = pool.length ? pool : options;
+  return list[Math.floor(random() * list.length)] ?? list[0];
+}

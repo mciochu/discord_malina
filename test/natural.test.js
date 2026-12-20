@@ -440,3 +440,16 @@ test('a change in settings invalidates pending consent, old invitations do not c
   assert.equal(store.list(guild, 'genshin-parties').length, 0);
   assert.match(messages.at(-1).content, /wygasł/);
 });
+
+test('Brain integrates with the existing natural router without replacing game tools', async (t) => {
+  const { engine, msg, messages, config } = fixture(t);
+  assert.equal(await engine.message(msg('genshin', 'hej')), false);
+  assert.equal(await engine.message(msg('genshin', 'Malina, nudzi mi się')), true);
+  assert.match(messages[0].content, /quiz|Quiz/);
+  assert.equal(await engine.message(msg('genshin', 'drużynę')), true);
+  assert.equal(messages[1].embeds[0].title, 'Drużyna z losowania');
+  config.brain = false;
+  assert.equal(await engine.message(msg('genshin', 'Malina, opowiedz żart', other)), false);
+  assert.equal(await engine.message(msg('genshin', 'Jak działa Hyperbloom?', other)), true);
+  assert.equal(messages.length, 3);
+});

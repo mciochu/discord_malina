@@ -9,24 +9,32 @@ export const defaults = () => ({
   version: 0,
   genshin: true,
   stream: false,
+  brain: true,
+  brainChannel: '',
   channels: { ...Object.fromEntries(rooms.map((r) => [r.key, r.id])), stream: '' },
 });
 export function validateMapping(input, canUse) {
-  exact(input, ['version', 'genshin', 'stream', 'channels']);
+  exact(input, ['version', 'genshin', 'stream', 'channels', 'brain', 'brainChannel']);
   requireThat(
     typeof input.genshin === 'boolean' &&
       typeof input.stream === 'boolean' &&
+      typeof input.brain === 'boolean' &&
+      typeof input.brainChannel === 'string' &&
       Number.isSafeInteger(input.version) &&
       input.version >= 0
   );
   exact(input.channels, Object.keys(purposes));
   const ids = Object.values(input.channels).filter((id) => id !== '');
   requireThat(new Set(ids).size === ids.length && (!input.stream || input.channels.stream));
+  if (input.brainChannel) {
+    requireThat(!ids.includes(input.brainChannel) || input.brainChannel === input.channels.genshin);
+    requireThat(snowflake(input.brainChannel) && canUse(input.brainChannel), 409);
+  }
   for (const id of ids) requireThat(snowflake(id) && canUse(id), 409);
 }
 export function configService(store, guild, canUse, onChange) {
   requireThat(guild === communityGuild);
-  const read = () => store.get(guild, 'natural-settings', 'live') ?? defaults();
+  const read = () => ({ ...defaults(), ...store.get(guild, 'natural-settings', 'live') });
   onChange(read());
   return ({ guild: g, actor, input }) => {
     requireThat(g === guild && snowflake(actor), 403);

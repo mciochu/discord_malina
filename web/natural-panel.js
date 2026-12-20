@@ -1,4 +1,5 @@
 import { input, select } from './common.js';
+import { brainStats, planDialogue, chooseReply, address } from './brain.js';
 import { purposes, examples, recognize, choice, character } from './natural.js';
 import { basicCard, buildCard, uidPreview, embed } from './natural-cards.js';
 
@@ -181,11 +182,30 @@ export function naturalView(ctx) {
   out.setAttribute('aria-live', 'polite');
   const render = () => {
     const k = room.value;
-    const mock = simulate(k, text.value, state.checked, server.enka?.rows);
-    const enabled =
-      config &&
-      server.natural.channels[k] &&
-      (k === 'stream' ? server.natural.stream : server.natural.genshin);
+    let mock = simulate(k, text.value, state.checked, server.enka?.rows);
+    if (!mock && k === 'genshin' && address(text.value).direct) {
+      const p = planDialogue(address(text.value).text);
+      mock = {
+        data: embed(
+          'Malina',
+          p.reply ?? (p.action ? 'Uruchomię: ' + p.action.type : chooseReply(p.intent, null, () => 0))
+        ),
+        buttons: [],
+      };
+    }
+    const isBrain =
+      k === 'genshin' &&
+      address(text.value).direct &&
+      !simulate(k, text.value, state.checked, server.enka?.rows);
+    const enabled = isBrain
+      ? !!(
+          config?.brain !== false &&
+          config?.channels.genshin &&
+          (!config.brainChannel || config.brainChannel === config.channels.genshin)
+        )
+      : config &&
+        server.natural.channels[k] &&
+        (k === 'stream' ? server.natural.stream : server.natural.genshin);
     const status = enabled ? 'Kanał aktywny' : 'Tylko symulacja';
     if (!mock) {
       out.replaceChildren(pill('Brak reakcji', false), note('Malina zostawi tę wiadomość bez odpowiedzi.'));
@@ -230,7 +250,10 @@ export function naturalView(ctx) {
       key === 'stream' ? 'Trwa ankieta „Bossy / Domeny”' : 'Trwa quiz „Electro / Cryo / Geo”';
     text.value = examples[key][0];
     hints.replaceChildren(
-      ...examples[key].map((x) =>
+      ...(key === 'genshin'
+        ? [...examples[key], 'Malina, co potrafisz?', 'Malina, nudzi mi się', 'Malina, opowiedz żart']
+        : examples[key]
+      ).map((x) =>
         button(
           x,
           () => {
@@ -302,12 +325,16 @@ export function naturalView(ctx) {
     Object.entries(purposes).map(([k]) => [k, select(items, config.channels[k])])
   );
   const genshin = input(config.genshin, 'checkbox'),
-    stream = input(config.stream, 'checkbox');
+    stream = input(config.stream, 'checkbox'),
+    brain = input(config.brain !== false, 'checkbox'),
+    brainChannel = select([['', 'Domyślnie kanał Genshin'], ...items.slice(1)], config.brainChannel ?? '');
   const group = (s, control) => el('label', 'nat-toggle', control, el('strong', '', s));
   const values = () => ({
     version: server.natural.version,
     genshin: genshin.checked,
     stream: stream.checked,
+    brain: brain.checked,
+    brainChannel: brainChannel.value,
     channels: Object.fromEntries(Object.entries(options).map(([k, v]) => [k, v.value])),
   });
   const save = button(
@@ -317,6 +344,8 @@ export function naturalView(ctx) {
         ids = Object.values(next.channels).filter(Boolean);
       if (new Set(ids).size !== ids.length)
         return toast('Wybierz różne kanały dla każdego zastosowania.', true);
+      if (next.brainChannel && ids.includes(next.brainChannel) && next.brainChannel !== next.channels.genshin)
+        return toast('Wybierz osobny kanał rozmowy lub Genshin.', true);
       if (next.stream && !next.channels.stream) return toast('Wybierz kanał ankiet.', true);
       const saved = await call('natural', next);
       server.natural = saved;
@@ -336,6 +365,16 @@ export function naturalView(ctx) {
       ...Object.entries(purposes)
         .filter(([k]) => k !== 'stream')
         .map(([k, label]) => field(label, options[k]))
+    ),
+    group('Malina Brain – rozmowa lokalna', brain),
+    field('Kanał rozmowy z Maliną', brainChannel),
+    note(
+      brainStats.intents +
+        ' intencji · ' +
+        brainStats.examples +
+        ' przykładów · ' +
+        brainStats.replies +
+        ' odpowiedzi. Malina reaguje na swoje imię, wzmiankę i krótkie kontynuacje. Pamięć wygasa po maksymalnie 2 minutach od ostatniej odpowiedzi; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

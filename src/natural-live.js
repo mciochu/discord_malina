@@ -22,6 +22,7 @@ import { recognize, character } from '../web/natural.js';
 import { basicCard, buildCard, compareCard, embed, cleanName } from '../web/natural-cards.js';
 import { enrichNews } from './genshin-news.js';
 import { officialLinks } from '../web/genshin-channels.js';
+import { createBrain } from './brain-live.js';
 
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
 const privateReply = { ...quiet, flags: MessageFlags.Ephemeral };
@@ -281,6 +282,7 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
     const token = ['resin', 'mora', 'pity', 'team'].includes(type) ? ticket(m, { hit }) : null;
     return m.reply(card(basicCard(hit, info), ...controls(hit, token)));
   }
+  const brain = createBrain({ guild, config, allowed, dispatch });
   async function message(m) {
     if (
       m.guildId !== guild ||
@@ -292,23 +294,26 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
       m.author.system ||
       m.member?.isCommunicationDisabled?.() ||
       !m.content ||
-      m.content.length > 160
+      m.content.length > 240
     )
       return false;
     const key = room(config(), m.channelId);
-    if (!key || seen.get(m.id) || !allowed(m.channel)) return false;
+    if (seen.get(m.id) || !allowed(m.channel)) return false;
+    if (!key) return brain.message(m);
     const context = { reply: m.reference?.messageId };
     if (key === 'genshin')
       context.quizAnswer = parseQuizText(m, store.get(guild, 'genshin-quiz-live', 'daily'));
     if (key === 'stream') context.poll = streamState(store, guild)?.poll;
     const hit = recognize(key, m.content, context);
-    if (!hit) return false;
+    if (!hit) return brain.message(m);
     try {
       seen.set(m.id, true, 120000);
       limits.hit('user:' + m.author.id, 6, 30000);
       limits.hit('channel:' + m.channelId, hit.type === 'answer' || hit.type === 'vote' ? 80 : 14, 15000);
       if (!['answer', 'vote'].includes(hit.type)) limits.hit('burst:' + m.author.id, 2, 3500);
-      return (await dispatch(m, key, hit)) !== false;
+      const result = await dispatch(m, key, hit);
+      if (result !== false) brain.forget(m);
+      return result !== false;
     } catch (e) {
       if (e.status === 429 || e.code === 50013 || e.code === 10008) return false;
       if (['team', 'element', 'flex', 'compare', 'flexList'].includes(hit.type) && !e.code)
@@ -521,7 +526,17 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
     pending.prune();
     seen.prune();
     limits.prune();
+    brain.prune();
   }, 60000);
   timer.unref();
-  return { message, component, reaction, refreshPoll, close: () => clearInterval(timer) };
+  return {
+    message,
+    component,
+    reaction,
+    refreshPoll,
+    close: () => {
+      clearInterval(timer);
+      brain.clear();
+    },
+  };
 }
