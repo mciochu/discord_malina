@@ -10,11 +10,15 @@ export function openStream(store,g,now=Date.now()){
 export function closeStream(store,g,now=Date.now()){
   const s=streamState(store,g);requireThat(s?.active,409);s.active=false;s.ended=now;
   if(s.poll){s.poll.active=false;delete s.poll.voters;}
+  const older=store.list(g,'stream-history',100);
+  if(older.length>=100)store.remove(g,'stream-history',older.at(-1).key);
   store.put(g,'stream-history',s.id,s,100);return store.put(g,'stream-studio','session',s);
 }
 export function studioView(store,g){
   const s=streamState(store,g);if(!s)return null;
   const {poll,...data}=s;
+  const signal=store.get(g,'stream-studio','signal');
+  data.status=!s.active?'offline':signal?.lastEventAt>=s.started&&Date.now()-signal.lastEventAt<60000?'online':'unknown';
   if(!poll)return {...data,poll:null};
   const {voters,...p}=poll;
   return {...data,poll:p};
@@ -35,6 +39,8 @@ export function applyFeed(store,g,input,now=Date.now()){
   requireThat(input.seq===s.seq+1,409);
   s.seq=input.seq;s.comments+=input.comments;s.likes+=input.likes;s.lastFeed=now;
   if(input.viewers!==null){s.viewers=input.viewers;s.peak=Math.max(s.peak,input.viewers);}
+  const series=s.series??[];
+  if(!series.length||now-series.at(-1).at>=60000)s.series=[...series.slice(-179),{at:now,viewers:s.viewers,likes:s.likes,comments:s.comments}];
   for(const v of input.votes)recordVote(s,'tiktok:'+v.key,v.choice,v.poll);
   store.put(g,'stream-studio','session',s);
   return {ok:true};

@@ -71,6 +71,21 @@ export function drafts(path = ':memory:') {
   db.exec(
     'PRAGMA secure_delete=ON;PRAGMA busy_timeout=2000;CREATE TABLE IF NOT EXISTS drafts(guild TEXT NOT NULL,module TEXT NOT NULL,version INTEGER NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(guild,module)) STRICT;'
   );
+  db.exec(`
+   CREATE TABLE IF NOT EXISTS draft_history(guild TEXT NOT NULL,module TEXT NOT NULL,version INTEGER NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(guild,module,version)) STRICT;
+   CREATE TRIGGER IF NOT EXISTS remember_draft AFTER UPDATE ON drafts BEGIN
+    INSERT INTO draft_history VALUES(OLD.guild,OLD.module,OLD.version,OLD.body,OLD.updated);
+    DELETE FROM draft_history WHERE guild=NEW.guild AND module=NEW.module AND version<NEW.version-3;
+   END;
+  `);
+  const history = db.prepare(
+    'SELECT version,body,updated FROM draft_history WHERE guild=? AND module=? ORDER BY version DESC'
+  );
+  function revisions(guild, module) {
+    return history
+      .all(guild, module)
+      .map((row) => ({ version: row.version, updated: row.updated, values: JSON.parse(row.body) }));
+  }
   const list = db.prepare('SELECT * FROM drafts WHERE guild=?');
   const update = db.prepare(
     'UPDATE drafts SET version=version+1,body=?,updated=? WHERE guild=? AND module=? AND version=?'
@@ -82,7 +97,15 @@ export function drafts(path = ':memory:') {
       return Object.fromEntries(
         list
           .all(guild)
-          .map((r) => [r.module, { version: r.version, updated: r.updated, values: JSON.parse(r.body) }])
+          .map((r) => [
+            r.module,
+            {
+              version: r.version,
+              updated: r.updated,
+              values: JSON.parse(r.body),
+              history: revisions(guild, r.module),
+            },
+          ])
       );
     },
     save(guild, input, inventory) {
@@ -92,7 +115,7 @@ export function drafts(path = ':memory:') {
         updated = Date.now();
       const args = [JSON.stringify(values), updated, guild, module];
       requireThat((version === 0 ? add.run(...args) : update.run(...args, version)).changes === 1, 409);
-      return { version: version + 1, updated, values };
+      return { version: version + 1, updated, values, history: revisions(guild, module) };
     },
   };
 }
@@ -103,5 +126,6 @@ export function previewData(data, storage) {
       ? (data.modules.find((row) => row.id === m.id) ?? { ...m, enabled: false, state: 'off' })
       : { ...m, enabled: false, state: 'off', preview: true }
   );
-  return { ...data, modules, preview: true, drafts: saved };
+  const { id, name, memberCount, inventory, history, administrator } = data;
+  return { id, name, memberCount, inventory, history, administrator, modules, preview: true, drafts: saved };
 }

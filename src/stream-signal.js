@@ -14,13 +14,15 @@ export async function observedLive(g,store,input,now=Date.now()){
     const previous=store.get(g.id,'stream-studio','signal')||{};
     const room=input.room||previous.room||null;
     const different=!!(input.room&&previous.room&&input.room!==previous.room);
+    if(input.room&&previous.closed?.includes(input.room))return {ok:true,suppressed:true};
+    const closed=different?[...(previous.closed||[]),previous.room].slice(-30):(previous.closed||[]);
     let s=streamState(store,g.id);
     // A real room ID change is stronger evidence than a disconnected socket. No automatic offline claim.
     if(s?.active&&s.auto&&different){closeStream(store,g.id,now);s=null;}
-    store.put(g.id,'stream-studio','signal',{room,lastEventAt:now});
+    store.put(g.id,'stream-studio','signal',{room,lastEventAt:now,closed});
     if(!s?.active){
       // A manually closed session cannot reopen immediately from the same feed.
-      if(s?.ended&&previous.lastEventAt&&now-previous.lastEventAt<quiet&&!different)return {ok:true,suppressed:true};
+      if(s?.ended&&((input.room&&s.room===input.room)||(previous.lastEventAt&&now-previous.lastEventAt<quiet&&!different)))return {ok:true,suppressed:true};
       const actor=await administrator(g,cfg.actor),me=await g.members.fetchMe({force:true});
       const c=await guard(g,actor,me).get(cfg.channel,P.SendMessages);
       requireThat([T.GuildText,T.GuildAnnouncement].includes(c.type),403);

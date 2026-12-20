@@ -16,7 +16,7 @@ const guild = '123456789012345678',
   clientId = '456789012345678901';
 const host = 'malina.test',
   origin = 'https://' + host;
-async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview=true, draftPath } = {}) {
+async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview=true, draftPath,lookup } = {}) {
   const calls = [];
   const oauth = {
     ready: () => true,
@@ -36,7 +36,7 @@ async function fixture(t, { sessionPath, identity, relayKey, relayGuild, preview
   };
   let server;
   async function start() {
-    server = createPanel({ origin, clientId, oauth, bot, sessionPath, relayKey, relayGuild, preview, draftPath });
+    server = createPanel({ origin, clientId, oauth, bot, sessionPath, relayKey, relayGuild, preview, draftPath,lookup });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
   }
@@ -453,4 +453,17 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  oauth.guilds=async()=>[];
  assert.equal((await post('draft',{...body,version:1},auth)).status,403);
  assert.ok(calls.every(r=>['view','guilds'].includes(r.op)));
+});
+
+test('public Enka lookup is opt-in and gated by both live admin checks and CSRF',async t=>{
+ let requests=0;
+ const {http,login,oauth}=await fixture(t,{lookup:async()=>{requests++;return {rows:[]}}});
+ const url='/api/guilds/'+guild+'/profile',auth=await login(),body={uid:''};
+ assert.equal((await http(url,{cookie:auth.cookie,body})).status,403);
+ assert.equal((await http(url,{...auth,body:{uid:'../'}})).status,400);
+ assert.equal((await http(url,{...auth,body})).status,200);
+ assert.equal((await http(url.replace(guild,other),{...auth,body})).status,403);
+ oauth.guilds=async()=>[];
+ assert.equal((await http(url,{...auth,body})).status,403);
+ assert.equal(requests,1);
 });

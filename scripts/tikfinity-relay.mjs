@@ -1,3 +1,5 @@
+import {votePack,retryMs} from '../web/lab.js';
+let attempt=0,sendFailures=0,nextSend=0;
 // Runs on the streamer's PC with Node 22+ and TikFinity Desktop.
 // No raw chat text, TikTok credentials or account IDs are transmitted.
 import {createHmac} from 'node:crypto';
@@ -9,7 +11,7 @@ const call=async body=>{
   if(!r.ok)throw Error('Relay HTTP '+r.status);return r.json();
 };
 async function flush(){
-  if(busy)return;busy=true;
+  if(busy||Date.now()<nextSend)return;busy=true;
   try{
     if(!batch){
       let next=await call({action:'state'});
@@ -18,11 +20,11 @@ async function flush(){
       if(next.poll!==state?.poll)votes.clear();
       state=next;
       if(!state.session||!connected)return;
-      batch={session:state.session,seq:state.seq+1,comments,likes,viewers,votes:[...votes.values()].slice(0,50)};
-      comments=0;likes=0;viewers=null;votes.clear();
+      batch={session:state.session,seq:state.seq+1,comments,likes,viewers,votes:votePack(votes)};
+      comments=0;likes=0;viewers=null;
     }
-    await call(batch);batch=null;
-  }catch(e){if(String(e.message).includes('409')){batch=null;state=null;}console.warn(e.message);}
+    await call(batch);batch=null;sendFailures=0;nextSend=0;
+  }catch(e){nextSend=Date.now()+retryMs(sendFailures++);if(String(e.message).includes('409')){batch=null;state=null;}console.warn("Relay request not confirmed");}
   finally{busy=false;}
 }
 function connect(){
@@ -32,15 +34,15 @@ function connect(){
     if(typeof e.data!=='string'||e.data.length>100000)return;
     try{
       const {event,data:d}=JSON.parse(e.data);if(!d)return;
-      if(['chat','gift','share','follow','like','roomUser','subscribe'].includes(event)){lastEvent=Date.now();const value=String(d.roomId||'');if(/^[1-9]\d{8,24}$/.test(value))room=value;}
+      if(['chat','gift','share','follow','like','roomUser','subscribe'].includes(event)){attempt=0;lastEvent=Date.now();const value=String(d.roomId||'');if(/^[1-9]\d{8,24}$/.test(value))room=value;}
       if(!state?.session)return;
       if(event==='chat'){
         comments=Math.min(5000,comments+1);
         const match=/^!glos\s+([1-5])\s*$/i.exec(d.comment||'');
         const user=d.userId??d.uniqueId??d.user?.userId;
-        if(match&&user&&state.poll&&votes.size<50){
+        if(match&&user&&state.poll){
           const hash=createHmac('sha256',key).update(state.session+':'+String(user)).digest('hex');
-          votes.set(hash,{key:hash,choice:Number(match[1]),poll:state.poll});
+          if(votes.has(hash)||votes.size<5000)votes.set(hash,{key:hash,choice:Number(match[1]),poll:state.poll});
         }
       }else if(event==='like'){
         const n=Number(d.likeCount);if(Number.isInteger(n)&&n>=0)likes=Math.min(100000,likes+n);
@@ -50,6 +52,6 @@ function connect(){
     }catch{}
   });
   ws.addEventListener('error',()=>ws.close());
-  ws.addEventListener('close',()=>{connected=false;lastEvent=0;room=null;setTimeout(connect,10000);});
+  ws.addEventListener('close',()=>{connected=false;lastEvent=0;room=null;setTimeout(connect,retryMs(attempt++));});
 }
 connect();setInterval(flush,15000);await flush();

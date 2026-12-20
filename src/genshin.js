@@ -1,29 +1,8 @@
 import {ApplicationCommandOptionType as O,MessageFlags} from 'discord.js';
 import {Expiring,requireThat} from './policy.js';
 import {randomInt} from 'node:crypto';
-export const validUid=s=>typeof s==='string'&&/^[1-9]\d{8,9}$/.test(s);
-const safe=s=>String(s??'').replace(/[\x00-\x1f\x7f]/g,'').slice(0,80);
-const cache=new Map(),pending=new Map();
-let backoff=0;
-export async function enka(uid,{fetcher=fetch,now=Date.now()}={}){
-  requireThat(validUid(uid));
-  const old=cache.get(uid);if(old&&old.until>now)return old.data;
-  if(pending.has(uid))return pending.get(uid);
-  requireThat(now>=backoff&&pending.size<3,429);
-  const req=(async()=>{
-    const r=await fetcher('https://enka.network/api/uid/'+uid,{headers:{'User-Agent':'MalinaDiscordBot/1.0 (public Genshin profile viewer)'},signal:AbortSignal.timeout(6000),redirect:'error'});
-    if(r.status===429){backoff=Date.now()+60000;requireThat(false,429);}
-    requireThat(r.ok,502);
-    const raw=await r.json(),p=raw.playerInfo;
-    requireThat(p&&typeof p==='object',404);
-    const data={uid,nickname:safe(p.nickname),ar:p.level??null,world:p.worldLevel??null,achievements:p.finishAchievementNum??null,abyss:p.towerFloorIndex??null,
-      showcase:(Array.isArray(raw.avatarInfoList)?raw.avatarInfoList:[]).slice(0,12).map(a=>({id:a.avatarId??a.avatarID,level:Number(a.propMap?.['4001']?.val)||null,crit:Math.round((a.fightPropMap?.['20']||0)*1000)/10,damage:Math.round((a.fightPropMap?.['22']||0)*1000)/10,er:Math.round((a.fightPropMap?.['23']||0)*1000)/10,atk:Math.round(a.fightPropMap?.['2001']||0),em:Math.round(a.fightPropMap?.['28']||0)}))};
-    if(cache.size>=200)cache.delete(cache.keys().next().value);
-    cache.set(uid,{data,until:now+Math.max(60000,Math.min(600000,(Number(raw.ttl)||60)*1000))});
-    return data;
-  })();
-  pending.set(uid,req);try{return await req;}finally{pending.delete(uid);}
-}
+import {validUid,enka} from './enka-profile.js';
+export {validUid,enka};
 export const quiz=[
   ['Jaki żywioł reprezentuje Venti?',['Anemo','Geo','Hydro'],0],
   ['W którym regionie znajduje się Liyue Harbor?',['Mondstadt','Liyue','Inazuma'],1],

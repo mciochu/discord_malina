@@ -177,6 +177,7 @@ export function draftView(ctx, section, wanted, seed) {
     submit,
     button('Cofnij edycję', () => navigate(section, id), 'ghost')
   );
+  const older = row();
   const shell = block(
     subset.length > 1
       ? el(
@@ -189,7 +190,7 @@ export function draftView(ctx, section, wanted, seed) {
           })
         )
       : null,
-    box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, grid, diff, toolbar),
+    box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, older, grid, diff, toolbar),
     box(title('Podgląd zmian'), result),
     test
   );
@@ -199,6 +200,12 @@ export function draftView(ctx, section, wanted, seed) {
     const v = get();
     const changes = d.fields.filter((f) => JSON.stringify(base[f.key]) !== JSON.stringify(v[f.key]));
     shell.dataset.dirty = String(changes.length > 0);
+    older.replaceChildren(
+      ...(saved?.history ?? []).map((h) =>
+        button('Wczytaj szkic ' + h.version, () => navigate(section, id, h.values), 'ghost')
+      )
+    );
+    older.hidden = !older.childElementCount;
     stamp.textContent = saved
       ? 'Szkic nr ' + saved.version + ' • ' + new Date(saved.updated).toLocaleString('pl-PL')
       : 'Brak zapisanego szkicu • ustawienia domyślne';

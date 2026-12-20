@@ -14,7 +14,7 @@ dest=$base/$sha
 unit=malina-dashboard.service
 override=/etc/systemd/system/$unit.d/40-preview.conf
 node=/usr/local/lib/malina/node
-list=(web package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js)
+list=(web package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js src/enka-profile.js)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}" | tar -xf - -C "$tmp/site"
@@ -27,7 +27,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }
@@ -63,9 +63,10 @@ trap 'trap - ERR; rollback; exit 1' ERR
 sudo -n install -o root -g root -m 644 "$tmp/preview.conf" "$override"
 sudo -n systemctl daemon-reload
 sudo -n systemctl restart "$unit"
+sleep 1
 url="https://$host"
 curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/api/session" | grep -Fx '{"loggedIn":false,"oauth":true}'
-for file in app.js blueprints.js drafts.js simulations.js playground.js drafts.css assets/malina.png;do
+for file in app.js blueprints.js drafts.js simulations.js playground.js lab.js drafts.css assets/malina.png;do
  curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
 done
 test "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$url/auth/discord")" = 303

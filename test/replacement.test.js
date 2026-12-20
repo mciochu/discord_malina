@@ -184,4 +184,6 @@ test('trusted live event opens session and announces once; a closed session is n
   assert.equal(sent.length,1);assert.equal(streamState(s,g).announcement,'sent');
   closeStream(s,g,now+2000);await observedLive(guild,s,input,now+3000);assert.equal(sent.length,1);
   await observedLive(guild,s,{...input,room:'234567890123456789'},now+4000);assert.equal(sent.length,2);
+  await observedLive(guild,s,input,now+5000);assert.equal(sent.length,2);
+  assert.equal(streamState(s,g).room,'234567890123456789');
 });

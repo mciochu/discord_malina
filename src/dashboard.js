@@ -1,15 +1,16 @@
+import {profileLookup} from './enka-profile.js';
 import {timingSafeEqual,createHash} from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { realpathSync } from 'node:fs';
+import { realpathSync,statfsSync } from 'node:fs';
 import {drafts,previewData} from './preview.js';
 import {allowed} from './scope.js';
 import { botCall } from './ipc.js';
 import { Sessions } from './sessions.js';
 import { discordAuth } from './oauth.js';
-import { Failure, Expiring, random, requireThat, readBody, snowflake } from './policy.js';
+import { Failure, Expiring, exact, random, requireThat, readBody, snowflake } from './policy.js';
 
 const headers = {
   'Cache-Control': 'no-store',
@@ -26,7 +27,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
   ['/src/templates.js', ['../src/templates.js', 'text/javascript']],
   ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
   ['/drafts.css',['drafts.css','text/css']],
@@ -66,10 +67,14 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
+export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
   const storage=preview?drafts(draftPath):null;
+  const samples=[];
+  const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};
+  const monitoring=preview?setInterval(measure,300000):null;
+  if(preview)measure();
   const sessions = new Sessions(sessionPath),
     flows = new Expiring(),
     limits = new Expiring(10000);
@@ -210,7 +215,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(draft|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|economy))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|economy))?$/.exec(
             path
           );
         requireThat(match, 404);
@@ -220,12 +225,19 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
         const isAdmin = (await oauth.guilds(user.access)).some((g) => g.id === guild);
         requireThat(isAdmin && valid(sid, user), 403);
         if(preview){
+          if(op==='profile'){
+            exact(input,['uid']);requireThat(typeof input.uid==='string'&&(input.uid===''||/^[1-9]\d{8,9}$/.test(input.uid)));
+            limits.hit('enka:'+actor,6);
+            const view=await bot({op:'view',guild,actor});requireThat(view.id===guild&&valid(sid,user),403);
+            const result=await lookup(input);requireThat(valid(sid,user),401);
+            return send(res,200,result);
+          }
           if(!op||op==='draft'){
             if(op)limits.hit('draft:'+actor,24);
             const view=await bot({op:op?'view':url.searchParams.get('fresh')==='1'?'refresh':'view',guild,actor});
             requireThat(view.id===guild&&valid(sid,user),403);
             if(op)return send(res,200,storage.save(guild,input,view.inventory));
-            return send(res,200,previewData(view,storage));
+            return send(res,200,{...previewData(view,storage),monitor:{uptime:Math.round(process.uptime()),samples}});
           }
           requireThat(allowed(op,input),403);
         }else requireThat(op!=='draft',404);
@@ -253,7 +265,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
   server.keepAliveTimeout = 5000;
   server.maxConnections = 256;
   server.on('close', () => {
-    clearInterval(cleanup);
+    clearInterval(cleanup);clearInterval(monitoring);
     storage?.close(); sessions.close();
   });
   return server;

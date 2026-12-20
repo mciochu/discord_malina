@@ -656,6 +656,16 @@ function warning() {
     )
   );
 }
+function metrics(){
+  const m=server.monitor,s=m?.samples?.at(-1);
+  if(!s)return null;
+  const graph=el('div','metric-chart');
+  for(const sample of m.samples.slice(-48)){
+   const bar=el('meter');bar.value=sample.free;bar.max=100;bar.title=new Date(sample.at).toLocaleTimeString('pl-PL')+' • '+sample.free+'%';
+   graph.append(bar);
+  }
+  return box(title('Stan panelu WWW'),note('Działa od '+Math.floor(m.uptime/60)+' min • pamięć '+s.rss+' MiB • wolne miejsce '+s.free+'%'),s.free<15?pill('Mało miejsca na dysku',false):null, note('Wolne miejsce na dysku • pomiar co 5 minut od ostatniego uruchomienia WWW'),graph);
+}
 function security() {
   return block(
     box(
@@ -664,6 +674,7 @@ function security() {
       button('Wyloguj się', logout)
     ),
     server.administrator ? warning() : null,
+    metrics(),
     server.preview?button('Otwórz macierz uprawnień',()=>navigate('Uprawnienia')):permissionAudit(context()),
     box(
       title('Uprawnienia Maliny'),
