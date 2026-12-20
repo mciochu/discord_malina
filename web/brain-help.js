@@ -276,7 +276,7 @@ const detailAsk = /\b(?:czy|po co|co sie stanie|co to|co oznacza|czy musze|czy t
 const followAsk =
   /^(?:a )?(?:jak|jak to|jak to zrobic|jak dokladnie|jak dziala|co dalej|co mam wpisac|co wpisac|pokaz przyklad|daj przyklad|przyklad|a przyklad|nie rozumiem|dalej nie rozumiem|nie ogarniam|nie dziala|czemu nie dziala|dlaczego nie dziala|a po co|po co|czy musze|czy trzeba|czy to konieczne|czy to bezpieczne|czy zapisuje|czy zapisujesz|i co dalej|wytlumacz prosciej|wyjasnij prosciej|prosciej|rozwin|wiecej|dokladniej)$/;
 const directHelp =
-  /^(?:co potrafisz|co umiesz|jakie masz funkcje|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac|jak cie uzywac|jak cię używać|jak to dziala|nie rozumiem|nie ogarniam|o co chodzi|co mam zrobic|pomoz mi|wytlumacz mi|wyjasnij mi)$/;
+  /^(?:co (?:jeszcze )?potrafisz|co (?:jeszcze )?umiesz|jakie masz funkcje|jakie masz mozliwosci|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac|jak cie uzywac|jak cię używać|jak to dziala|nie rozumiem|nie ogarniam|o co chodzi|co mam zrobic|pomoz mi|wytlumacz mi|wyjasnij mi)$/;
 const bad =
   /\b(?:inny bot|innego bota|mee6|dyno|carl bot|vita|twoj bot na innym|wywal|zbanowac|zabic|samoboj|haslo do|token|hack)\b/;
 export function helpPlan(text, { room = 'chat', direct = false, previous = null, reply = false } = {}) {
@@ -366,7 +366,7 @@ export function helpPlan(text, { room = 'chat', direct = false, previous = null,
   let selected = null;
   if (
     direct &&
-    /^(?:co potrafisz|co umiesz|jakie masz funkcje|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac)$/.test(
+    /^(?:co (?:jeszcze )?potrafisz|co (?:jeszcze )?umiesz|jakie masz funkcje|jakie masz mozliwosci|jak dzialasz|co robisz na serwerze|jak z ciebie korzystac)$/.test(
       s
     )
   )

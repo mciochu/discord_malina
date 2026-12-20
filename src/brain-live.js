@@ -4,6 +4,7 @@ import { Expiring } from './policy.js';
 import { address, planDialogue, chooseReply } from '../web/brain.js';
 import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
 import { fold } from '../web/natural.js';
+import { conversationCue, explicitlyDirected, contextualTurn, turnText } from '../web/brain-conversation.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
 export function createBrain({ guild, config, allowed, dispatch, random = Math.random, jokes = localJokes }) {
   const memory = new Expiring(1000),
@@ -11,9 +12,21 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     limits = new Expiring(3000),
     busy = new Set(),
     recent = new Expiring(500),
-    muted = new Expiring(1000);
+    muted = new Expiring(1000),
+    floor = new Expiring(100);
   const jokeDeck = createJokeDeck(jokes);
   const channelFor = (c) => c.brainChannel || c.channels.genshin;
+  // A short conversation floor is assigned only after a response. Other
+  // humans speaking in the channel break the implicit continuation window.
+  function observe(m) {
+    if (m.author?.bot || m.webhookId || m.system) return;
+    const active = floor.get(m.channelId);
+    if (active && active !== m.author?.id) floor.take(m.channelId);
+  }
+  function remember(m, k, state, ttl = 120000) {
+    memory.set(k, state, ttl);
+    floor.set(m.channelId, m.author.id, 45000);
+  }
   async function message(m) {
     const c = config();
     if (
@@ -33,11 +46,12 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       m.content.length > 240
     )
       return false;
+    observe(m);
     const k = m.channelId + ':' + m.author.id,
       saved = memory.get(k),
       old = saved?.version === c.version ? saved : null;
     const a = address(m.content, m.client?.user?.id);
-    const reply = !!old?.message && m.reference?.messageId === old.message;
+    let reply = !!old?.message && m.reference?.messageId === old.message;
     const mapped = Object.keys(c.channels).find((k) => c.channels[k] && c.channels[k] === m.channelId);
     const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
     const chat = m.channelId === channelFor(c) && (!mapped || room);
@@ -55,6 +69,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       );
     if (currentStop) {
       memory.take(k);
+      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
       muted.set(k, true, 600000);
       if (a.direct && !seen.get(m.id)) {
         try {
@@ -66,9 +81,27 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       return true;
     }
     if (a.direct) muted.take(k);
-    let help = helpPlan(a.text, {
+    const key = room === 'genshin' ? 'genshin' : 'chat';
+    const turn = turnText(a.text);
+    const free = !!(
+      chat &&
+      old &&
+      floor.get(m.channelId) === m.author.id &&
+      !m.reference?.messageId &&
+      !/<@|<#|<@&|@everyone|@here/.test(a.text)
+    );
+    const candidateTurn =
+      free && (conversationCue(a.text) || contextualTurn(a.text, old)) ? planDialogue(turn, old, key) : null;
+    const candidateHelp =
+      free && conversationCue(a.text)
+        ? helpPlan(turn, { room: room ?? 'chat', direct: true, previous: old?.helpTopic })
+        : null;
+    const continueChat =
+      !!candidateTurn &&
+      (candidateTurn.intent !== 'unknown' || !!candidateHelp || explicitlyDirected(a.text));
+    let help = helpPlan(a.direct || continueChat || reply ? turn : a.text, {
       room: room ?? 'chat',
-      direct: a.direct,
+      direct: a.direct || continueChat,
       previous: old?.helpTopic,
       reply,
     });
@@ -81,7 +114,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       m.client?.user?.id
     ) {
       const candidate = helpPlan(a.text, { room: room ?? 'chat', direct: true });
-      if (candidate || help) {
+      if (candidate || help || (chat && conversationCue(a.text))) {
         try {
           limits.hit('reference:' + k, 4, 30000);
           let ref = null;
@@ -91,6 +124,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           const author = ref?.author?.id ?? stated;
           if (author && author !== m.client.user.id) return false;
           if (author === m.client.user.id) {
+            if (chat && conversationCue(a.text)) reply = true;
             const cardTopic = topicFromCard(ref?.embeds);
             if (
               cardTopic &&
@@ -112,12 +146,14 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       }
     }
     const closeHelp =
-      !!old?.helpTopic &&
+      !!old &&
+      (!!old.helpTopic || free || reply) &&
       /^(?:dzieki|dziekuje|thx|dzieks|juz rozumiem|teraz rozumiem|wszystko jasne|ogarni[eę]te|dzieki juz dziala)[!. ]*$/i.test(
         fold(a.text)
       );
     if (closeHelp) {
       memory.take(k);
+      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
       if (typeof m.react === 'function') await m.react('👍').catch(() => {});
       else await m.reply({ ...quiet, content: 'Nie ma za co.' }).catch(() => {});
       return true;
@@ -133,7 +169,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         limits.hit('u:' + k, 5, 60000);
         limits.hit('c:' + m.channelId, 12, 60000);
         const sent = await m.reply({ ...quiet, content: old.last });
-        memory.set(k, { ...old, message: sent?.id }, 120000);
+        remember(m, k, { ...old, message: sent?.id });
         return true;
       } catch {
         return false;
@@ -142,7 +178,6 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       }
     }
     if (!help && !chat) return false;
-    const key = room === 'genshin' ? 'genshin' : 'chat';
     // A short answer is accepted only when we just asked a specific question.
     const follow =
       old?.await &&
@@ -155,7 +190,13 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
               ? /^(?:u mnie )?(?:dobrze|super|git|spoko|świetnie|całkiem dobrze|nieźle|źle|kiepsko|słabo|fatalnie|tak sobie|średnio|nie najlepiej)[!. ]*$/i
               : /^(?:(?:dawaj|poprosz[eę]|chc[eę]) )?(?:quiz|dru[zż]yn[aeę]|team|wyzwanie)$|^(?:tak|jasne|dobra|nie|nie dzi[eę]ki)$/i
           ).test(m.content.trim()));
-    if (!help && !a.direct && !reply && !follow) return false;
+    if (!help && !a.direct && !reply && !follow && !continueChat) {
+      // An unrelated message from the same person also ends the extra implicit
+      // window. Narrow, previously requested parameters and direct replies
+      // retain their original short-lived state.
+      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+      return false;
+    }
     if (busy.has(k)) return false;
     seen.set(m.id, true, 120000);
     busy.add(k);
@@ -184,23 +225,33 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         }
         recent.set(recentKey, [...used.filter((x) => x !== result.text), result.text].slice(-10), 120000);
         const sent = await m.reply({ ...quiet, content: text });
-        memory.set(
+        remember(
+          m,
           k,
-          { version: c.version, await: 'help', helpTopic: help.topic, message: sent?.id, last: result.text },
+          {
+            version: c.version,
+            await: 'help',
+            helpTopic: help.topic,
+            lastIntent: 'help',
+            message: sent?.id,
+            last: text,
+          },
           120000
         );
         return true;
       }
-      const p = planDialogue(a.text, old ?? {}, key);
+      const p = candidateTurn || planDialogue(turn, old ?? {}, key);
       if (p.intent === 'joke') {
         const row = jokeDeck.take(m.channelId, p.jokeCategory, random);
         const text = row?.text ?? 'Nie mam teraz dostępnego dowcipu w tej kategorii.';
         const sent = await m.reply({ ...quiet, content: text });
         if (row)
-          memory.set(
+          remember(
+            m,
             k,
             {
               version: c.version,
+              lastIntent: 'joke',
               await: 'joke',
               jokeCategory: p.jokeCategory,
               message: sent?.id,
@@ -221,11 +272,17 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
                 ? 'Zróbmy to na <#' + target + '>.'
                 : 'Narzędzia Genshina są teraz wyłączone.',
           });
-          memory.set(k, { version: c.version, message: sent?.id, last: 'przekierowanie' }, 120000);
+          remember(m, k, {
+            version: c.version,
+            message: sent?.id,
+            last: sent?.content ?? 'Zróbmy to na kanale Genshin.',
+          });
           return true;
         }
         memory.take(k);
-        return (await dispatch(m, key, p.action)) !== false;
+        const result = await dispatch(m, key, p.action);
+        if (result !== false) remember(m, k, { version: c.version, lastIntent: 'action' });
+        return result !== false;
       }
       const recentKey = m.channelId + ':' + p.intent;
       const used = recent.get(recentKey) ?? [];
@@ -238,12 +295,15 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       const sent = await m.reply({ ...quiet, content: text });
       if (p.intent === 'stop') {
         memory.take(k);
+        if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
         muted.set(k, true, 600000);
       } else
-        memory.set(
+        remember(
+          m,
           k,
           {
             version: c.version,
+            lastIntent: p.intent,
             await:
               p.next === 'mood' &&
               !/(?:co tam u ciebie|jak tam|jak u ciebie|jak mija|jak nastroj|jak sie trzymasz|co u was|a u ciebie|co slychac|co u ciebie|jak nas troj)/.test(
@@ -256,6 +316,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           },
           p.next ? 60000 : 120000
         );
+      if (p.intent === 'unknown' && floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
       return true;
     } catch {
       return false;
@@ -265,13 +326,18 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
   }
   return {
     message,
+    observe,
     awaitingPity(m) {
       const c = config(),
         state = memory.get(m.channelId + ':' + m.author.id);
       return !!(c.brain && state?.version === c.version && state.await === 'pity');
     },
     forget(m) {
-      memory.take(m.channelId + ':' + m.author.id);
+      const k = m.channelId + ':' + m.author.id,
+        old = memory.get(k);
+      memory.take(k);
+      if (old && floor.get(m.channelId) === m.author.id)
+        remember(m, k, { version: old.version, lastIntent: 'action' });
     },
     prune() {
       memory.prune();
@@ -279,6 +345,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       limits.prune();
       recent.prune();
       muted.prune();
+      floor.prune();
     },
     clear() {
       memory.items.clear();
@@ -286,6 +353,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       limits.items.clear();
       recent.items.clear();
       muted.items.clear();
+      floor.items.clear();
       jokeDeck.clear();
     },
   };

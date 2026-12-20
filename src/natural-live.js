@@ -299,6 +299,7 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
       return false;
     const key = room(config(), m.channelId);
     if (seen.get(m.id) || !allowed(m.channel)) return false;
+    brain.observe(m);
     if (!key) return brain.message(m);
     const context = { reply: m.reference?.messageId };
     if (key === 'genshin')

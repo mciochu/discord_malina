@@ -281,6 +281,8 @@ export function naturalView(ctx) {
             'Malina, opowiedz żart',
             'Malina, dogryź mi',
             'Malina, wyzywam cię na pojedynek',
+            'Malina, lubisz anime?',
+            'Malina, czy uczysz się z rozmów?',
             'Co to jest pity?',
           ]
         : [
@@ -429,7 +431,7 @@ export function naturalView(ctx) {
         helpStats.replies +
         ' wyjaśnień, w tym ' +
         faqStats.questions +
-        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Rozmowa uwzględnia krótkie kontynuacje, a prośba o ciszę zatrzymuje wątek. Kontekst wygasa po 2 minutach; brak zapisu rozmów.'
+        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Po oznaczeniu Maliny kolejne rozpoznane pytania można zadawać przez 45 sekund od odpowiedzi, o ile inna osoba nie zabierze głosu. Odpowiedź na jej wiadomość nadal działa. Kontekst wygasa do 2 minut; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),

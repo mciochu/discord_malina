@@ -1,4 +1,5 @@
 import { jokeExamples, jokeRequest } from './brain-joke-intent.js';
+import { conversationPacks, conversationAliases, turnText, contextualTurn } from './brain-conversation.js';
 // Local, deterministic dialogue policy. No LLM, external API or transcript storage.
 import { fold, recognize } from './natural.js';
 import { responsePacks, extraIntents } from './brain-responses.js';
@@ -353,6 +354,11 @@ for (const [id, examples] of Object.entries(composerAliases)) {
   if (!Object.hasOwn(dialogue, id)) throw Error('Unknown composed alias: ' + id);
   dialogue[id].examples.push(...examples);
 }
+for (const [id, p] of Object.entries(conversationPacks)) {
+  if (Object.hasOwn(dialogue, id)) throw Error('Duplicate conversation intent: ' + id);
+  dialogue[id] = entry(p.examples, p.replies);
+}
+for (const [id, examples] of Object.entries(conversationAliases)) dialogue[id].examples.push(...examples);
 // More specific account questions take precedence over the generic profile topic.
 dialogue.profile.examples = dialogue.profile.examples.filter(
   (x) => !['jak zmienic uid', 'jak usunac uid'].includes(x)
@@ -464,8 +470,14 @@ export const brainStats = {
 brainStats.totalReplies = brainStats.replies + brainStats.composed;
 export function address(text, botId) {
   const raw = String(text ?? '').trim();
-  const mention = botId && /^\d+$/.test(botId) ? new RegExp('^<@!?' + botId + '>[\\s,!:.-]*', 'i') : null;
-  if (mention?.test(raw)) return { direct: true, text: raw.replace(mention, '').trim() };
+  const mention = botId && /^\d+$/.test(botId) ? new RegExp('<@!?' + botId + '>') : null;
+  if (mention?.test(raw) && !/^>|^`|[\r\n]/.test(raw)) {
+    const stripped = raw
+      .replace(mention, ' ')
+      .replace(/^[ ,!:?.-]+|[ ,!:?.-]+$/g, '')
+      .trim();
+    if (!/<@|<#|<@&/.test(stripped)) return { direct: true, text: stripped || 'hej' };
+  }
   const match = raw.match(
     /^(?:(?:hej|ej|siema|siemka|hejo)\s+)?malin(?:[ao]|k[ao])(?:[,!:?.-]+\s*|\s+)(.*)$/i
   );
@@ -478,9 +490,12 @@ export function address(text, botId) {
   return { direct: false, text: raw };
 }
 export function planDialogue(text, previous = {}, key = 'genshin') {
+  text = turnText(text);
   const s = norm(text);
   const hit = classify(text);
   if (['stop', 'quiet', 'annoyed_bot'].includes(hit?.intent)) return { intent: 'stop', next: null };
+  const continuation = contextualTurn(text, previous);
+  if (continuation) return continuation;
   const request = jokeRequest(text, previous);
   if (request) return { intent: 'joke', next: 'joke', jokeCategory: request.category };
   if (hit?.intent === 'joke') return { intent: 'unknown', next: null };

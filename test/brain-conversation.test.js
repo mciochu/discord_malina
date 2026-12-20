@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBrain } from '../src/brain-live.js';
+import { defaults } from '../src/natural-config.js';
+import { communityGuild as guild } from '../web/genshin-channels.js';
+import { address, classify, planDialogue, brainStats } from '../web/brain.js';
+import {
+  conversationPacks,
+  conversationAliases,
+  contextualTurn,
+  conversationCue,
+} from '../web/brain-conversation.js';
+import { helpStats } from '../web/brain-help.js';
+const user = '123456789012345678',
+  other = '223456789012345678',
+  bot = '999999999999999999';
+function fixture() {
+  const config = defaults(),
+    messages = [],
+    actions = [],
+    reactions = [];
+  let n = 0;
+  const brain = createBrain({
+    guild,
+    config: () => config,
+    allowed: (c) => c?.permitted === true,
+    jokes: [
+      { id: 1, category: 'all', text: 'Testowy dowcip z bazy.' },
+      { id: 2, category: 'suchar', text: 'Testowy suchar.' },
+    ],
+    random: () => 0,
+    dispatch: async (m, key, hit) => {
+      actions.push(hit);
+      return true;
+    },
+  });
+  const msg = (content, extra = {}) => ({
+    id: 'm' + ++n,
+    guildId: guild,
+    channelId: config.channels.genshin,
+    author: { id: user },
+    channel: { permitted: true },
+    client: { user: { id: bot } },
+    content,
+    reply: async (p) => {
+      messages.push(p);
+      return { id: 'r' + messages.length };
+    },
+    react: async (r) => reactions.push(r),
+    ...extra,
+  });
+  return { config, messages, actions, reactions, brain, msg };
+}
+test('all new conversational topics and phrases are reachable and use curated responses', () => {
+  assert.equal(Object.keys(conversationPacks).length, 23);
+  assert.ok(brainStats.intents >= 86 && brainStats.examples >= 865);
+  for (const [id, p] of Object.entries(conversationPacks)) {
+    for (const example of p.examples) assert.equal(classify(example)?.intent, id, example);
+    assert.ok(p.replies.length >= 6);
+    assert.ok(p.replies.every((x) => x.length <= 240 && !/<@|@everyone|@here/.test(x)));
+  }
+  for (const [id, list] of Object.entries(conversationAliases))
+    for (const e of list) assert.equal(classify(e)?.intent, id, e);
+  assert.equal(planDialogue('dobra, opowiedz jakiś kawał').intent, 'joke');
+  assert.equal(contextualTurn('a ty?', { lastIntent: 'anime' }).intent, 'anime');
+  assert.equal(contextualTurn('a ty?', {}), null);
+  assert.match(contextualTurn('a dlaczego?', { lastIntent: 'learning' }).reply, /kodzie/);
+  assert.equal(conversationCue('wczoraj grałem do późna'), false);
+});
+test('mentions work at start, end or alone; unrelated user mentions are not addressed', () => {
+  assert.equal(address('<@' + bot + '>', bot).text, 'hej');
+  assert.equal(address('Hej <@!' + bot + '>', bot).text, 'Hej');
+  assert.equal(address('Lubisz anime, <@' + bot + '>?', bot).text, 'Lubisz anime');
+  assert.equal(address('<@' + other + '> hej', bot).direct, false);
+  assert.equal(address('<@' + other + '> i <@' + bot + '>', bot).direct, false);
+  assert.equal(address('> <@' + bot + '> hej', bot).direct, false);
+});
+test('one mention opens a coherent conversation, including question, topic change and joke', async () => {
+  const { brain, msg, messages, actions } = fixture();
+  assert.equal(await brain.message(msg('<@' + bot + '>, co robisz?')), true);
+  assert.equal(await brain.message(msg('A co jeszcze potrafisz?')), true);
+  assert.match(messages.at(-1).content, /UID|Genshin/);
+  assert.equal(await brain.message(msg('A lubisz anime?')), true);
+  assert.match(messages.at(-1).content, /anime/i);
+  assert.equal(await brain.message(msg('Dobra, opowiedz jakiś kawał')), true);
+  assert.equal(messages.at(-1).content, 'Testowy dowcip z bazy.');
+  assert.equal(await brain.message(msg('jeszcze jeden')), true);
+  assert.equal(messages.at(-1).content, 'Testowy suchar.');
+  assert.equal(actions.length, 0);
+  assert.ok(messages.every((p) => p.allowedMentions.parse.length === 0));
+  brain.clear();
+});
+test('same-user continuation, reciprocal questions and explicit follow-up use context', async () => {
+  const { brain, msg, messages } = fixture();
+  assert.equal(await brain.message(msg('Malina, czy uczysz się z rozmów?')), true);
+  assert.match(messages.at(-1).content, /aktualizacje/);
+  assert.equal(await brain.message(msg('A dlaczego?')), true);
+  assert.match(messages.at(-1).content, /kodzie/);
+  assert.equal(await brain.message(msg('Lubisz muzykę?')), true);
+  assert.equal(await brain.message(msg('a ty?')), true);
+  assert.equal(await brain.message(msg('ile kosztuje mieszkanie w radomiu')), false);
+  brain.clear();
+});
+test('unrelated chatter, another author, another channel and reply-to-other do not activate implicit conversation', async () => {
+  const { brain, msg, messages, config } = fixture();
+  await brain.message(msg('Malina, hej'));
+  assert.equal(await brain.message(msg('lubisz anime?', { author: { id: other } })), false);
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(await brain.message(msg('lubisz anime?', { channelId: config.channels.uid })), false);
+  assert.equal(
+    await brain.message(
+      msg('lubisz anime?', {
+        reference: { messageId: 'different' },
+        mentions: { repliedUser: { id: other } },
+      })
+    ),
+    false
+  );
+  assert.equal(
+    await brain.message(
+      msg('lubisz anime?', { reference: { messageId: 'r1' }, mentions: { repliedUser: { id: bot } } })
+    ),
+    true
+  );
+  assert.equal(messages.length, 2);
+  brain.clear();
+});
+test('floor expires after 45 seconds; explicit replies remain possible while context exists', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { brain, msg, messages } = fixture();
+  await brain.message(msg('Malina, hej'));
+  now += 46000;
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(await brain.message(msg('lubisz anime?', { reference: { messageId: 'r1' } })), true);
+  now += 121000;
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(messages.length, 2);
+  brain.clear();
+});
+test('an unknown question explicitly addressed in an open conversation does not invent an answer or keep the floor', async () => {
+  const { brain, msg, messages } = fixture();
+  await brain.message(msg('Malina, hej'));
+  assert.equal(await brain.message(msg('Czy wiesz ile kosztuje mieszkanie w Radomiu?')), true);
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(messages.length, 2);
+  brain.clear();
+});
+test('thanks and stop close the conversation; a new mention can reopen it', async () => {
+  const { brain, msg, messages, reactions } = fixture();
+  await brain.message(msg('Malina, lubisz anime?'));
+  assert.equal(await brain.message(msg('dzięki')), true);
+  assert.deepEqual(reactions, ['👍']);
+  assert.equal(await brain.message(msg('lubisz muzykę?')), false);
+  assert.equal(await brain.message(msg('Malina, lubisz muzykę?')), true);
+  assert.equal(await brain.message(msg('daj spokój')), true);
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(await brain.message(msg('Malina, lubisz anime?')), true);
+  assert.equal(messages.length, 3);
+  brain.clear();
+});
+
+test('unrelated message by the same author releases the implicit window', async () => {
+  const { brain, msg, messages } = fixture();
+  await brain.message(msg('Malina, hej'));
+  assert.equal(await brain.message(msg('wczoraj grałem do późna')), false);
+  assert.equal(await brain.message(msg('lubisz anime?')), false);
+  assert.equal(await brain.message(msg('Malina, lubisz anime?')), true);
+  assert.equal(messages.length, 2);
+  brain.clear();
+});
