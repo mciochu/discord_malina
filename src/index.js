@@ -1,3 +1,4 @@
+import {memberRolesChanged} from './leases.js';
 import {registerEconomy,handleEconomy} from './economy.js';
 import {registerAudio,handleAudio,audioTick,shutdownAudio} from './audio.js';
 import {registerMusic,handleMusic} from './music.js';
@@ -69,6 +70,10 @@ async function register(guild) {
 }
 if(!host.preview){
 client.on(Events.VoiceStateUpdate,(old,state)=>{
+  if(state.channelId&&old.channelId!==state.channelId){
+    const room=store.get(state.guild.id,'rooms',state.channelId);
+    if(room?.emptySince)store.put(state.guild.id,'rooms',state.channelId,{...room,emptySince:null});
+  }
   if(old.channelId!==state.channelId){voiceRoom(state,host,store).catch(()=>console.error('Voice room creation failed'));if(!state.member?.user.bot)logEvent(state.guild,host,store,'voice',Date.now(),{member:state.id,from:old.channelId,to:state.channelId}).catch(()=>{});}
 });
 client.on(Events.GuildMemberAdd,m=>{
@@ -88,6 +93,7 @@ client.on(Events.MessageReactionAdd,(r,u)=>{onStar(r,u,host,store).catch(()=>{})
 client.on(Events.GuildBanAdd,b=>logEvent(b.guild,host,store,'ban',Date.now(),{member:b.user.id}).catch(()=>{}));
 client.on(Events.GuildBanRemove,b=>logEvent(b.guild,host,store,'unban',Date.now(),{member:b.user.id}).catch(()=>{}));
 client.on(Events.GuildMemberUpdate,(old,m)=>{
+  memberRolesChanged(store,old,m);
   if(old.pending&&!m.pending)screeningComplete(m,host,store).catch(()=>console.error('Start role failed'));
   if(!old.premiumSinceTimestamp&&m.premiumSinceTimestamp)memberEvent('boost',m,host,store).catch(()=>console.error('Onboarding boost failed'));
   if(old.roles.cache.size!==m.roles.cache.size||[...old.roles.cache.keys()].some(id=>!m.roles.cache.has(id)))logEvent(m.guild,host,store,'member-role',Date.now(),{member:m.id}).catch(()=>{});

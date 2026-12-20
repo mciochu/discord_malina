@@ -1,3 +1,4 @@
+import {expire} from './leases.js';
 import { PermissionFlagsBits as P, ChannelType as T } from 'discord.js';
 import { administrator } from './operations.js';
 import { guard } from './management.js';
@@ -17,16 +18,10 @@ export function scheduler(client, host, store, dispatch) {
           if(job.data.kind==='temporaryRole'){
             const g=client.guilds.cache.get(job.guild);
             requireThat(g?.available,403);
-            const me=await g.members.fetchMe({force:true});
-            const r=await g.roles.fetch(job.data.role,{force:true});
-            const member=await g.members.fetch({user:job.data.member,force:true}).catch(()=>null);
-            if(r&&member&&member.roles.cache.has(r.id)){
-              requireThat(!r.managed&&r.id!==g.id&&me.permissions.has(P.ManageRoles)&&me.roles.highest.comparePositionTo(r)>0&&member.manageable,403);
-              sending=true;
-              await member.roles.remove(r,'Malina • wygaśnięcie roli tymczasowej');
-            }
-            store.finish(job.id,'sent');
-            store.record(job.guild,job.actor,'Zakończono rolę tymczasową',job.data.member);
+            const result=await expire(store,g,job);
+            const ok=['expired','absent'].includes(result);
+            store.finish(job.id,ok?'sent':'uncertain');
+            store.record(job.guild,job.actor,ok?'Zakończono rolę tymczasową':'Niepotwierdzona własność roli • sprawdź ręcznie',job.data.member);
             continue;
           }
           if(job.data.kind==='action'){

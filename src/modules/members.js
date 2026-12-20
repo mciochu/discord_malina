@@ -1,3 +1,4 @@
+import {grant,revokeLease} from '../leases.js';
 import {randomUUID} from 'node:crypto';
 import {PermissionFlagsBits as P} from 'discord.js';
 import {exact,requireThat,snowflake} from '../policy.js';
@@ -15,11 +16,11 @@ export async function action({guild,input,actor,member,me,roles,access,store}) {
   requireThat(target.roles.cache.has(r.id)===(input.action==='remove'),409);
   if(input.action==='temporary'){
     requireThat(Number.isInteger(input.minutes)&&input.minutes>=1&&input.minutes<=43200);
-    // Persist expiry before granting; uncertain delivery still receives a removal attempt.
-    const id=randomUUID();store.enqueue(id,guild.id,actor,Date.now()+input.minutes*60000,{kind:'temporaryRole',member:target.id,role:r.id});
-    await target.roles.add(r,'Malina • rola tymczasowa '+actor);
+    const id=randomUUID();
+    await grant(store,guild,target,r,me,actor,input.minutes,id);
     return {label:'Nadano rolę tymczasową',created:id};
   }
+  revokeLease(store,guild.id,target.id,r.id);
   await target.roles[input.action](r,'Malina • '+actor);
   return input.action==='add'?'Nadano zwykłą rolę':'Odebrano zwykłą rolę';
 }

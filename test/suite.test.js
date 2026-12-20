@@ -88,8 +88,8 @@ test('permission editor cannot grant elevated flags, refuses stale values',async
   await assert.rejects(permissions({...ctx,input}),{status:409});
   await assert.rejects(permissions({...ctx,input:{action:'role',role:rid,previous:{Administrator:false},changes:{Administrator:true}}}),{status:400});
 });
-test('member role assignment rejects elevated roles and owner targets',async()=>{
-  const ctx=moderationFixture();const input={action:'add',member:target,role:rid};
+test('member role assignment rejects elevated roles and owner targets',async(t)=>{
+  const ctx=moderationFixture();ctx.store=storeFixture(t);const input={action:'add',member:target,role:rid};
   await members({...ctx,input});assert.deepEqual(ctx.calls,['add']);
   ctx.r.permissions=new PermissionsBitField(P.ManageWebhooks);
   await assert.rejects(members({...ctx,input}),{status:403});
