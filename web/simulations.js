@@ -335,6 +335,110 @@ export function report(id, v, s) {
         /^[a-zA-Z0-9_]{2,32}$/.test(v.name) ? v.name : 'Nazwa od 2 do 32 znaków ASCII, cyfry i podkreślenia.',
         ...warnings,
       ];
+    case 'gpolicy':
+      return [
+        s.name + ' → ' + (v.name || s.name),
+        'Weryfikacja • ' + v.verification,
+        'Powiadomienia • ' + v.notifications,
+        'Filtr • ' + v.filter,
+        ...(v.rules && v.rules === v.updates
+          ? ['Regulamin i aktualizacje współdzielą kanał. Sprawdź widoczność dla członków.']
+          : []),
+        ...['rules', 'updates', 'system']
+          .filter((k) => v[k] && !chan(v[k])?.view)
+          .map((k) => 'Brak potwierdzenia widoczności • ' + k),
+      ];
+    case 'discussion': {
+      const tags = lines(v.tags);
+      return [
+        v.kind + ' • ' + (v.name || 'uzupełnij nazwę'),
+        v.topic,
+        ...(v.kind === 'Forum'
+          ? [
+              tags.length + ' / 20 tagów',
+              ...((v.required && !tags.length) ||
+              tags.length > 20 ||
+              tags.some((t) => t.length > 20) ||
+              new Set(tags.map(norm)).size !== tags.length
+                ? ['Sprawdź liczbę, długość i powtórzenia tagów.']
+                : []),
+            ]
+          : []),
+        ...(v.kind.startsWith('Wątek')
+          ? [chan(v.parent)?.name || 'Wybierz kanał nadrzędny', v.archive]
+          : [chan(v.category)?.name || 'Bez kategorii']),
+      ];
+    }
+    case 'rankplan': {
+      const r = role(v.role),
+        b = role(v.below);
+      if (!r) return ['Wybierz rolę.'];
+      const list = [...roles].sort((a, b) => b.position - a.position).filter((x) => x.id !== r.id);
+      const pos = list.findIndex((x) => x.id === v.below);
+      if (v.kind === 'Przenieś' && pos >= 0) list.splice(pos + 1, 0, r);
+      return [
+        r.name + ' • ' + v.kind,
+        ...warnings,
+        ...(v.kind === 'Przenieś'
+          ? pos < 0 || b.id === s.id
+            ? ['Wybierz inną rolę docelową.']
+            : [...risk(b), ...list.map((x, i) => i + 1 + '. ' + x.name)]
+          : v.kind === 'Zmień wygląd'
+            ? [(v.name || r.name) + ' • ' + v.color]
+            : [
+                'Utrata ID i przypisań jest nieodwracalna.',
+                'Jawne nadpisania roli w dostępnych danych: ' +
+                  (channels.every((c) => Array.isArray(c.overwrites))
+                    ? channels.filter((c) => c.overwrites.some((o) => o.id === r.id)).length
+                    : 'brak pełnych danych'),
+              ]),
+      ];
+    }
+    case 'calendar':
+      return [
+        'Godzina ' +
+          String(v.hour).padStart(2, '0') +
+          ':' +
+          String(v.minute).padStart(2, '0') +
+          ' • ' +
+          v.zone,
+        ...['Pon.', 'Wt.', 'Śr.', 'Czw.', 'Pt.', 'Sob.', 'Niedz.'].map(
+          (d, i) => d + ' • ' + (v['d' + i] || 'wolne')
+        ),
+      ];
+    case 'sources': {
+      let official = false;
+      try {
+        const u = new URL(v.url);
+        official = u.origin === 'https://genshin.hoyoverse.com' && !u.username && !u.password;
+      } catch {}
+      return [
+        v.source + ' • ' + v.title,
+        v.source === 'Spoiler'
+          ? 'Materiał niepotwierdzony • osobny kanał spoilerów.'
+          : official
+            ? 'Domena oficjalna. Treść wymaga sprawdzenia.'
+            : 'Niepotwierdzona domena • wstrzymaj publikację.',
+        v.code ? 'Kod nieweryfikowany • ' + v.code : '',
+        ...date,
+      ];
+    }
+    case 'coop':
+      return [
+        v.region + ' • ' + v.mode + ' • ' + v.size + ' miejsca',
+        'Poziom świata ' + v.world + ' • ważność ' + v.expires + ' min',
+        v.goal,
+      ];
+    case 'seasons':
+      return [
+        v.name + ' • ' + v.days + ' dni',
+        ...date,
+        ...lines(v.quests).map((q) => q + ' • ' + v.points + ' pkt'),
+        ...lines(v.awards),
+      ];
+    case 'obs':
+      return [v.name + ' • cel ' + v.goal, v.challenge, v.palette];
+
     case 'layout':
       return [
         v.plan +

@@ -282,6 +282,57 @@ try {
         if (pages.length > 1) await pick('.draft-tabs button', d.name);
         assert.equal(await run('document.querySelector(".draft").dataset.draft'), key);
         assert.ok((await run('document.documentElement.scrollWidth')) <= width + 1, key + ' overflow');
+        const tasks = {
+          adventures: [
+            ['Rozpocznij próbę', 'ranga 1'],
+            ['Wyrusz', 'Koniec wyprawy'],
+            ['Przewiń czas', 'za 0 min'],
+            ['Odbierz nagrodę', 'saldo 15'],
+          ],
+          community: [['Ułóż planszę', 'Zaznaczaj zrealizowane pola.']],
+          poll: [
+            ['Zagłosuj', 'głosujący 1'],
+            ['Wycofaj głos', 'głosujący 0'],
+          ],
+          gaming: [
+            ['Podziel drużyny', '15 pkt'],
+            ['Rozpisz ligę', 'Runda 3'],
+          ],
+          genshin: [
+            ['Porównaj statystyki', 'ATK'],
+            ['Podlicz braki', 'brakuje 6'],
+          ],
+          'stream-studio': [
+            ['Dodaj pomiar', 'Na żywo'],
+            ['Przerwa 60 s', 'Brak sygnału'],
+            ['Zakończ próbę', 'Zakończono'],
+          ],
+          servertools: [
+            ['Zgłoś', 'Otwarte'],
+            ['Przejmij', 'W toku'],
+            ['Zamknij', 'Zamknięte'],
+            ['Odwołaj się', 'W odwołaniu'],
+            ['Uchyl decyzję', 'Decyzja uchylona'],
+          ],
+          event: [['Zapisz uczestnika', 'osoba 1']],
+          economy: [['Przelicz ofertę', 'Kupujący • 50']],
+          coop: [['Dobierz chętnych', 'A, B']],
+        };
+        for (const [label, expected] of tasks[key] ?? []) {
+          await pick('.draft button', label);
+          await sleep(12);
+          assert.ok(
+            await run(
+              'document.querySelector(".draft").innerText.includes(' + JSON.stringify(expected) + ')'
+            ),
+            key + ' ' + label + ' ' + JSON.stringify(errors)
+          );
+          assert.ok(
+            (await run('document.documentElement.scrollWidth')) <= width + 1,
+            key + ' trial overflow'
+          );
+        }
+
         if (label === 'desktop') {
           if (key === 'onboarding')
             await run(

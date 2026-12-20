@@ -607,6 +607,108 @@ export function playground(ctx, id, get) {
     );
   }
 
+  if (id === 'obs') {
+    const view = el('div', 'obs-panel'),
+      likes = data(0, 'number'),
+      votes = data('0 / 0 / 0'),
+      meter = el('progress');
+    const paint = () => {
+      const v = get();
+      view.className = 'obs-panel ' + ({ Jasny: 'light', Grafitowy: 'graphite' }[v.palette] || 'red');
+      meter.max = v.goal;
+      meter.value = Math.max(0, likes.valueAsNumber || 0);
+      view.replaceChildren(
+        el('strong', '', v.name),
+        el('span', '', v.challenge),
+        meter,
+        el('b', '', (likes.valueAsNumber || 0) + ' / ' + v.goal),
+        v.showVotes ? el('span', '', 'Głosy • ' + votes.value) : el('span')
+      );
+    };
+    likes.oninput = votes.oninput = paint;
+    const pane = panel(
+      'Widok do przechwycenia',
+      note('Dane wpisujesz ręcznie. Przechwytuj wyłącznie nakładkę, aby chronić dane serwera.'),
+      row(field('Polubienia', likes), field('Wyniki głosowania', votes)),
+      view,
+      button('Pokaż na pełnym ekranie', async () => {
+        if (view.requestFullscreen) await view.requestFullscreen();
+        else show('Pełny ekran niedostępny w tej przeglądarce.');
+      })
+    );
+    pane.resetResult = paint;
+    paint();
+    return pane;
+  }
+  if (id === 'coop') {
+    const queue = data('A / Europa / Pomoc / 1\nB / Europa / Pomoc / 3\nC / Azja / Domena / 2', 'area');
+    return panel(
+      'Próba dopasowania',
+      note(
+        'Użyj pseudonimów testowych. Dopasowanie wymaga tego samego regionu i celu oraz poziomu świata co najmniej tak wysokiego jak u gospodarza.'
+      ),
+      field('Gracz / region / cel / poziom świata', queue),
+      tryIt('Dobierz chętnych', (v) => {
+        const ids = new Set();
+        for (const row of lines(queue.value)) {
+          const [name, region, mode, world, ...extra] = row.split('/').map((x) => x.trim());
+          if (!name || extra.length || !/^\d{1,2}$/.test(world) || +world > 10)
+            return show('Nieprawidłowy wiersz.');
+          if (region === v.region && mode === v.mode && Number(world) >= v.world) ids.add(name);
+        }
+        const names = [...ids];
+        show(
+          'Do grupy z gospodarzem • ' + (names.slice(0, v.size - 1).join(', ') || 'brak dopasowań'),
+          'Rezerwa • ' + (names.slice(v.size - 1).join(', ') || 'brak')
+        );
+      })
+    );
+  }
+  if (id === 'templates') {
+    file.accept = '.json';
+    return panel(
+      'Przenośne szablony',
+      note('Import wczytuje samą propozycję do edytora. Nie tworzy kanałów.'),
+      button('Eksportuj wzór', () => download({ schema: 1, ...get() }, 'szablon')),
+      field('Szablon JSON', file),
+      tryIt('Wczytaj do edytora', async () => {
+        const f = file.files[0];
+        if (!f || f.size > 16000) return show('Wybierz szablon do 16 KB.');
+        const x = JSON.parse(await f.text());
+        if (
+          x.schema !== 1 ||
+          typeof x.name !== 'string' ||
+          x.name.length > 128 ||
+          typeof x.lines !== 'string' ||
+          x.lines.length > 1200 ||
+          lines(x.lines).some((l) => l.split('/').length !== 2)
+        )
+          return show('Niewłaściwa struktura szablonu.');
+        ctx.navigate('Laboratorium', 'templates', { name: x.name, lines: x.lines });
+      })
+    );
+  }
+  if (id === 'post') {
+    const card = el('div', 'embed-card');
+    function render() {
+      const v = get();
+      card.replaceChildren(
+        el('strong', '', v.title || 'Tytuł'),
+        el('p', '', v.message || 'Wiadomość'),
+        el('small', '', v.footer)
+      );
+      if (/^#[a-f0-9]{6}$/i.test(v.color)) card.style.borderColor = v.color;
+    }
+    const pane = panel(
+      'Widok wiadomości',
+      card,
+      note('Zwykły tekst. Rzeczywiste formatowanie zależy od aplikacji Discord.')
+    );
+    pane.resetResult = render;
+    render();
+    return pane;
+  }
+
   if (id === 'gaming') {
     const list = data('Ola / 10\nJan / 8\nAla / 7\nAda / 5', 'area');
     return panel(

@@ -1,5 +1,7 @@
 # Malina — pełna mapa rozwoju
 
+Aktualne stany zawiera [rejestr odbioru](ACCEPTANCE.md). Poniższe zestawienie przedstawia wcześniejszy etap prac.
+
 Status: gałąź rozwojowa `malina/full-roadmap`, nie wydanie produkcyjne.
 Podstawa: `5f7067b` (trwałe sesje OAuth). Nie wolno scalać z main ani przełączać produkcji przed przeglądem i akceptacją wszystkich braków. Zmiany bazy v2 nie są zgodne wstecz z rdzeniem v1.
 

@@ -2,6 +2,10 @@
 
 Node.js 22.18+ w linii 22, discord.js 14, SQLite i systemd. Wersja produkcyjna ma trzy niezależne procesy oraz proxy HTTPS. Konto WWW nie otrzymuje tokena bota. Kod źródłowy w tym repozytorium jest publiczny. Nie zapisuj sekretów, nazw prywatnych serwerów, danych użytkowników ani kopii bazy w Git.
 
+## Wydanie podglądowe
+
+[Bieżący rejestr odbioru](ACCEPTANCE.md) opisuje zakres, dowody testów i blokery. Panel działa z dotychczasowym gateway. Nowe moduły zapisują szkice tylko w bazie panelu. Dotychczasowe przyciski edycji Discorda zachowują swoje działanie. Uruchomienie gałęzi rozwojowej bota na serwerze produkcyjnym nie jest częścią wydania WWW.
+
 ## Logowanie
 
 1. Otwórz panel lub użyj komendy `/malina` na swoim serwerze. Komenda wysyła prywatną odpowiedź z linkiem. Jedyną metodą logowania jest przycisk „Zaloguj przez Discord”.
@@ -44,4 +48,4 @@ Zakres, ograniczenia i konfiguracja: [CREATOR.md](CREATOR.md).
 
 ## Migracja botów (gałąź rozwojowa)
 
-[Plan migracji](MIGRATION.md) — szkice bez zmian Discorda, wykryte funkcje, warunki odbioru. Test przeglądarkowy: `MALINA_TEST_CHROME=/path/to/chrome-headless-shell node scripts/replacement-browser-smoke.mjs` (opcjonalnie MALINA_TEST_BROWSER_LIBS). Test używa wyłącznie lokalnego fikcyjnego API.
+[Plan migracji](MIGRATION.md) — szkice bez zmian Discorda, wykryte funkcje, warunki odbioru. Test przeglądarkowy: `MALINA_TEST_CHROME=/path/to/chrome-headless-shell node scripts/preview-smoke.mjs` (opcjonalnie MALINA_TEST_BROWSER_LIBS). Test używa wyłącznie lokalnego fikcyjnego API.

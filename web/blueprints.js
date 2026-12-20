@@ -454,6 +454,158 @@ define(
     ref('log', 'Dziennik administracji'),
   ]
 );
+define(
+  'gpolicy',
+  'Zasoby',
+  'Ustawienia społeczności',
+  'Zaplanuj konfigurację serwera. Dostępność zależy od funkcji włączonych w Discordzie.',
+  [
+    text('name', 'Proponowana nazwa', '', 100),
+    text('description', 'Opis społeczności', '', 120),
+    ref('rules', 'Regulamin'),
+    ref('updates', 'Aktualizacje społeczności'),
+    ref('system', 'Komunikaty systemowe'),
+    choice('verification', 'Weryfikacja', ['Bez zmian', 'Brak', 'Niska', 'Średnia', 'Wysoka', 'Najwyższa']),
+    choice('notifications', 'Powiadomienia', ['Bez zmian', 'Tylko wzmianki', 'Wszystkie wiadomości']),
+    choice('filter', 'Filtr treści', ['Bez zmian', 'Wszyscy', 'Osoby bez ról']),
+    flag('hideJoin', 'Ukryj komunikaty dołączenia'),
+    flag('hideBoost', 'Ukryj komunikaty ulepszeń'),
+  ]
+);
+define(
+  'discussion',
+  'Zasoby',
+  'Forum i wątki',
+  'Zbuduj propozycję forum, sceny lub wątku. Zachowujemy istniejące uprawnienia.',
+  [
+    choice('kind', 'Typ', ['Forum', 'Scena', 'Wątek publiczny', 'Wątek prywatny']),
+    cat,
+    ref('parent', 'Kanał dla wątku'),
+    text('name', 'Nazwa', '', 100),
+    text('topic', 'Wytyczne lub temat', '', 1000),
+    options('tags', 'Tagi forum', []),
+    flag('required', 'Wymagaj tagu'),
+    num('slow', 'Tryb powolny w sekundach', 0, 0, 21600),
+    choice('archive', 'Archiwizacja wątku', ['1 godzina', '24 godziny', '3 dni', '7 dni']),
+  ]
+);
+define(
+  'rankplan',
+  'Zasoby',
+  'Hierarchia ról',
+  'Przygotuj zmianę kolejności, właściwości lub analizę usunięcia. Chronione role są oznaczone.',
+  [
+    role,
+    ref('below', 'Umieść pod rolą', 'role'),
+    choice('kind', 'Operacja', ['Przenieś', 'Zmień wygląd', 'Sprawdź usunięcie']),
+    text('name', 'Nowa nazwa', '', 100),
+    text('color', 'Kolor HEX', '#a84c66', 7),
+    flag('hoist', 'Wyróżnij na liście użytkowników'),
+  ]
+);
+define(
+  'calendar',
+  'Wydarzenia',
+  'Plan tygodnia',
+  'Wybierz po jednej aktywności dziennie. Puste pole pomija wybrany dzień.',
+  [
+    ch,
+    zone,
+    num('hour', 'Godzina rozpoczęcia', 19, 0, 23),
+    num('minute', 'Minuta', 0, 0, 59),
+    ...[
+      'Quiz',
+      'Wspólne zbieranie materiałów',
+      'Konkurs buildów',
+      'Temat dnia',
+      'Wyzwanie widzów',
+      'Wieczór gier',
+      'Wyróżnienia tygodnia',
+    ].map((v, i) =>
+      text(
+        'd' + i,
+        ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'][i],
+        v,
+        100
+      )
+    ),
+  ]
+);
+define(
+  'sources',
+  'Genshin',
+  'Źródła i kalendarz',
+  'Oddziel zatwierdzone materiały od propozycji. Wpisywanie adresu nie uruchamia pobierania.',
+  [
+    choice('source', 'Rodzaj', [
+      'Oficjalne informacje',
+      'Kod',
+      'Aktualizacja',
+      'Zapowiedź postaci',
+      'Banery',
+      'Transmisja',
+      'Abyss',
+      'Teatr',
+      'Urodziny',
+      'Zadanie Discord',
+      'Spoiler',
+    ]),
+    text('url', 'Źródło HTTPS', '', 512),
+    text('title', 'Tytuł'),
+    text('code', 'Kod do sprawdzenia', '', 24),
+    start,
+    zone,
+    flag('remind', 'Przypomnienia tylko po zapisie'),
+    num('before', 'Wyprzedzenie w minutach', 30, 1, 10080),
+    dispatch,
+  ]
+);
+define(
+  'coop',
+  'Genshin',
+  'Drużyny i pomoc',
+  'Wybierz wymagania i tryb współpracy. UID nie jest zapisywany w tym formularzu.',
+  [
+    ch,
+    choice('region', 'Region', ['Europa', 'Ameryka', 'Azja', 'TW/HK/MO']),
+    choice('mode', 'Cel', [
+      'Pomoc',
+      'Materiały',
+      'Boss',
+      'Domena',
+      'Eksploracja',
+      'Ocena buildu',
+      'Wydarzenie',
+    ]),
+    num('world', 'Poziom świata', 1, 0, 10),
+    num('size', 'Limit miejsc', 4, 2, 4),
+    text('goal', 'Opis celu', '', 400),
+    num('expires', 'Ważność w minutach', 60, 5, 1440),
+  ]
+);
+define('seasons', 'Przygody', 'Sezon i zadania', 'Ustal cele, okres rankingu i zasady zgłoszeń.', [
+  text('name', 'Nazwa sezonu', 'Szlak wędrowców'),
+  start,
+  zone,
+  days,
+  options('quests', 'Zadania', ['Ukończ wyprawę', 'Wygraj pojedynek', 'Pomóż w drużynie']),
+  num('points', 'Punkty za zadanie', 10, 1, 100),
+  awards,
+  flag('ranking', 'Dopuść dobrowolny ranking'),
+]);
+define(
+  'obs',
+  'TikTok LIVE',
+  'Nakładka OBS',
+  'Ułóż lokalny widok transmisji do przechwycenia jako okno. Nie udostępnia sesji ani publicznego adresu.',
+  [
+    text('name', 'Nagłówek', 'Cel społeczności'),
+    text('challenge', 'Wyzwanie', 'Wybór widzów'),
+    num('goal', 'Cel polubień', 500, 1, 100000000),
+    choice('palette', 'Motyw', ['Karmazynowy', 'Jasny', 'Grafitowy']),
+    flag('showVotes', 'Pokaż głosy'),
+  ]
+);
 export const accepts = (type, c) =>
   type === 'any' ||
   (type === 'voice' && c.type === 'GuildVoice') ||
