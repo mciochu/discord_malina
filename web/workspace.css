@@ -1571,12 +1571,6 @@
 .off-frame .companion[data-character='cerberus'] {
   --cast-glow: #592a30;
 }
-.off-frame .companion:before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 78%, #b5254720 78% 79%, transparent 79%);
-}
 /* Portrait direction: fit the actual illustration, not its transparent canvas.
    Width, height and edge offsets are calibrated separately for the eight assets. */
 .off-frame .companion {
