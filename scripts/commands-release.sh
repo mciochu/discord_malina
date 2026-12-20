@@ -13,7 +13,7 @@ base=/opt/malina-commands/releases
 dest=$base/$sha
 unit=malina-commands.service
 node=/usr/local/lib/malina/node
-list=(package.json package-lock.json src/command-only.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
+list=(package.json package-lock.json src/command-only.js src/genshin-community.js web/genshin-channels.js src/config.js src/policy.js src/store.js src/genshin.js src/stream-studio.js src/slash-registry.js src/enka-profile.js web/command-catalog.js web/lab.js web/simulations.js)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}"|tar -xf - -C "$tmp/site"
@@ -23,7 +23,7 @@ echo "Isolated command gateway stage passed."
 [[ $mode == activate ]]
 test "$(git ls-remote --heads origin refs/heads/malina/panel-preview|cut -f1)" = "$sha"
 test ! -e "$dest"
-test ! -e "/etc/systemd/system/$unit"
+if [[ -f /etc/systemd/system/$unit ]];then cp "/etc/systemd/system/$unit" "$tmp/previous.unit";fi
 active=$(readlink /srv/malina/active)
 bot=$(systemctl show discord-bot.service -p MainPID --value)
 test "$bot" -gt 0
@@ -77,16 +77,18 @@ sudo -n chmod -R u=rwX,go=rX "$dest"
 diff -qr "$tmp/site" "$dest"
 sudo -n install -o root -g root -m 644 "$tmp/$unit" "/etc/systemd/system/$unit"
 sudo -n systemctl daemon-reload
-sudo -n systemctl enable --now "$unit"
+since=$(date '+%Y-%m-%d %H:%M:%S')
+sudo -n systemctl enable "$unit"
+sudo -n systemctl restart "$unit"
 healthy=0
 for i in $(seq 1 20); do
- if journalctl -u "$unit" -b --no-pager -o cat | grep -q 'COMMAND ONLY READY';then healthy=1;break;fi
+ if journalctl -u "$unit" --since "$since" --no-pager -o cat | grep -q 'COMMAND ONLY READY';then healthy=1;break;fi
  sleep 1
 done
 if [[ $healthy != 1 ]];then
  journalctl -u "$unit" -n 25 --no-pager -o cat
- sudo -n systemctl disable --now "$unit"
- echo 'Command gateway did not become ready; disabled.' >&2
+ if [[ -f "$tmp/previous.unit" ]];then sudo -n install -m 644 "$tmp/previous.unit" "/etc/systemd/system/$unit";sudo -n systemctl daemon-reload;sudo -n systemctl restart "$unit";else sudo -n systemctl disable --now "$unit";fi
+ echo 'Command gateway did not become ready; restored previous service if available.' >&2
  exit 1
 fi
 test "$(readlink /srv/malina/active)" = "$active"

@@ -18,3 +18,6 @@ Kanały, połączenia z profilami oraz role wybiera się dla konkretnego serwera
 
 ### Tryb samych komend na żywym serwerze
 Osobna usługa command-only uruchamia wyłącznie /genshin i /stream w jawnie wskazanej gildii. Nie rejestruje innych komend, nie przetwarza wiadomości, nie wykonuje harmonogramów ani akcji na kanałach. Odpowiedzi są prywatne. Ma własną bazę SQLite; szkice WWW nie są stosowane, a zarządzanie studiem jest domyślnie dostępne administratorom. Danych komend nie należy jeszcze traktować jako zsynchronizowanych z panelem. Przed pełnym przełączeniem bota konieczne jest zatrzymanie usługi i migracja danych.
+
+### Centrum Genshin na kanałach
+Mapowanie siedmiu kanałów jest jawne w web/genshin-channels.js. Skrypt genshin-guides.mjs plan/apply dodaje instrukcje i opisy tylko w tej kategorii (nie nadpisuje innych opisów). /genshin menu oraz przyciski nie wymagają Message Content Intent. FLEX i rekrutacje są publiczne tylko po wyraźnym wywołaniu w odpowiednim kanale. Pozostałe odpowiedzi są prywatne. Nie ma automatycznego publikowania kodów ani aktualności; wpisanie samego numeru UID w wiadomości nie jest przechwytywane. Rekrutacje trwają 6 godzin, nie są automatycznie usuwane z kanału.

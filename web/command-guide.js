@@ -34,7 +34,7 @@ export function commandGuide(ctx, isGenshin) {
     title('Komendy Discord • /' + command.name),
     note(
       server.preview
-        ? 'Tryb szkiców nie uruchamia automatyzacji. Komendy mogą być udostępnione oddzielnie w trybie samych odpowiedzi na Discordzie.'
+        ? 'Tryb szkiców nie uruchamia automatyzacji. W społeczności Genshin działa /genshin menu oraz przyciski kanałów. Publiczne karty FLEX i rekrutacje powstają tylko na żądanie.'
         : 'Po włączeniu modułu Discord podpowiada komendy i ich parametry.'
     ),
     note(

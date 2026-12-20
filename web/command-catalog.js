@@ -22,6 +22,11 @@ export const genshinCommand = {
   description: 'Narzędzia Genshin Impact',
   options: [
     sub('komendy', 'Pokaż przewodnik po komendach'),
+    sub('menu', 'Menu zależne od kanału'),
+    sub('nowosci', 'Oficjalne źródła wiadomości'),
+    sub('flex', 'Udostępnij własny build na kanale FLEX', [
+      str('postac', 'Nazwa angielska lub ID postaci', true, 80),
+    ]),
     sub('uid', 'Dobrowolnie zapisz swój UID', [uid(true)]),
     sub('usun', 'Usuń swoje dane Genshin z Maliny'),
     sub('profil', 'Wyświetl publiczny profil gracza', [uid()]),

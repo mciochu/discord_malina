@@ -37,7 +37,7 @@ test('native subcommands have unique names, typed options and required options f
       }
     }
   }
-  assert.equal(genshinCommand.options.length, 18);
+  assert.equal(genshinCommand.options.length, 21);
   assert.deepEqual(viewerStreamActions, ['ankieta', 'glos']);
 });
 test('registry refuses foreign commands and binds correct guild/application', async () => {
@@ -173,4 +173,33 @@ test('preview and disabled modules cannot execute actual Discord commands', asyn
   }
   assert.equal(s.get(g, 'genshin-users', u), null);
   assert.equal(s.get(g, 'stream-studio', 'session'), null);
+});
+
+test('community guides have stable unique channels and valid components', async () => {
+  const { rooms, communityGuild, roomFor } = await import('../web/genshin-channels.js');
+  const { guide } = await import('../src/genshin-community.js');
+  assert.equal(rooms.length, 7);
+  assert.equal(new Set(rooms.map((x) => x.id)).size, 7);
+  for (const room of rooms) {
+    assert.equal(roomFor(communityGuild, room.id), room);
+    assert.equal(roomFor('another', room.id), undefined);
+    assert.ok(room.topic.length <= 1024);
+    assert.ok(guide(room).components[0].toJSON().components.length <= 5);
+  }
+});
+test('party membership is bounded, isolated, expires and only owner can close', async (t) => {
+  const { makeParty, changeParty, recruitment } = await import('../src/genshin-community.js');
+  const s = store(t);
+  genshinLocal(s, g, u, 'uid', '612345678');
+  const id = makeParty(s, g, u, 'coop', 'Farmienie', r, 1000);
+  assert.throws(() => makeParty(s, g, u, 'pomoc', 'Duplikat', r, 1001), { status: 409 });
+  assert.throws(() => changeParty(s, g, other, 'join', id, g, 1001), { status: 409 });
+  for (const member of ['a', 'b', 'c']) changeParty(s, g, member, 'join', id, r, 1001);
+  assert.throws(() => changeParty(s, g, 'd', 'join', id, r, 1001), { status: 409 });
+  assert.throws(() => changeParty(s, g, other, 'close', id, r, 1001), { status: 403 });
+  assert.throws(() => changeParty(s, g, u, 'leave', id, r, 1001), { status: 403 });
+  assert.match(recruitment(s, g, id, 1001).embeds[0].fields[1].name, /4\/4/);
+  changeParty(s, g, 'a', 'leave', id, r, 1001);
+  changeParty(s, g, u, 'close', id, r, 1001);
+  assert.throws(() => changeParty(s, g, other, 'join', id, r, 1002), { status: 409 });
 });

@@ -144,6 +144,10 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
     g = i.guildId,
     u = i.user.id,
     arg = genshinArgs(o, action);
+  if (action === 'menu') action = 'komendy';
+  if (action === 'nowosci') return 'Oficjalne wiadomości: https://genshin.hoyoverse.com/en/news/';
+  if (action === 'flex')
+    return 'Publiczne karty są dostępne w trybie społeczności na kanale FLEX. Użyj /genshin build do podglądu.';
   if (action === 'komendy')
     return command.options.map((x) => '/genshin ' + x.name + ' — ' + x.description).join('\n');
   if (action === 'resin') {
@@ -252,7 +256,7 @@ export async function runGenshin(i, store, action, lookup = profileLookup) {
       .join('\n\n') || 'Brak publicznego buildu tej postaci. Włącz szczegóły wizytówki w grze.'
   );
 }
-export async function handleGenshin(i, host, store) {
+export async function handleGenshin(i, host, store, community = null) {
   if (host.preview !== false || !registry.accepts(i)) return;
   try {
     limits.hit(i.guildId + ':' + i.user.id, 8);
@@ -261,7 +265,19 @@ export async function handleGenshin(i, host, store) {
       action === 'usun' || host.configured(i.guildId).some((m) => m.id === 'genshin' && m.enabled),
       403
     );
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const key = community?.roomFor(i.guildId, i.channelId)?.key;
+    const pub =
+      community &&
+      ((action === 'flex' && key === 'flex') ||
+        (['coop', 'pomoc'].includes(action) && key === action && i.options.getString('opis')));
+    await i.deferReply(pub ? {} : { flags: MessageFlags.Ephemeral });
+    const special = await community?.communityAction(i, store, action);
+    if (special) {
+      delete special.flags;
+      await i.editReply(special);
+      await community.bindPartyMessage(i, store, special);
+      return;
+    }
     const result = await runGenshin(i, store, action);
     await i.editReply({
       embeds: [{ title: 'Genshin Impact • ' + action, description: result.slice(0, 4000), color: 0xb64056 }],

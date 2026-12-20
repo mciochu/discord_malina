@@ -34,27 +34,23 @@ export async function enka(uid, { fetcher = fetch, now = Date.now() } = {}) {
       world: p.worldLevel ?? null,
       achievements: p.finishAchievementNum ?? null,
       abyss: p.towerFloorIndex ?? null,
-      showcase: (Array.isArray(raw.avatarInfoList) ? raw.avatarInfoList : [])
-        .slice(0, 12)
-        .map((a) => ({
-          id: a.avatarId ?? a.avatarID,
-          equipment: (Array.isArray(a.equipList) ? a.equipList : [])
+      showcase: (Array.isArray(raw.avatarInfoList) ? raw.avatarInfoList : []).slice(0, 12).map((a) => ({
+        id: a.avatarId ?? a.avatarID,
+        equipment: (Array.isArray(a.equipList) ? a.equipList : []).slice(0, 6).map((i) => ({
+          id: Number(i.itemId) || null,
+          hash: safe(i.flat?.nameTextMapHash),
+          level: Number(i.weapon?.level ?? i.reliquary?.level) || null,
+          stats: [...(i.flat?.weaponStats ?? []), ...(i.flat?.reliquarySubstats ?? [])]
             .slice(0, 6)
-            .map((i) => ({
-              id: Number(i.itemId) || null,
-              hash: safe(i.flat?.nameTextMapHash),
-              level: Number(i.weapon?.level ?? i.reliquary?.level) || null,
-              stats: [...(i.flat?.weaponStats ?? []), ...(i.flat?.reliquarySubstats ?? [])]
-                .slice(0, 6)
-                .map((s) => ({ name: safe(s.appendPropId), value: Number(s.statValue) || 0 })),
-            })),
-          level: Number(a.propMap?.['4001']?.val) || null,
-          crit: Math.round((a.fightPropMap?.['20'] || 0) * 1000) / 10,
-          damage: Math.round((a.fightPropMap?.['22'] || 0) * 1000) / 10,
-          er: Math.round((a.fightPropMap?.['23'] || 0) * 1000) / 10,
-          atk: Math.round(a.fightPropMap?.['2001'] || 0),
-          em: Math.round(a.fightPropMap?.['28'] || 0),
+            .map((s) => ({ name: safe(s.appendPropId), value: Number(s.statValue) || 0 })),
         })),
+        level: Number(a.propMap?.['4001']?.val) || null,
+        crit: Math.round((a.fightPropMap?.['20'] || 0) * 1000) / 10,
+        damage: Math.round((a.fightPropMap?.['22'] || 0) * 1000) / 10,
+        er: Math.round((a.fightPropMap?.['23'] || 0) * 1000) / 10,
+        atk: Math.round(a.fightPropMap?.['2001'] || 0),
+        em: Math.round(a.fightPropMap?.['28'] || 0),
+      })),
     };
     if (cache.size >= 200) cache.delete(cache.keys().next().value);
     cache.set(uid, { data, until: now + Math.max(60000, Math.min(600000, (Number(raw.ttl) || 60) * 1000)) });
@@ -109,6 +105,10 @@ export async function characterData(fetcher = fetch, now = Date.now()) {
           name: safe(labels.en[c.NameTextMapHash] ?? id),
           element: safe(c.Element),
           weapon: safe(c.WeaponType),
+          icon:
+            typeof c.SideIconName === 'string' && /^UI_AvatarIcon_Side_[A-Za-z0-9_]+$/.test(c.SideIconName)
+              ? c.SideIconName.replace('_Side_', '_')
+              : null,
         }));
       requireThat(rows.length, 502);
       return (data = { rows, labels: labels.en, updated: now, until: now + 86400000 });
@@ -136,6 +136,7 @@ export async function profileLookup(input, fetcher = fetch) {
     showcase: p.showcase.map((a) => ({
       ...a,
       name: dict?.rows.find((c) => c.id === String(a.id))?.name || 'ID ' + a.id,
+      icon: dict?.rows.find((c) => c.id === String(a.id))?.icon || null,
       equipment: a.equipment.map((i) => ({ ...i, name: safe(dict?.labels[i.hash] ?? 'ID ' + i.id) })),
     })),
   };
