@@ -352,3 +352,37 @@ test('players without admin room access can mention Malina in existing Genshin c
   assert.equal(messages.length, 2);
   brain.clear();
 });
+
+test('actual admin conversation: managed-role mention, questions and slang', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  const botRole = '333333333333333333';
+  const fakeGuild = { roles: { botRoleFor: () => ({ id: botRole, tags: { botId: bot } }) } };
+  const chat = (text, extra = {}) =>
+    msg(text, { channelId: config.brainChannel, guild: fakeGuild, ...extra });
+  assert.equal(await brain.message(chat('<@&444444444444444444> co wiesz o genshinie')), false);
+  assert.equal(
+    await brain.message(chat('<@&' + botRole + '> a co ty wogóole możesz powiedziec o genshinie?')),
+    true
+  );
+  assert.match(messages.at(-1).content, /Genshin.*RPG/);
+  assert.equal(await brain.message(chat('a co twój silnik rozpoznaje')), true);
+  assert.match(messages.at(-1).content, /primogemy.*pity/);
+  assert.equal(await brain.message(chat('to poznaj odpowiedzi')), true);
+  assert.match(messages.at(-1).content, /katalogu postaci/);
+  assert.equal(await brain.message(chat('halo malina obudź się')), true);
+  assert.match(messages.at(-1).content, /Nie śpię/);
+  assert.equal(await brain.message(chat('pojebalo cie')), true);
+  assert.match(messages.at(-1).content, /Co chciałeś wiedzieć/);
+  assert.equal(await brain.message(chat('gdzie moje primosy')), true);
+  assert.match(messages.at(-1).content, /Nie widzę twojego salda/);
+  assert.equal(await brain.message(chat('skąd je wziąć')), true);
+  assert.match(messages.at(-1).content, /zadań, skrzynek/);
+  assert.equal(await brain.message(chat('co dziś dropi')), true);
+  assert.match(messages.at(-1).content, /Talenty/);
+  assert.equal(await brain.message(chat('talenty')), true);
+  assert.match(messages.at(-1).content, /Który region/);
+  assert.equal(await brain.message(chat('Liyue')), true);
+  assert.match(messages.at(-1).content, /Dzień serwera EU.*Liyue/);
+  brain.clear();
+});

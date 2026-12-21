@@ -1,3 +1,4 @@
+import { knowledgeTurn } from './brain-knowledge.js';
 import { jokeExamples, jokeRequest } from './brain-joke-intent.js';
 import { conversationPacks, conversationAliases, turnText, contextualTurn } from './brain-conversation.js';
 // Local, deterministic dialogue policy. No LLM, external API or transcript storage.
@@ -359,6 +360,26 @@ for (const [id, p] of Object.entries(conversationPacks)) {
   dialogue[id] = entry(p.examples, p.replies);
 }
 for (const [id, examples] of Object.entries(conversationAliases)) dialogue[id].examples.push(...examples);
+dialogue.presence.examples.push(
+  'wstawaj',
+  'obudz sie',
+  'halo obudz sie',
+  'nie spij',
+  'malina wstawaj',
+  'halo malina obudz sie'
+);
+dialogue.correction.examples.push(
+  'pojebalo cie',
+  'co ty odwalasz',
+  'co ty gadasz',
+  'co to za guano',
+  'nie podoba mi sie ta odpowiedz',
+  'co to za odpowiedz',
+  'nie wierze co napisalas'
+);
+dialogue.abilities.examples.push('co ty w ogole potrafisz', 'co mozesz powiedziec', 'co umiesz powiedziec');
+dialogue.yes.examples.push('aha', 'aaa', 'a okej');
+dialogue.goodbye.examples.push('ide dalej spac', 'dobranoc guys', 'dobra ide spac');
 // More specific account questions take precedence over the generic profile topic.
 dialogue.profile.examples = dialogue.profile.examples.filter(
   (x) => !['jak zmienic uid', 'jak usunac uid'].includes(x)
@@ -366,7 +387,7 @@ dialogue.profile.examples = dialogue.profile.examples.filter(
 dialogue.uid_change.examples.push('jak zmienic uid');
 dialogue.uid_remove.examples.push('jak usunac uid');
 export const fallback = [
-  'Tego jeszcze nie umiem dobrze rozpoznać. Możesz napisać trochę konkretniej?',
+  'Tego akurat nie wiem. Możesz zapytać o coś konkretniejszego?',
   'Nie jestem pewna, o co chodzi. Spróbuj inaczej to ująć.',
   'Na razie nie mam odpowiedzi na to pytanie. Nie będę zgadywać.',
   ...responsePacks.unknown,
@@ -468,9 +489,12 @@ export const brainStats = {
   fragments: compositions.fragments,
 };
 brainStats.totalReplies = brainStats.replies + brainStats.composed;
-export function address(text, botId) {
+export function address(text, botId, botRoleId) {
   const raw = String(text ?? '').trim();
-  const mention = botId && /^\d+$/.test(botId) ? new RegExp('<@!?' + botId + '>') : null;
+  const targets = [];
+  if (botId && /^\d+$/.test(botId)) targets.push('<@!?' + botId + '>');
+  if (botRoleId && /^\d+$/.test(botRoleId)) targets.push('<@&' + botRoleId + '>');
+  const mention = targets.length ? new RegExp(targets.join('|')) : null;
   if (mention?.test(raw) && !/^>|^`|[\r\n]/.test(raw)) {
     const stripped = raw
       .replace(mention, ' ')
@@ -479,7 +503,7 @@ export function address(text, botId) {
     if (!/<@|<#|<@&/.test(stripped)) return { direct: true, text: stripped || 'hej' };
   }
   const match = raw.match(
-    /^(?:(?:hej|ej|siema|siemka|hejo)\s+)?malin(?:[ao]|k[ao])(?:[,!:?.-]+\s*|\s+)(.*)$/i
+    /^(?:(?:hej|ej|siema|siemka|hejo|halo)\s+)?malin(?:[ao]|k[ao])(?:[,!:?.-]+\s*|\s+)(.*)$/i
   );
   if (match && /^malina\s+(?:jest|byla|bedzie|ma|robi|napisala|odpowiada|dziala|potrafi)\b/i.test(fold(raw)))
     return { direct: false, text: raw };
@@ -489,11 +513,19 @@ export function address(text, botId) {
     return { direct: true, text: raw.replace(/[, ]+malin(?:[ao]|k[ao])[?!.,]*$/i, '').trim() };
   return { direct: false, text: raw };
 }
-export function planDialogue(text, previous = {}, key = 'genshin') {
+export function planDialogue(text, previous = {}, key = 'genshin', rows = []) {
   text = turnText(text);
   const s = norm(text);
   const hit = classify(text);
   if (['stop', 'quiet', 'annoyed_bot'].includes(hit?.intent)) return { intent: 'stop', next: null };
+  if (/^(?:wstawaj|obudz sie|halo obudz sie|nie spij|malina wstawaj)$/.test(s))
+    return { intent: 'presence', reply: 'Nie śpię, spokojnie. Co tam?', next: null };
+  if (/^(?:pojebalo cie|co ty odwalasz|co ty gadasz|co to za guano|co to za odpowiedz)$/.test(s))
+    return {
+      intent: 'correction',
+      reply: 'No dobra, chyba nie trafiłam z odpowiedzią. Co chciałeś wiedzieć?',
+      next: null,
+    };
   const continuation = contextualTurn(text, previous);
   if (continuation) return continuation;
   const request = jokeRequest(text, previous);
@@ -516,6 +548,7 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
     /^(?:u mnie )?(?:zle|kiepsko|slabo|fatalnie|tak sobie|srednio|nie najlepiej)$/.test(s)
   )
     return { intent: 'bad_day', next: null };
+  if (/^(?:aha|aaa|a okej)$/.test(s)) return { intent: 'ack', reply: 'No właśnie.', next: null };
   if (previous.await === 'activity' && hit?.intent === 'yes') return { intent: 'bored', next: 'activity' };
   if (previous.await === 'pity' && hit?.intent === 'no') return { intent: 'no', next: null };
   if (previous.await === 'pity' && /^(?:mam )?\d{1,2}(?: pity)?$/.test(s)) {
@@ -541,6 +574,8 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
         next: null,
       };
   }
+  const knowledge = knowledgeTurn(text, previous, rows);
+  if (knowledge && key === 'chat') return knowledge;
   if (key === 'genshin' || key === 'chat') {
     const action = recognize('genshin', text);
     if (
@@ -551,6 +586,7 @@ export function planDialogue(text, previous = {}, key = 'genshin') {
     )
       return { intent: 'action', action, next: null };
   }
+  if (knowledge) return knowledge;
   const intent = hit?.intent ?? 'unknown';
   return {
     intent,

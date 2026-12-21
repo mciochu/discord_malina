@@ -191,7 +191,7 @@ export function naturalView(ctx) {
     const help = !mock && helpPlan(addressed.text, { room: k, direct: addressed.direct });
     if (help) mock = { data: embed('Malina', helpAnswer(help, { random: () => 0 }).text), buttons: [] };
     if (!mock && k === 'genshin' && addressed.direct) {
-      const p = planDialogue(address(text.value).text);
+      const p = planDialogue(address(text.value).text, {}, k, server.enka?.rows ?? []);
       canVary = !p.action && !p.reply && p.intent !== 'joke';
       mock = {
         data: embed(

@@ -1,3 +1,5 @@
+import { catalogFor } from './enka-sync.js';
+import { knowledgeTurn } from '../web/brain-knowledge.js';
 import { createJokeDeck, localJokes } from './brain-jokes.js';
 import { jokeFollow, jokeRequest } from '../web/brain-joke-intent.js';
 import { Expiring } from './policy.js';
@@ -6,7 +8,15 @@ import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
 import { fold } from '../web/natural.js';
 import { conversationCue, explicitlyDirected, contextualTurn, turnText } from '../web/brain-conversation.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
-export function createBrain({ guild, config, allowed, dispatch, random = Math.random, jokes = localJokes }) {
+export function createBrain({
+  guild,
+  config,
+  allowed,
+  dispatch,
+  random = Math.random,
+  jokes = localJokes,
+  catalog = () => catalogFor(fetch).current().rows,
+}) {
   const memory = new Expiring(1000),
     seen = new Expiring(3000),
     limits = new Expiring(3000),
@@ -111,7 +121,13 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     const k = m.channelId + ':' + m.author.id,
       saved = memory.get(k),
       old = saved?.version === c.version ? saved : null;
-    const a = address(m.content, m.client?.user?.id);
+    const botId = m.client?.user?.id;
+    const botRole = m.guild?.roles?.botRoleFor?.(botId);
+    const a = address(
+      m.content,
+      botId,
+      botRole && botId && botRole.tags?.botId === botId ? botRole.id : undefined
+    );
     let reply = !!old?.message && m.reference?.messageId === old.message;
     const mapped = Object.keys(c.channels).find((k) => c.channels[k] && c.channels[k] === m.channelId);
     const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
@@ -155,14 +171,20 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     );
     const cleanTurn = !/[\r\n<@#]|https?:\/\/|^>|^`/.test(a.text.trim());
     const exact = free && cleanTurn ? classify(turn) : null;
+    const rows = catalog();
+    const knowledge = free && cleanTurn ? knowledgeTurn(turn, old, rows) : null;
     // Greetings, laughter, statements with an exact recognized meaning and
     // short requests such as "żart" are legitimate turns, not interruptions.
     // Fuzzy matching alone cannot silently start a new conversation.
     const candidateTurn =
       free &&
       cleanTurn &&
-      (conversationCue(a.text) || contextualTurn(a.text, old) || exact?.score === 1 || jokeRequest(turn, old))
-        ? planDialogue(turn, old, key)
+      (conversationCue(a.text) ||
+        contextualTurn(a.text, old) ||
+        exact?.score === 1 ||
+        jokeRequest(turn, old) ||
+        knowledge)
+        ? planDialogue(turn, old, key, rows)
         : null;
     const candidateHelp =
       free && cleanTurn
@@ -170,7 +192,9 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         : null;
     const continueChat =
       !!candidateHelp ||
-      (!!candidateTurn && (candidateTurn.intent !== 'unknown' || explicitlyDirected(a.text)));
+      (!!candidateTurn &&
+        (candidateTurn.intent !== 'unknown' ||
+          (old?.lastIntent !== 'unknown' && explicitlyDirected(a.text))));
     let help = helpPlan(a.direct || continueChat || reply ? turn : a.text, {
       room: room ?? 'chat',
       direct: a.direct || continueChat,
@@ -315,10 +339,15 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
         );
         return true;
       }
-      const barePing = a.direct && /^(?:<@!?\d+>|malin(?:[ao]|k[ao]))[?!., ]*$/i.test(m.content.trim());
+      const barePing =
+        a.direct && /^(?:<@!?\d+>|<@&\d+>|malin(?:[ao]|k[ao]))[?!., ]*$/i.test(m.content.trim());
       const p = barePing
         ? { intent: 'hello', next: null, reply: 'Jestem. Co tam?' }
-        : candidateTurn || planDialogue(turn, old ?? {}, key);
+        : candidateTurn || planDialogue(turn, old ?? {}, key, rows);
+      if (p.intent === 'ack' && !a.direct && old && free) {
+        remember(m, k, old);
+        return true;
+      }
       if (p.intent === 'joke') {
         const row = jokeDeck.take(m.channelId, p.jokeCategory, random);
         const text = row?.text ?? 'Nie mam teraz dostępnego dowcipu w tej kategorii.';
@@ -382,6 +411,8 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           {
             version: c.version,
             lastIntent: p.intent,
+            knowledgeTopic: p.knowledgeTopic,
+            knowledgeCharacter: p.knowledgeCharacter,
             await:
               p.next === 'mood' &&
               !/(?:co tam u ciebie|jak tam|jak u ciebie|jak mija|jak nastroj|jak sie trzymasz|co u was|a u ciebie|co slychac|co u ciebie|jak nas troj)/.test(
@@ -394,7 +425,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           },
           p.next ? 60000 : 120000
         );
-      if (p.intent === 'unknown') endFloor(c, m);
+      if (p.intent === 'unknown' && !dedicated(c, m)) endFloor(c, m);
       return true;
     } catch {
       return false;
