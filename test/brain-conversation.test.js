@@ -204,8 +204,8 @@ test('dedicated chat retains recognized turns for two minutes and remains isolat
   assert.equal(await brain.message(chat('żart')), true);
   now += 121000;
   assert.equal(await brain.message(chat('moje konto')), false);
-  assert.equal(await brain.message(msg('Malina, hej')), false);
-  assert.equal(messages.length, 3);
+  assert.equal(await brain.message(msg('Malina, hej')), true);
+  assert.equal(messages.length, 4);
   brain.clear();
 });
 test('quick successive messages are serialized instead of being silently dropped', async () => {
@@ -233,7 +233,7 @@ test('quick successive messages are serialized instead of being silently dropped
   assert.equal(messages[2].content, 'Testowy dowcip z bazy.');
   brain.clear();
 });
-test('another speaker during delivery cannot reopen an implicit conversation', async () => {
+test('a different speaker does not cancel an opted-in dedicated conversation', async () => {
   const { brain, msg, messages, config } = fixture();
   config.brainChannel = '1583624566448595176';
   let release, started;
@@ -257,7 +257,98 @@ test('another speaker during delivery cannot reopen an implicit conversation', a
   );
   release();
   assert.equal(await first, true);
-  assert.equal(await brain.message(msg('opowiedz żart', { channelId: config.brainChannel })), false);
-  assert.equal(messages.length, 1);
+  assert.equal(await brain.message(msg('opowiedz żart', { channelId: config.brainChannel })), true);
+  assert.equal(messages.length, 2);
+  brain.clear();
+});
+
+test('three regular users maintain independent conversations on the dedicated channel', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  const third = '323456789012345678';
+  const chat = (id, content, extra = {}) =>
+    msg(content, {
+      channelId: config.brainChannel,
+      author: { id },
+      member: { permissions: { has: () => false } },
+      ...extra,
+    });
+  assert.equal(await brain.message(chat(other, 'siema')), false);
+  for (const id of [user, other, third]) assert.equal(await brain.message(chat(id, '<@' + bot + '>')), true);
+  assert.equal(await brain.message(chat(user, 'czy uczysz się z rozmów?')), true);
+  assert.equal(await brain.message(chat(other, 'opowiedz żart')), true);
+  assert.equal(await brain.message(chat(third, 'moje konto')), true);
+  assert.equal(await brain.message(chat(user, 'a dlaczego?')), true);
+  assert.match(messages.at(-1).content, /kodzie/);
+  assert.equal(await brain.message(chat(other, 'jeszcze jeden')), true);
+  assert.equal(messages.at(-1).content, 'Testowy suchar.');
+  assert.equal(await brain.message(chat(third, 'a gdzie znajdę UID?')), true);
+  assert.match(messages.at(-1).content, /rogu|Paimon/);
+  assert.equal(await brain.message(chat(user, 'daj spokój')), true);
+  assert.equal(await brain.message(chat(user, 'siema')), false);
+  assert.equal(await brain.message(chat(third, 'siema')), true);
+  assert.ok(messages.every((p) => p.allowedMentions.parse.length === 0));
+  brain.clear();
+});
+test('a different user can start their own session by replying to a verified Malina reply', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  await brain.message(msg('Malina, hej', { channelId: config.brainChannel }));
+  assert.equal(
+    await brain.message(
+      msg('siema', {
+        channelId: config.brainChannel,
+        author: { id: other },
+        reference: { messageId: 'r1' },
+        fetchReference: async () => ({ author: { id: bot } }),
+      })
+    ),
+    true
+  );
+  assert.equal(
+    await brain.message(msg('opowiedz żart', { channelId: config.brainChannel, author: { id: other } })),
+    true
+  );
+  assert.equal(messages.at(-1).content, 'Testowy dowcip z bazy.');
+  assert.equal(
+    await brain.message(
+      msg('siema', {
+        channelId: config.brainChannel,
+        author: { id: other },
+        reference: { messageId: 'different' },
+        fetchReference: async () => ({ author: { id: user } }),
+      })
+    ),
+    false
+  );
+  brain.clear();
+});
+test('players without admin room access can mention Malina in existing Genshin channel, but casual chatter stays silent', async () => {
+  const { brain, msg, messages, config } = fixture();
+  config.brainChannel = '1583624566448595176';
+  const normal = { author: { id: other }, member: { permissions: { has: () => false } } };
+  assert.equal(await brain.message(msg('lubisz anime?', normal)), false);
+  assert.equal(await brain.message(msg('<@' + bot + '> lubisz anime?', normal)), true);
+  assert.match(messages[0].content, /anime/i);
+  assert.equal(await brain.message(msg('opowiedz żart', normal)), false);
+  assert.equal(
+    await brain.message(
+      msg('siema', {
+        ...normal,
+        reference: { messageId: 'r1' },
+        fetchReference: async () => ({ author: { id: bot } }),
+      })
+    ),
+    true
+  );
+  assert.equal(
+    await brain.message(msg('<@' + bot + '> opowiedz żart', { ...normal, channelId: '999' })),
+    false
+  );
+  assert.equal(
+    await brain.message(msg('<@' + bot + '> opowiedz żart', { ...normal, channel: { permitted: false } })),
+    false
+  );
+  assert.equal(messages.length, 2);
   brain.clear();
 });

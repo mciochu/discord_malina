@@ -445,7 +445,7 @@ test('Brain integrates with the existing natural router without replacing game t
   const { engine, msg, messages, config } = fixture(t);
   assert.equal(await engine.message(msg('genshin', 'hej')), false);
   assert.equal(await engine.message(msg('genshin', 'Malina, nudzi mi się')), true);
-  assert.match(messages[0].content, /quiz|Quiz/);
+  assert.match(messages[0].content, /quiz|drużyn|wyzwan/i);
   assert.equal(await engine.message(msg('genshin', 'drużynę')), true);
   assert.equal(messages[1].embeds[0].title, 'Drużyna z losowania');
   config.brain = false;

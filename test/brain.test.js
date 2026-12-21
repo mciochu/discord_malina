@@ -125,7 +125,7 @@ test('config migration preserves current channel mapping; optional chat channel 
 test('separate chat channel redirects tool requests without moving or publishing elsewhere', async () => {
   const { brain, msg, messages, actions, config } = setup();
   config.brainChannel = '323456789012345678';
-  assert.equal(await brain.message(msg('Malina, quiz')), false);
+  assert.equal(await brain.message(msg('hej')), false);
   assert.equal(await brain.message(msg('Malina, quiz', { channelId: config.brainChannel })), true);
   assert.equal(actions.length, 0);
   assert.match(messages[0].content, new RegExp(config.channels.genshin));

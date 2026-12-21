@@ -13,15 +13,21 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     busy = new Set(),
     recent = new Expiring(500),
     muted = new Expiring(1000),
-    floor = new Expiring(100),
+    floor = new Expiring(1000),
     lastHuman = new Expiring(100);
   const queues = new Map();
   const jokeDeck = createJokeDeck(jokes);
   const channelFor = (c) => c.brainChannel || c.channels.genshin;
   const dedicated = (c, m) =>
     !!c?.brainChannel && c.brainChannel === m.channelId && c.brainChannel !== c.channels.genshin;
-  // Track only the latest speaker's ID, never message text. A response
-  // arriving late must not reopen an implicit conversation over another user.
+  // Shared Genshin chat uses a single floor. A dedicated Brain room instead
+  // has independent, opt-in conversations for every user.
+  const floorKey = (c, m) => (dedicated(c, m) ? m.channelId + ':' + m.author.id : m.channelId);
+  const hasFloor = (c, m) => floor.get(floorKey(c, m)) === m.author.id;
+  const endFloor = (c, m) => {
+    if (hasFloor(c, m)) floor.take(floorKey(c, m));
+  };
+  // Keep the latest speaker only for the shared channel.
   function observe(m) {
     const c = config();
     if (
@@ -30,7 +36,8 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       m.author.bot ||
       m.webhookId ||
       m.system ||
-      m.channelId !== channelFor(c)
+      m.channelId !== channelFor(c) ||
+      dedicated(c, m)
     )
       return;
     lastHuman.set(m.channelId, m.author.id, 120000);
@@ -41,8 +48,8 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     const c = config(),
       separate = dedicated(c, m);
     memory.set(k, state, separate ? 120000 : ttl);
-    if (m.channelId === channelFor(c) && lastHuman.get(m.channelId) === m.author.id)
-      floor.set(m.channelId, m.author.id, separate ? 120000 : 45000);
+    if (m.channelId === channelFor(c) && (separate || lastHuman.get(m.channelId) === m.author.id))
+      floor.set(floorKey(c, m), m.author.id, separate ? 120000 : 45000);
   }
   // Serialize quick consecutive messages in the dedicated test/chat room
   // so a user does not lose their second message while Discord delivers the first.
@@ -108,7 +115,9 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     let reply = !!old?.message && m.reference?.messageId === old.message;
     const mapped = Object.keys(c.channels).find((k) => c.channels[k] && c.channels[k] === m.channelId);
     const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
-    const chat = m.channelId === channelFor(c) && (!mapped || room);
+    const primaryChat = m.channelId === channelFor(c) && (!mapped || room);
+    const secondaryChat = room === 'genshin' && !!c.brainChannel && c.brainChannel !== m.channelId;
+    let chat = primaryChat || (secondaryChat && (a.direct || reply));
     if (!room && !chat) return false;
     const addressedOther =
       m.reference?.messageId &&
@@ -123,7 +132,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       );
     if (currentStop) {
       memory.take(k);
-      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+      endFloor(c, m);
       muted.set(k, true, 600000);
       if (a.direct && !seen.get(m.id)) {
         try {
@@ -138,9 +147,9 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
     const key = room === 'genshin' ? 'genshin' : 'chat';
     const turn = turnText(a.text);
     const free = !!(
-      chat &&
+      primaryChat &&
       old &&
-      floor.get(m.channelId) === m.author.id &&
+      hasFloor(c, m) &&
       !m.reference?.messageId &&
       !/<@|<#|<@&|@everyone|@here/.test(a.text)
     );
@@ -177,7 +186,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       m.client?.user?.id
     ) {
       const candidate = helpPlan(a.text, { room: room ?? 'chat', direct: true });
-      if (candidate || help || (chat && conversationCue(a.text))) {
+      if (candidate || help || ((primaryChat || secondaryChat) && cleanTurn)) {
         try {
           limits.hit('reference:' + k, 4, 30000);
           let ref = null;
@@ -187,7 +196,10 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           const author = ref?.author?.id ?? stated;
           if (author && author !== m.client.user.id) return false;
           if (author === m.client.user.id) {
-            if (chat && conversationCue(a.text)) reply = true;
+            if ((primaryChat || secondaryChat) && cleanTurn) {
+              reply = true;
+              chat = true;
+            }
             const cardTopic = topicFromCard(ref?.embeds);
             if (
               cardTopic &&
@@ -216,7 +228,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       );
     if (closeHelp) {
       memory.take(k);
-      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+      endFloor(c, m);
       if (typeof m.react === 'function') await m.react('👍').catch(() => {});
       else await m.reply({ ...quiet, content: 'Nie ma za co.' }).catch(() => {});
       return true;
@@ -257,7 +269,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       // An unrelated message from the same person also ends the extra implicit
       // window. Narrow, previously requested parameters and direct replies
       // retain their original short-lived state.
-      if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+      endFloor(c, m);
       return false;
     }
     if (busy.has(k)) return false;
@@ -361,7 +373,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       const sent = await m.reply({ ...quiet, content: text });
       if (p.intent === 'stop') {
         memory.take(k);
-        if (floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+        endFloor(c, m);
         muted.set(k, true, 600000);
       } else
         remember(
@@ -382,7 +394,7 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
           },
           p.next ? 60000 : 120000
         );
-      if (p.intent === 'unknown' && floor.get(m.channelId) === m.author.id) floor.take(m.channelId);
+      if (p.intent === 'unknown') endFloor(c, m);
       return true;
     } catch {
       return false;
@@ -402,8 +414,8 @@ export function createBrain({ guild, config, allowed, dispatch, random = Math.ra
       const k = m.channelId + ':' + m.author.id,
         old = memory.get(k);
       memory.take(k);
-      if (old && floor.get(m.channelId) === m.author.id)
-        remember(m, k, { version: old.version, lastIntent: 'action' });
+      const c = config();
+      if (old && hasFloor(c, m)) remember(m, k, { version: old.version, lastIntent: 'action' });
     },
     prune() {
       memory.prune();

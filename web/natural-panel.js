@@ -211,8 +211,7 @@ export function naturalView(ctx) {
           config?.brain !== false &&
           (help
             ? config?.channels[k] && (k === 'stream' ? config.stream : config.genshin)
-            : config?.channels.genshin &&
-              (!config.brainChannel || config.brainChannel === config.channels.genshin))
+            : config?.channels.genshin && config.genshin)
         )
       : config &&
         server.natural.channels[k] &&
@@ -431,7 +430,7 @@ export function naturalView(ctx) {
         helpStats.replies +
         ' wyjaśnień, w tym ' +
         faqStats.questions +
-        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Po oznaczeniu Maliny kolejne rozpoznane pytania i krótkie wypowiedzi działają przez 2 minuty na osobnym kanale Brain (45 sekund na domyślnym kanale Genshin), o ile inna osoba nie zabierze głosu. Odpowiedź na jej wiadomość nadal działa. Kontekst wygasa do 2 minut; brak zapisu rozmów.'
+        ' szczegółowych pytań FAQ. Dowcipy z osobnej lokalnej bazy. Na osobnym kanale Brain każdy rozmówca ma własne dwuminutowe okno rozmowy. Inni użytkownicy go nie przerywają. Na Genshinie, przy osobnym kanale Brain, można oznaczyć Malinę lub odpowiedzieć na jej wiadomość; nie rozpoczyna tam luźnych rozmów bez wywołania. Bez osobnego kanału Brain obowiązuje 45-sekundowe wspólne okno. Kontekst wygasa do 2 minut; brak zapisu rozmów.'
     ),
     group('Głosowania streamera', stream),
     field(purposes.stream, options.stream),
