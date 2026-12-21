@@ -302,6 +302,11 @@ export function createBrain({
     try {
       limits.hit('u:' + k, dedicated(c, m) ? 10 : 5, 60000);
       limits.hit('c:' + m.channelId, dedicated(c, m) ? 20 : 12, 60000);
+      const resolvedKnowledge =
+        chat && (a.direct || reply || continueChat) ? knowledgeTurn(turn, old ?? {}, rows) : null;
+      if (help && resolvedKnowledge?.knowledgeTopic === 'game-fact' && !help.faq) help = null;
+      if (help && resolvedKnowledge?.knowledgeTopic?.startsWith('topic:') && !help.faq) help = null;
+      if (help && resolvedKnowledge?.intent === 'live-news' && !help.faq) help = null;
       if (help) {
         const recentKey = m.channelId + ':help:' + help.topic + ':' + (help.faq ?? help.facet);
         const used = recent.get(recentKey) ?? [];
@@ -369,6 +374,26 @@ export function createBrain({
         else memory.take(k);
         return true;
       }
+      if (p.intent === 'live-news') {
+        const kind = p.newsKind;
+        const target = kind === 'codes' ? 'kody' : 'nowosci';
+        if (!c.genshin || !c.channels[target]) {
+          const sent = await m.reply({ ...quiet, content: 'Ta funkcja nie jest teraz włączona.' });
+          remember(m, k, {
+            version: c.version,
+            lastIntent: 'knowledge',
+            message: sent?.id,
+            last: 'Ta funkcja nie jest teraz włączona.',
+          });
+          return true;
+        }
+        // Existing public read-only tools, on the current channel. No writes
+        // to the game, news feed, roles, account or other channels.
+        if (!['news', 'banners', 'events', 'codes'].includes(kind)) return false;
+        const result = await dispatch(m, target, { type: kind });
+        if (result !== false) remember(m, k, { version: c.version, lastIntent: 'knowledge' });
+        return result !== false;
+      }
       if (p.intent === 'action') {
         if (key !== 'genshin') {
           const target = c.channels.genshin;
@@ -413,6 +438,8 @@ export function createBrain({
             lastIntent: p.intent,
             knowledgeTopic: p.knowledgeTopic,
             knowledgeCharacter: p.knowledgeCharacter,
+            knowledgeEntity: p.knowledgeEntity,
+            knowledgeRegion: p.knowledgeRegion,
             await:
               p.next === 'mood' &&
               !/(?:co tam u ciebie|jak tam|jak u ciebie|jak mija|jak nastroj|jak sie trzymasz|co u was|a u ciebie|co slychac|co u ciebie|jak nas troj)/.test(

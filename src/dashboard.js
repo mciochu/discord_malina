@@ -30,7 +30,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab','adventure','events','command-catalog','command-guide','natural','natural-cards','natural-panel','brain','brain-responses','brain-help','brain-faq','brain-social','brain-composer','brain-joke-intent','brain-conversation','brain-knowledge'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab','adventure','events','command-catalog','command-guide','natural','natural-cards','natural-panel','brain','brain-responses','brain-help','brain-faq','brain-social','brain-composer','brain-joke-intent','brain-conversation','brain-knowledge','brain-game-data','brain-game-facts','brain-topics'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
   ['/src/templates.js', ['../src/templates.js', 'text/javascript']],
   ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
   ['/natural.css',['natural.css','text/css']],

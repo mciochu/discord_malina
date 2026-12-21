@@ -72,11 +72,12 @@ test('talent schedule respects the server reset and never invents missing region
     before = Date.parse('2026-12-21T02:59:00Z');
   assert.deepEqual(talentDay('liyue', monday).materials, ['Prosperity']);
   assert.deepEqual(talentDay('liyue', before).materials, ['Prosperity', 'Diligence', 'Gold']);
-  assert.equal(talentDay('snezhnaya', monday), null);
+  assert.deepEqual(talentDay('snezhnaya', monday).materials, ['Charity']);
+  assert.equal(talentDay('unknown', monday), null);
   assert.equal(knowledgeTurn('co dziś dropi', {}, rows, monday).next, 'drop-kind');
   assert.equal(knowledgeTurn('talenty', { await: 'drop-kind' }, rows, monday).next, 'drop-region');
   assert.match(knowledgeTurn('Liyue', { await: 'drop-region' }, rows, monday).reply, /Prosperity/);
-  assert.match(knowledgeTurn('Snezhnaya', { await: 'drop-region' }, rows, monday).reply, /Nie mam/);
+  assert.match(knowledgeTurn('Snezhnaya', { await: 'drop-region' }, rows, monday).reply, /Charity/);
   assert.match(knowledgeTurn('gdzie moje primosy').reply, /Nie widzę/);
 });
 test('fallback no longer lectures about classifier or intent', () => {

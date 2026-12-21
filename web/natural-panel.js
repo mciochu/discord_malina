@@ -1,3 +1,5 @@
+import { gameFactStats } from './brain-game-facts.js';
+import { topicStats } from './brain-topics.js';
 import { input, select } from './common.js';
 import { brainStats, planDialogue, chooseReply, address } from './brain.js';
 import { helpPlan, helpAnswer, helpStats } from './brain-help.js';
@@ -281,6 +283,9 @@ export function naturalView(ctx) {
             'Malina, dogryź mi',
             'Malina, wyzywam cię na pojedynek',
             'Malina, lubisz anime?',
+            'Malina, jakie materiały potrzebuje Furina?',
+            'Malina, ile gwiazdek ma broń The Catch?',
+            'Malina, co oznacza snapshot?',
             'Malina, czy uczysz się z rozmów?',
             'Co to jest pity?',
           ]
@@ -419,6 +424,12 @@ export function naturalView(ctx) {
         ' intencji · ' +
         brainStats.examples +
         ' przykładów · ' +
+        gameFactStats.questions +
+        ' sformułowań pytań o dane gry i ' +
+        topicStats.questions +
+        ' pytań o ' +
+        topicStats.topics +
+        ' pojęć. ' +
         brainStats.replies +
         ' gotowych odpowiedzi rozmownych + ' +
         brainStats.composed +

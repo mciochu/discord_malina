@@ -1,5 +1,7 @@
 // Local, read-only question answering. Match a subject and the requested
 // information separately. No guessed inventory, current banners or character lore.
+import { gameFactTurn } from './brain-game-facts.js';
+import { topicTurn } from './brain-topics.js';
 import { fold, character, catalogLine } from './natural.js';
 const clean = (x) =>
   fold(x)
@@ -111,9 +113,23 @@ const talentRegions = {
   liyue: ['Prosperity', 'Diligence', 'Gold'],
   inazuma: ['Transience', 'Elegance', 'Light'],
   sumeru: ['Admonition', 'Ingenuity', 'Praxis'],
+  fontaine: ['Equity', 'Justice', 'Order'],
+  natlan: ['Contention', 'Kindling', 'Conflict'],
+  'nod-krai': ['Moonlight', 'Elysium', 'Vagrancy'],
+  snezhnaya: ['Charity', 'Fortitude', 'Glory'],
 };
-export function talentDay(region, now = Date.now(), server = 'eu') {
-  const groups = talentRegions[region];
+const weaponRegions = {
+  mondstadt: ['Decarabian', 'Boreal Wolf', 'Dandelion Gladiator'],
+  liyue: ['Guyun', 'Mist Veiled Elixir', 'Aerosiderite'],
+  inazuma: ['Distant Sea', 'Narukami', 'Mask'],
+  sumeru: ['Forest Dew', 'Oasis Garden', 'Scorching Might'],
+  fontaine: ['Ancient Chord', 'Pure Sacred Dewdrop', 'Pristine Sea'],
+  natlan: ['Blazing Sacrificial Heart', 'Sacred Lord', 'Night-Wind'],
+  'nod-krai': ['Artful Device', 'Long Night Flint', 'Far-North Scions'],
+  snezhnaya: ['Pale Star Army', 'Cellared Spiritual Nectar', 'Frost Emperor'],
+};
+export function talentDay(region, now = Date.now(), server = 'eu', kind = 'talents') {
+  const groups = (kind === 'weapons' ? weaponRegions : talentRegions)[region];
   if (!groups) return null;
   const offset = server === 'asia' ? 8 : server === 'america' ? -5 : 1;
   // Convert to server day, subtract 04:00 reset boundary.
@@ -121,7 +137,18 @@ export function talentDay(region, now = Date.now(), server = 'eu') {
   return { day: dayNames[day], materials: day === 0 ? groups : [groups[(day - 1) % 3]], server };
 }
 function regionFrom(s) {
-  return Object.keys(talentRegions).find((r) => new RegExp('\\b' + r + '\\b').test(s));
+  const aliases = {
+    mondstadt: /\bmondstadt\w*\b/,
+    liyue: /\bliyue\b/,
+    inazuma: /\binazum\w*\b/,
+    sumeru: /\bsumeru\b/,
+    fontaine: /\bfontaine\b/,
+    natlan: /\bnatlan\w*\b/,
+    'nod-krai': /\b(?:nod krai|nodkrai|nod kraju|nod kraj)\b/,
+    snezhnaya: /\b(?:snezhnay\w*|snieznaj\w*|sniezn\w*|snezhnaya)\b/,
+  };
+  const found = Object.entries(aliases).filter(([, r]) => r.test(s));
+  return found.length === 1 ? found[0][0] : null;
 }
 function serverFrom(s) {
   return /\b(?:asia|azja|azji)\b/.test(s)
@@ -130,28 +157,78 @@ function serverFrom(s) {
       ? 'america'
       : 'eu';
 }
-function talentReply(region, s, now) {
-  const d = talentDay(region, now, serverFrom(s));
+function talentReply(region, s, now, kind = 'talents') {
+  const d = talentDay(region, now, serverFrom(s), kind);
   const name = region[0].toUpperCase() + region.slice(1);
   return reply(
-    'talents',
+    kind,
     'Dzień serwera ' +
       d.server.toUpperCase() +
       ': ' +
       d.day +
       '. ' +
       name +
-      ' — książki talentów: ' +
+      (kind === 'weapons' ? ' — serie materiałów awansu broni: ' : ' — książki talentów: ') +
       d.materials.join(', ') +
-      '. Sprawdź dostępność w domenie przed wydaniem żywicy.'
+      '. Sprawdź dostępność w domenie przed wydaniem żywicy.',
+    null,
+    { knowledgeRegion: region }
   );
 }
 export function knowledgeTurn(text, previous = {}, rows = [], now = Date.now()) {
   const raw = String(text ?? '').trim();
   if (!raw || raw.length > 240 || /[\r\n<@#]|https?:\/\/|^>|^`/.test(raw)) return null;
+  const specific = gameFactTurn(raw, previous, rows);
+  if (specific) return specific;
+  const topic = topicTurn(raw, previous);
+  if (topic) return topic;
   const s = clean(raw)
     .replace(/\b(?:wog[oó]+le|wogle)\b/g, 'w ogole')
     .replace(/^(?:(?:a|to|no|dobra|okej|ok) )+/, '');
+  if (
+    /^(?:co nowego w genshinie|jakie sa najnowsze wiadomosci z genshina|pokaz najnowsze newsy|aktualne newsy|co nowego w grze|jakie sa najnowsze informacje o genshinie)$/.test(
+      s
+    )
+  )
+    return {
+      intent: 'live-news',
+      newsKind: 'news',
+      reply: 'Sprawdzę najnowsze oficjalne komunikaty HoYoverse.',
+      next: null,
+    };
+  if (
+    /^(?:jakie sa (?:aktualne |obecne |teraz )?banery|co jest na banerach|kto jest teraz na banerze|jakie postacie sa na banerze|pokaz aktualne banery)$/.test(
+      s
+    )
+  )
+    return {
+      intent: 'live-news',
+      newsKind: 'banners',
+      reply: 'Sprawdzę oficjalne ogłoszenia banerów; terminy zależą od serwera.',
+      next: null,
+    };
+  if (
+    /^(?:jakie sa (?:aktualne |obecne |teraz )?(?:eventy|wydarzenia)|co jest teraz za event|jakie eventy trwaja|pokaz aktualne wydarzenia)$/.test(
+      s
+    )
+  )
+    return {
+      intent: 'live-news',
+      newsKind: 'events',
+      reply: 'Sprawdzę komunikaty o wydarzeniach.',
+      next: null,
+    };
+  if (
+    /^(?:jakie sa (?:aktualne |obecne )?kody|masz (?:jakies |aktualne )?kody|kody na primogemy|pokaz aktualne kody|daj kody na primogemy)$/.test(
+      s
+    )
+  )
+    return {
+      intent: 'live-news',
+      newsKind: 'codes',
+      reply: 'Sprawdzę zatwierdzoną listę kodów społeczności.',
+      next: null,
+    };
   if (/\b(?:nie|nigdy)\b/.test(s) && !/^nie (?:rozumiem|wiem)\b/.test(s)) return null;
   if (
     /^(?:co|czego|jakie pytania|jakie tematy) (?:ty )?(?:(?:twoj silnik|twoj mozg) )?(?:rozpoznajesz|rozpoznaje|rozumiesz)(?: w ogole)?$/.test(
@@ -190,34 +267,61 @@ export function knowledgeTurn(text, previous = {}, rows = [], now = Date.now()) 
       'Talenty, materiały do broni, artefakty czy bossowie? Podaj też region lub nazwę domeny, a nie będę zgadywać.',
       'drop-kind'
     );
-  const region = regionFrom(s);
+  const region = regionFrom(s) ?? previous.knowledgeRegion;
   const wantsTalent = /\b(?:talent\w*|ksiazk\w*)\b/.test(s);
-  if ((previous.await === 'drop-region' || wantsTalent) && region) return talentReply(region, s, now);
-  if (previous.await === 'drop-kind' || previous.await === 'drop-region') {
+  const wantsWeapon = /\b(?:broni|bron|weapon)\b/.test(s);
+  const scheduleQuestion = /\b(?:dzis|dzisiaj|drop\w*|farm\w*|harmonogram|kiedy|domen\w*)\b/.test(s);
+  if (
+    region &&
+    (previous.await === 'drop-weapon-region' ||
+      (wantsWeapon && scheduleQuestion) ||
+      (previous.await === 'drop-kind' && wantsWeapon))
+  )
+    return talentReply(region, s, now, 'weapons');
+  if (
+    region &&
+    (previous.await === 'drop-region' ||
+      (wantsTalent && scheduleQuestion) ||
+      (previous.await === 'drop-kind' && wantsTalent))
+  )
+    return talentReply(region, s, now);
+  if (wantsTalent && scheduleQuestion && !region)
+    return reply(
+      'talents',
+      'Który region? Mam harmonogram ośmiu regionów, od Mondstadt po Snezhnayę.',
+      'drop-region'
+    );
+  if (wantsWeapon && scheduleQuestion && !region)
+    return reply(
+      'weapons',
+      'Który region? Mam harmonogram materiałów awansu broni dla ośmiu regionów.',
+      'drop-weapon-region'
+    );
+  if (['drop-kind', 'drop-region', 'drop-weapon-region'].includes(previous.await)) {
     if (previous.await === 'drop-kind' && region)
       return reply(
         'drop',
         'Chodzi o książki talentów czy materiały broni w ' + region + '? Podaj rodzaj nagrody.',
-        'drop-kind'
+        'drop-kind',
+        { knowledgeRegion: region }
       );
 
     if (/^(?:talent\w*|ksiazk\w*)(?: .*)?$/.test(s))
       return reply(
         'talents',
-        'Który region? Mam harmonogram Mondstadt, Liyue, Inazumy i Sumeru.',
+        'Który region? Mam harmonogram ośmiu regionów: Mondstadt, Liyue, Inazuma, Sumeru, Fontaine, Natlan, Nod-Krai i Snezhnaya.',
         'drop-region'
       );
     if (/^(?:bron|broni|materialy do broni)$/.test(s))
-      return reply('weapons', 'Podaj nazwę materiału. Nie mam kompletnego aktualnego katalogu dropów broni.');
+      return reply(
+        'weapons',
+        'Który region? Podam dzisiejsze serie materiałów awansu broni.',
+        'drop-weapon-region'
+      );
     if (/^(?:artefakt\w*|boss\w*)$/.test(s))
       return reply(
         'artifacts',
         'Tutaj potrzebuję nazwy domeny lub bossa. Ich nagrody nie są jedną wspólną dzienną pulą.'
-      );
-    if (/^(?:fontaine|natlan|nod krai|snezhnaya|snieznaja)$/.test(s))
-      return reply(
-        'talents',
-        'Nie mam jeszcze zweryfikowanego harmonogramu tego regionu. Sprawdź opis domeny w grze, żeby nie zmarnować żywicy.'
       );
   }
   // Exact named character lookup from the existing synchronized Enka catalog.
