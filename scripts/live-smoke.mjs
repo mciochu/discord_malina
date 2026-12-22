@@ -280,7 +280,8 @@ try {
     assert.equal(await b.$('.round'), null);
     assert.equal(await b.$eval('#jump', (e) => e.getAttribute('href')), '#queue');
     assert.equal(await b.$eval('#queue #waiting', (e) => e.textContent), '1');
-    assert.equal(await b.$eval('#upcoming', (e) => e.textContent.includes('Host')), false);
+    assert.match(await b.$eval('#upcoming .requester-line', (e) => e.textContent), /Dodał: Host · WWW/);
+    assert.match(await b.$eval('#current .requester-line', (e) => e.textContent), /Dodał: Host/);
     assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (process.env.MALINA_SHOTS)
       await b.screenshot({ path: process.env.MALINA_SHOTS + '/live-public.png', fullPage: true });
@@ -292,6 +293,11 @@ try {
     await add(b, 'dQw4w9WgXcQ');
     await a.waitForFunction(() => document.querySelector('#waiting').textContent === '2');
     assert.ok(await a.$eval('#upcoming', (el) => el.textContent.includes('Listener')));
+    await b.waitForFunction(() =>
+      [...document.querySelectorAll('#upcoming .requester-line')].some((x) =>
+        x.textContent.includes('Dodał: Listener · WWW')
+      )
+    );
     assert.equal(await b.$eval('#count', (e) => e.textContent), '3');
     await a.click('.controls .icon');
     await b.waitForFunction(() => document.querySelector('#count').textContent === '2');

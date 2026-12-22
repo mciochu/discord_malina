@@ -1097,3 +1097,18 @@ button[aria-pressed='true'][aria-disabled='true'] {
     white-space: normal;
   }
 }
+
+/* Requester is a quiet secondary line, distinct from the YouTube creator. */
+.details .requester-line {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.requester-name {
+  color: #e7adb9;
+  font-weight: 550;
+}
+.requester-source {
+  color: var(--muted);
+}

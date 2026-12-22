@@ -635,6 +635,7 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
     'artist',
     'duration',
     'id',
+    'name',
     'source',
     'title',
     'video',
@@ -660,7 +661,10 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
   assert.equal(current.queue.length, 1);
   assert.equal(current.queue[0].source, 'web');
   assert.notEqual(current.queue[0].id, current.current.id);
-  assert.ok(!JSON.stringify(current).includes('Guest'));
+  assert.equal(current.queue[0].name, 'Guest');
+  assert.ok(!JSON.stringify(current).includes('spoof'));
+  assert.ok(!JSON.stringify(current).includes(user));
+  assert.equal(current.queue[0].owner, undefined);
   grant = true;
   assert.equal((await call(auth, { op: 'init', guild })).status, 403);
   assert.equal((await call('/api/session')).body.loggedIn, false);

@@ -587,21 +587,31 @@ function songRows(items, type) {
     const sourceName = { tiktok: 'TikTok', web: 'WWW', discord: 'Discord', playlist: L('playlist') }[
       x.source
     ];
+    const requester = x.source !== 'playlist' && x.name;
     const sub = [
       x.artist,
-      x.name,
-      sourceName,
+      !requester && sourceName,
       x.skip && t('Pominięto', 'Skipped'),
       x.ended && moment(x.ended),
     ]
       .filter(Boolean)
       .join(' · ');
+    const byline = requester
+      ? node(
+          'p',
+          'requester-line',
+          node('span', 'requester-label', t('Dodał: ', 'Added by: ')),
+          node('span', 'requester-name', x.name),
+          sourceName ? node('span', 'requester-source', ' · ' + sourceName) : null
+        )
+      : null;
+    if (byline) byline.title = t('Dodał: ', 'Added by: ') + x.name + (sourceName ? ' · ' + sourceName : '');
     const item = node(
       'div',
       'song',
       q && node('span', 'rank', String(i + 1)),
       thumb(x),
-      node('div', 'details', node('strong', '', x.title), p(sub)),
+      node('div', 'details', node('strong', '', x.title), p(sub), byline),
       node('div', 'duration', clock(x.duration), q && node('small', '', '~' + clock(eta))),
       actions.childElementCount > 0 && actions
     );

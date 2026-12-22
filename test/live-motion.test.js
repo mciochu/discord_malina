@@ -359,3 +359,30 @@ test('blocking a selected Discord account covers Discord and WWW, but not unrela
   assert.equal(r.pending.length, 1);
   assert.equal(s.state(r, 'admin').blocks.user[0].label, 'Discord viewer');
 });
+
+test('public current and queue show saved requester display names but no account identifiers', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({ tiktok: true, discord: true, channel, cooldown: 0, duplicates: false });
+  await add('first', { ...web, name: 'Viewer' });
+  await add('second', { ...tiktok, name: 'TikTokFan' });
+  await add('third', { ...discord, name: 'DiscordFan' });
+  await add('fourth', { ...web, name: web.id });
+  const p = s.state(r, 'public');
+  assert.equal(p.current.name, 'Viewer');
+  assert.deepEqual(
+    p.queue.map((x) => x.name),
+    ['TikTokFan', 'DiscordFan', '']
+  );
+  for (const x of [p.current, ...p.queue]) assert.equal(x.owner, undefined);
+  assert.ok(!JSON.stringify(p).includes(web.id));
+  r.queue.push({
+    id: 'playlist',
+    video: 'test',
+    title: 'Test',
+    artist: 'Artist',
+    duration: 30,
+    source: 'playlist',
+    name: 'Private playlist',
+  });
+  assert.equal(s.state(r, 'public').queue.at(-1).name, '');
+});

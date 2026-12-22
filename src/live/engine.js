@@ -32,14 +32,29 @@ const clean = (t) => {
   const { owner, ...data } = t;
   return data;
 };
-const publicTrack = ({ id, video, title, artist, duration, source }) => ({
-  id,
-  video,
-  title,
-  artist,
-  duration,
-  source,
-});
+// Public viewers see only the saved display name, never the account key or private playlist name.
+const publicTrack = ({ id, video, title, artist, duration, source, name, owner }) => {
+  const display =
+    typeof name === 'string'
+      ? name
+          .replace(/[\x00-\x1f\x7f]/g, ' ')
+          .trim()
+          .slice(0, 100)
+      : '';
+  const requester =
+    source !== 'playlist' &&
+    display &&
+    !/^\d{16,}$/.test(display) &&
+    display !== owner &&
+    display !==
+      String(owner || '')
+        .split(':')
+        .slice(1)
+        .join(':')
+      ? display
+      : '';
+  return { id, video, title, artist, duration, source, name: requester };
+};
 const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
 const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
