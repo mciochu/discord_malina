@@ -6,13 +6,17 @@ const { WebSocketServer } = createRequire(new URL('./provider/package.json', imp
 const overlayKinds = ['chat', 'now', 'queue', 'alert'];
 import { readBody, Expiring, random, snowflake, requireThat, Failure } from '../policy.js';
 import { arrange } from '../channel-order.js';
-import { engine } from './engine.js';
+import { engine, overlayToken } from './engine.js';
 import { check } from './youtube.js';
 import { password } from './store.js';
 const documents = ['/live', '/listen', '/overlay', '/song-request'];
 const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css', 'overlay.js', 'overlay.css'];
-export const liveAsset = (path) => documents.includes(path) || resources.includes(path.slice(1));
+const sourcePath =
+  /^\/overlay\/(tiktok|obs)\/(now|queue|chat|alert)\/[\w-]{36}\/[\w-]{43}(?:\/(?:green|test|green-test))?\/?$/;
+export const liveAsset = (path) =>
+  sourcePath.test(path) || documents.includes(path) || resources.includes(path.slice(1));
 export async function serve(req, res, path, headers) {
+  if (sourcePath.test(path)) path = '/overlay';
   const file = path === '/overlay' ? 'overlay.html' : documents.includes(path) ? 'live.html' : path.slice(1);
   const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : 'text/css';
   const h = { ...headers, 'Content-Type': type + '; charset=utf-8' };
@@ -28,7 +32,7 @@ export async function serve(req, res, path, headers) {
     h['Content-Security-Policy'] = headers['Content-Security-Policy']
       .replace("img-src 'self'", "img-src 'self' https://i.ytimg.com")
       .replace("connect-src 'self'", "connect-src 'self' wss://" + req.headers.host)
-      .replace("frame-ancestors 'none'", "frame-ancestors *");
+      .replace("frame-ancestors 'none'", 'frame-ancestors *');
   }
   const data = await readFile(new URL('../../web/' + file, import.meta.url));
   res.writeHead(200, h);
@@ -60,48 +64,74 @@ export function liveService(options) {
   const ipc = options.gid ? bridge(core, '/run/malina-live/panel.sock', options.gid) : null;
   let hashing = 0;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
+  const permitted = (r, b) => r.overlay === b.token || overlayToken(r, b.kind) === b.token;
   function overlayAccess(b) {
-    check(b && typeof b.room === 'string' && typeof b.token === 'string' &&
-      overlayKinds.includes(b.kind), 'denied');
+    check(
+      b && typeof b.room === 'string' && typeof b.token === 'string' && overlayKinds.includes(b.kind),
+      'denied'
+    );
     const r = core.room(b.room);
-    check(r.overlay === b.token, 'denied');
+    check(permitted(r, b), 'denied');
     return r;
   }
   function attach(server) {
     const host = new URL(options.origin).host;
     server.on('upgrade', (req, socket, head) => {
       try {
-        requireThat(req.url === '/api/live/overlay-ws' && req.headers.host === host &&
-          req.headers.origin === options.origin && sockets.clients.size < 128, 403);
+        requireThat(
+          req.url === '/api/live/overlay-ws' &&
+            req.headers.host === host &&
+            req.headers.origin === options.origin &&
+            sockets.clients.size < 128,
+          403
+        );
         limits.hit('overlay-ws:' + (req.headers['x-real-ip'] || req.socket.remoteAddress), 30);
         sockets.handleUpgrade(req, socket, head, (ws) => {
-          let off, interval, authorized = false, alive = true;
+          let off,
+            interval,
+            authorized = false,
+            alive = true;
           const deadline = setTimeout(() => ws.terminate(), 5000);
           deadline.unref();
           ws.on('error', () => ws.terminate());
-          ws.once('close', () => { clearTimeout(deadline); clearInterval(interval); off?.(); });
-          ws.on('pong', () => { alive = true; });
+          ws.once('close', () => {
+            clearTimeout(deadline);
+            clearInterval(interval);
+            off?.();
+          });
+          ws.on('pong', () => {
+            alive = true;
+          });
           ws.on('message', (raw, binary) => {
             if (authorized || binary) return ws.close(1008, 'read only');
             try {
-              const b = JSON.parse(raw.toString()), r = overlayAccess(b);
-              const valid = () => r.overlay === b.token;
+              const b = JSON.parse(raw.toString()),
+                r = overlayAccess(b);
+              check(!b.op || ['snapshot', 'stream'].includes(b.op), 'denied');
+              const valid = () => permitted(r, b);
               authorized = true;
               clearTimeout(deadline);
-              off = core.subscribe(r, { kind: b.kind, valid,
+              off = core.subscribe(r, {
+                kind: b.kind,
+                valid,
                 write(frame) {
                   if (ws.readyState !== 1 || ws.bufferedAmount > 128000) return ws.terminate();
                   if (frame.startsWith('data: ')) ws.send(frame.slice(6).trim());
                 },
-                stop: () => ws.close(1008, 'revoked')
+                stop: () => ws.close(1008, 'revoked'),
               });
               interval = setInterval(() => {
                 if (!valid()) return ws.close(1008, 'revoked');
                 if (!alive) return ws.terminate();
-                alive = false; ws.ping();
+                alive = false;
+                ws.ping();
+                // Native pings are invisible to browser JS. Let it detect half-open streams too.
+                if (ws.bufferedAmount < 128000) ws.send('{"type":"heartbeat"}');
               }, 15000);
               interval.unref();
-            } catch { ws.close(1008, 'denied'); }
+            } catch {
+              ws.close(1008, 'denied');
+            }
           });
         });
       } catch {
@@ -115,7 +145,11 @@ export function liveService(options) {
       if (path === '/api/live/overlay' && req.method === 'GET') {
         const q = new URL(req.url, options.origin).searchParams;
         const auth = req.headers.authorization || '';
-        const b = { room: q.get('room'), kind: q.get('kind'), token: auth.startsWith('Bearer ') ? auth.slice(7) : '' };
+        const b = {
+          room: q.get('room'),
+          kind: q.get('kind'),
+          token: auth.startsWith('Bearer ') ? auth.slice(7) : '',
+        };
         const r = overlayAccess(b);
         return send(res, 200, core.state(r, b.kind));
       }
@@ -181,7 +215,7 @@ export function liveService(options) {
       } else if (path === '/api/live/overlay') {
         r = overlayAccess(b);
         kind = b.kind;
-        valid = () => r.overlay === b.token;
+        valid = () => permitted(r, b);
         if (b.op === 'snapshot') return send(res, 200, core.state(r, kind));
         check(b.op === 'stream' && valid(), 'denied');
       } else throw new Failure(404);

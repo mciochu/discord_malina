@@ -289,6 +289,20 @@ try {
     const overlay = await tab(640);
     await overlay.goto(src);
     await overlay.waitForSelector('.overlaybox');
+    assert.ok(src.includes('/overlay/tiktok/now/'));
+    await a.evaluate(() =>
+      Array.from(document.querySelectorAll('button'))
+        .find((b) => b.textContent === 'Test Overlay')
+        .click()
+    );
+    await overlay.waitForFunction(() => document.body.textContent.includes('Test Overlay'));
+    assert.ok(await a.$eval('.track', (e) => e.textContent.includes('dQw4')));
+    await overlay.goto(src + '/green-test');
+    await overlay.waitForFunction(() => document.querySelector('#status').textContent.includes('Connected'));
+    assert.equal(
+      await overlay.evaluate(() => getComputedStyle(document.body).backgroundColor),
+      'rgb(0, 255, 0)'
+    );
     await Promise.all([b.waitForNavigation(), b.click('#account button')]);
     await b.waitForSelector('#sign-in a', { visible: true });
     assert.equal(await b.$eval('#request', (e) => e.hidden), true);

@@ -39,9 +39,17 @@ Uruchom npm ci, następnie npm ci --prefix src/live/provider --ignore-scripts i 
 
 Wydanie korzysta ze skryptów panel-release.sh i commands-release.sh w trybach stage oraz activate na gałęzi malina/panel-preview. Pierwszy uruchamiaj dla panelu, drugi dla usługi komend. Przed aktywacją sprawdź stan obu wersji i zgodność identyfikatora Git. Nie kopiuj baz ani sekretów do katalogu wydania.
 
-### Nakładki (TikTok LIVE Studio / OBS)
-- W panelu **Nakładki** skopiuj pełny adres HTTPS. Link ma token tylko do odczytu i nie wymaga sesji Discorda. Stare linki z tokenem po znaku # nadal działają. Nowe linki zawierają token jako parametr (nie udostępniaj ich publicznie).
-- W LIVE Studio wybierz **Add source → Link**, ręcznie wpisz rozdzielczość 640 × 360 i przenieś warstwę nad obraz gry. Nakładki są bezgłośne.
-- Użyj **Test nakładki** z panelu: pokazuje próbkę przy pustej kolejce, rozmiar i status połączenia. Publiczny /overlay?kind=now&test=1 pokazuje tylko przykładową grafikę, bez danych pokoju. **Chroma Key** wymusza zielone tło, zwykła nakładka pozostaje przezroczysta.
-- Dedykowana strona używa prostego HTML/CSS/JS, WSS i awaryjnych odczytów HTTPS co 4 sekundy. Token można unieważnić z panelu. Dotychczasowy SSE pozostaje dla innych stron.
-- Adres HTTP musi przekierowywać na HTTPS z pełnym URI, włącznie z parametrami. Zastosuj zmianę w aktywnym Caddyfile po walidacji.
+## Źródła Link i Browser Source
+
+W zakładce Nakładki wybierz TikTok LIVE Studio lub OBS oraz przezroczystość albo Chroma Key. Skopiuj pełny adres HTTPS dla konkretnej nakładki. Każdy nowy link pozwala odczytać tylko jeden rodzaj danych. Starsze linki pozostają ważne do unieważnienia.
+
+| Źródło | Wymiary | Kiedy widać treść |
+| --- | --- | --- |
+| Teraz gra | 640 × 140 | Po wybraniu utworu |
+| Kolejka | 640 × 420 | Gdy kolejny utwór czeka |
+| Nowe zamówienie | 640 × 140 | Przez 6,5 s od przyjęcia |
+| Czat | 480 × 420 | Po odebraniu komentarzy |
+
+W TikTok LIVE Studio wybierz Dodaj źródło → Link, w OBS wybierz Źródła → Przeglądarka. Wklej adres i ustaw szerokość oraz wysokość według tabeli. Dla zielonego tła włącz filtr Chroma Key z kolorem #00FF00. Aby sprawdzić połączenie w aplikacji, wklej adres diagnostyczny, po teście przywróć zwykły. Przycisk Test Overlay pokazuje próbkę we wszystkich podłączonych źródłach przez 12 sekund, także podczas transmisji.
+
+Zwykły link HTTPS nie wymaga logowania ani klikania. W wariancie TikTok widać komunikat oczekiwania na brakujące utwory lub czat. Alert po wygaśnięciu i puste źródła OBS pozostają przezroczyste. Diagnostyka pokazuje przykład nawet bez transmisji. Status Connected przy WSS lub HTTPS polling potwierdza pobieranie prawdziwego stanu. Tryb Demo only oznacza wyłącznie próbę renderowania. Stare linki z tokenem po # lub w parametrze token działają do unieważnienia, ale do TikToka zalecamy nowy adres ze ścieżką. Nie publikuj adresów z tokenami.

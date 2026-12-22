@@ -864,25 +864,86 @@ async function loadLists(last = false) {
 }
 function overlays() {
   const f = form(['color', 'opacity', 'scale']);
+  const sources = node('div', 'stack');
+  const help = {
+    now: t('Bieżący utwór i wykonawca.', 'Current song and artist.'),
+    queue: t('Do pięciu kolejnych utworów.', 'Up to five upcoming songs.'),
+    alert: t(
+      'Alert pojawia się na 6,5 s po przyjęciu utworu.',
+      'Appears for 6.5 s after a track is accepted.'
+    ),
+    chat: t('Sześć ostatnich wiadomości z transmisji TikTok.', 'The last six TikTok LIVE messages.'),
+  };
+  const mode = select(
+    [
+      { id: 'tiktok', name: 'TikTok LIVE Studio' },
+      { id: 'obs', name: 'OBS Browser Source' },
+    ],
+    'tiktok',
+    refreshLinks
+  );
+  const bg = select(
+    [
+      { id: '', name: t('Przezroczyste', 'Transparent') },
+      { id: 'green', name: 'Chroma Key • #00FF00' },
+    ],
+    '',
+    refreshLinks
+  );
+  function refreshLinks() {
+    sources.replaceChildren(
+      ...Object.entries({ now: '640 × 140', queue: '640 × 420', alert: '640 × 140', chat: '480 × 420' }).map(
+        ([k, size]) => {
+          const base =
+            location.origin + '/overlay/' + mode.value + '/' + k + '/' + room + '/' + state.overlayTokens[k];
+          const live = base + (bg.value ? '/green' : '');
+          const test = base + (bg.value ? '/green-test' : '/test');
+          return box(
+            row(title(L(k)), badge(size)),
+            p(help[k]),
+            p(
+              (mode.value === 'tiktok' ? 'TikTok LIVE Studio → Link' : 'OBS → Browser Source') +
+                t(' • Wklej URL i wpisz wymiary ręcznie. ', ' • Paste URL and set size manually. ') +
+                size
+            ),
+            copy(live),
+            row(link(t('Podgląd', 'Preview'), live, true), link(t('Diagnostyka', 'Diagnostics'), test, true)),
+            node('details', '', node('summary', '', t('Adres diagnostyczny', 'Diagnostic URL')), copy(test))
+          );
+        }
+      )
+    );
+  }
+  refreshLinks();
   return node(
     'div',
     'stack',
     box(
       title('OBS • TikTok LIVE Studio'),
+      row(field(t('Źródło', 'Source'), mode), field(t('Tło', 'Background'), bg)),
       p(
         t(
-          'W TikTok LIVE Studio wybierz Add source → Link i ustaw ręcznie 640 × 360. Linki HTTPS działają bez logowania; są poufne. Nakładki są bezgłośne. Test pokazuje status nawet przy pustej kolejce.',
-          'In TikTok LIVE Studio choose Add source → Link and set 640 × 360 manually. HTTPS links require no sign-in; keep them private. Overlays are silent. Test shows status even when the queue is empty.'
+          'Umieść źródło nad grą i wklej pełny, prywatny link HTTPS. Przy zielonym tle włącz filtr Chroma Key. Jeśli nic nie widać, wklej adres diagnostyczny do tego samego źródła. Po teście przywróć zwykły adres.',
+          'Place the source above the game and paste the full private HTTPS URL. Use Chroma Key for green. For troubleshooting, use the diagnostic URL in the same source, then restore the normal one.'
         )
       ),
-      ...['now', 'queue', 'alert', 'chat'].flatMap((kind) => [
-        small(L(kind)),
-        copy(url('overlay', { kind, id: room, token: state.overlay })),
-        row(
-          link(t('Test nakładki', 'Test overlay'), url('overlay', { kind, id: room, token: state.overlay, test: 1 }), true),
-          link('Chroma Key', url('overlay', { kind, id: room, token: state.overlay, bg: 'green' }), true)
-        ),
-      ]),
+      button(
+        'Test Overlay',
+        async () => {
+          if (await act('testOverlay'))
+            notify(t('Test wszystkich nakładek przez 12 s', 'Testing all overlays for 12 s'));
+        },
+        'primary'
+      ),
+      p(
+        t(
+          'Test pokazuje przykładową piosenkę i czat na wszystkich źródłach przez 12 s. Widzowie też to zobaczą. Muzyka i kolejka pozostaną bez zmian.',
+          'Test overlays show a sample song and chat for 12 s on all sources, visible to viewers. Playback and queue are unaffected.'
+        )
+      )
+    ),
+    sources,
+    box(
       f.grid,
       row(
         save(f.read),

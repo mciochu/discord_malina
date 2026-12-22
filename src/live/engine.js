@@ -1,3 +1,9 @@
+import { createHmac } from 'node:crypto';
+export function overlayToken(r, kind) {
+  return createHmac('sha256', r.overlay)
+    .update(r.id + '/' + kind)
+    .digest('base64url');
+}
 import { refreshTracks, updateTracks } from './refresh.js';
 import { communityGuild } from '../../web/genshin-channels.js';
 import { Expiring, random } from '../policy.js';
@@ -138,11 +144,31 @@ export function engine({
       server: now(),
       lang: c.lang,
     };
+    if (d.testUntil > now() && ['chat', 'now', 'queue', 'alert'].includes(kind)) {
+      const song = { title: 'Malina LIVE • Test Overlay', artist: 'Demo', name: 'Malina', duration: 180 };
+      return {
+        lang: c.lang,
+        color: c.color,
+        scale: c.scale,
+        opacity: c.opacity,
+        server: now(),
+        demo: true,
+        demoUntil: d.testUntil,
+        current: song,
+        queue: [song],
+        alert: { song, at: now() },
+        chat: [{ name: 'Malina', text: 'Test Overlay • OK' }],
+      };
+    }
     if (kind === 'chat')
       return { lang: c.lang, chat: d.chat.slice(-6), color: c.color, scale: c.scale, opacity: c.opacity };
     if (kind === 'queue' || kind === 'now' || kind === 'alert')
       return {
-        ...base,
+        lang: c.lang,
+        server: base.server,
+        ...(kind === 'now'
+          ? { current: base.current, playing: base.playing, anchor: base.anchor, offset: base.offset }
+          : {}),
         queue: kind === 'queue' ? r.queue.slice(0, 5).map(clean) : [],
         ...(kind === 'alert' ? { alert: d.alert && now() - d.alert.at < 6500 ? d.alert : null } : {}),
         color: c.color,
@@ -176,6 +202,9 @@ export function engine({
       config: c,
       invite: r.invite,
       overlay: r.overlay,
+      overlayTokens: Object.fromEntries(
+        ['chat', 'now', 'queue', 'alert'].map((k) => [k, overlayToken(r, k)])
+      ),
       locked: !!r.pass,
       keys: { youtube: !!key(r.guild, 'youtube'), euler: !!key(r.guild, 'euler') },
       pending: r.pending,
@@ -355,6 +384,11 @@ export function engine({
     check(b.op !== 'new', 'denied');
     const r = room(b.room, guild),
       d = rt.get(r.id);
+    if (b.op === 'testOverlay') {
+      d.testUntil = now() + 12000;
+      send(r, 'state');
+      return { ok: true };
+    }
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
     if (b.op === 'retry') {
       if (['checking', 'connecting', 'connected'].includes(d.state)) return {};
@@ -456,6 +490,10 @@ export function engine({
       }
       if (r.playing && r.anchor + (r.current.duration - r.offset) * 1000 <= now()) {
         commit(r, () => tick(r, now()));
+        d.dirty = true;
+      }
+      if (d.testUntil && d.testUntil <= now()) {
+        d.testUntil = 0;
         d.dirty = true;
       }
       if (d.dirty) {
