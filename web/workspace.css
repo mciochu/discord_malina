@@ -1109,6 +1109,14 @@
   min-height: 46px;
   max-width: 300px;
 }
+.auth-shell .song-entry {
+  color: #ff9aaf;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  padding: 8px 0;
+}
+.auth-shell .song-entry:hover { text-decoration: underline; }
 .auth-shell .discord {
   width: 23px;
   height: 20px;

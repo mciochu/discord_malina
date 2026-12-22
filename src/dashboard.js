@@ -91,7 +91,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
     requireThat(user.refresh, 401);
     if (!refreshing.has(sid)) {
       const pending = (async () => {
-        const next = await oauth.refresh(user.refresh);
+        const next = await oauth.refresh(user.refresh, user.listenerOnly);
         if (!valid(sid, user)) {
           await oauth
             .revoke(next.refresh || next.access, next.refresh ? 'refresh_token' : 'access_token')
@@ -119,12 +119,16 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
       try {
         requireThat(req.headers.host === host && req.url.startsWith('/') && !req.url.startsWith('//'), 403);
         const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
-        limits.hit('ip:' + ip, 140);
         const url = new URL(req.url, origin);
         const path = url.pathname;
         const get = req.method === 'GET';
         const head = req.method === 'HEAD';
         const post = req.method === 'POST';
+        // Loading the studio and public player on the same connection must not exhaust the API budget.
+        const asset = (get || head) && (assets.has(path) || liveAsset(path));
+        limits.hit((asset ? 'asset:' : 'ip:') + ip, 140);
+        if ((get || head) && (path === '/song-request/' || (path === '/listen' && !url.searchParams.get('id'))))
+          return redirect(res, '/song-request');
         if ((get || head) && liveAsset(path)) return await serve(req,res,path,headers);
         requireThat(get || post || (head && assets.has(path)), 405);
         if ((get || head) && assets.has(path)) {
@@ -161,22 +165,24 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           limits.hit('login:' + ip, 10);
           const state = random(),
             nonce = random();
-          const location = oauth.authorize(state);
-          flows.set(nonce, state, 300000);
+          const listenerOnly = url.searchParams.get('next') === 'song-request';
+          const location = oauth.authorize(state, listenerOnly);
+          flows.set(nonce, {state, listenerOnly}, 300000);
           cookie(res, 'oauth', nonce, 300);
           return redirect(res, location);
         }
         if (get && path === '/auth/callback') {
-          const state = flows.take(readCookie(req, 'oauth'));
+          const flow = flows.take(readCookie(req, 'oauth'));
           cookie(res, 'oauth', '', 0);
-          if (!state || url.searchParams.get('state') !== state || url.searchParams.has('error'))
-            return redirect(res, '/?login=failed');
+          const target = flow?.listenerOnly ? '/song-request' : '/';
+          if (!flow || url.searchParams.get('state') !== flow.state || url.searchParams.has('error'))
+            return redirect(res, target + '?login=failed');
           try {
-            const identity = await oauth.exchange(url.searchParams.get('code'));
-            login(identity, identity.ttl);
-            return redirect(res, '/');
+            const identity = await oauth.exchange(url.searchParams.get('code'), flow.listenerOnly);
+            login({...identity, listenerOnly: flow.listenerOnly}, identity.ttl);
+            return redirect(res, target);
           } catch {
-            return redirect(res, '/?login=failed');
+            return redirect(res, target + '?login=failed');
           }
         }
         if (post) {
@@ -188,10 +194,24 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
         }
         if (path.startsWith('/auth/') && path !== '/auth/logout') return send(res, 404, { ok: false });
         if(path.startsWith('/api/live/')){
+          if (get && path === '/api/live/me') {
+            const user = sessions.get(sid);
+            return send(res, 200, user
+              ? {loggedIn: true, username: user.username, csrf: user.csrf}
+              : {loggedIn: false, oauth: oauth.ready()});
+          }
+          async function listener() {
+            const user = sessions.get(sid);
+            requireThat(user && snowflake(user.actor), 401);
+            requireThat(req.headers['x-csrf-token'] === user.csrf && req.headers['content-type'] === 'application/json', 403);
+            await accessFor(sid, user);
+            requireThat(valid(sid, user), 401);
+            return {actor: {source: 'web', id: user.actor, name: user.username}, active: () => valid(sid, user)};
+          }
           async function authenticate(guild) {
             let user=sessions.get(sid);
             requireThat(user,401);
-            requireThat(snowflake(guild)&&req.headers['x-csrf-token']===user.csrf,403);
+            requireThat(!user.listenerOnly&&snowflake(guild)&&req.headers['x-csrf-token']===user.csrf,403);
             const active=()=>valid(sid,user);
             async function refresh(){
               user=await accessFor(sid,sessions.get(sid) || user);
@@ -203,10 +223,10 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
             const view=await refresh();
             return {user,view,active,refresh};
           }
-          return await live.handle({req,res,path,ip,headers,send,cookie,readCookie,authenticate});
+          return await live.handle({req,res,path,ip,headers,send,authenticate,listener});
         }
         let user = sessions.get(sid);
-        if (get && path === '/api/session' && !user)
+        if (get && path === '/api/session' && (!user || user.listenerOnly))
           return send(res, 200, { loggedIn: false, oauth: oauth.ready() });
         requireThat(user, 401);
         if (post)
@@ -222,6 +242,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
             .catch(() => {});
           return send(res, 200, { ok: true });
         }
+        requireThat(!user.listenerOnly, 403);
         user = await accessFor(sid, user);
         const { actor } = user;
         if (get && path === '/api/session') {

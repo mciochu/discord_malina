@@ -12,7 +12,7 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
     }
   }
   const redirect_uri = origin + '/auth/callback';
-  const scope = 'identify guilds';
+  const scope = (listenerOnly) => (listenerOnly ? 'identify' : 'identify guilds');
 
   async function send(path, options, denied = 401) {
     const response = await request(api + path, {
@@ -32,11 +32,13 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
       { method: 'POST', headers: { Authorization: basic(secret) }, body: new URLSearchParams(form) },
       400
     );
-  function validateToken(data) {
+  function validateToken(data, listenerOnly) {
     requireThat(
       typeof data.access_token === 'string' &&
         data.access_token.length > 0 &&
-        scope.split(' ').every((s) => data.scope?.split(' ').includes(s)) &&
+        scope(listenerOnly)
+          .split(' ')
+          .every((s) => data.scope?.split(' ').includes(s)) &&
         Number.isFinite(data.expires_in) &&
         data.expires_in > 60,
       403
@@ -65,17 +67,23 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
   }
   return {
     ready: () => !!secret,
-    authorize(state) {
+    authorize(state, listenerOnly = false) {
       requireThat(secret, 503);
       return (
         'https://discord.com/oauth2/authorize?' +
-        new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri, scope, state })
+        new URLSearchParams({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri,
+          scope: scope(listenerOnly),
+          state,
+        })
       );
     },
-    async exchange(code) {
+    async exchange(code, listenerOnly = false) {
       requireThat(secret && code && code.length <= 512);
       const data = await token({ grant_type: 'authorization_code', code, redirect_uri });
-      validateToken(data);
+      validateToken(data, listenerOnly);
       const user = await get('/users/@me', data.access_token);
       requireThat(snowflake(user.id) && !user.bot, 403);
       return {
@@ -85,7 +93,7 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
         ttl: data.refresh_token ? SESSION_SECONDS : Math.min(data.expires_in - 30, 3600),
       };
     },
-    async refresh(refresh) {
+    async refresh(refresh, listenerOnly = false) {
       requireThat(secret && refresh, 401);
       let data;
       try {
@@ -95,7 +103,7 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
         throw e;
       }
       try {
-        validateToken(data);
+        validateToken(data, listenerOnly);
       } catch {
         throw new Failure(401);
       }

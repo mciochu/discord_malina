@@ -6,14 +6,14 @@ import { arrange } from '../channel-order.js';
 import { engine } from './engine.js';
 import { check } from './youtube.js';
 import { password } from './store.js';
-const documents = ['/live', '/listen', '/overlay'];
+const documents = ['/live', '/listen', '/overlay', '/song-request'];
 const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css'];
 export const liveAsset = (path) => documents.includes(path) || resources.includes(path.slice(1));
 export async function serve(req, res, path, headers) {
   const file = documents.includes(path) ? 'live.html' : path.slice(1);
   const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : 'text/css';
   const h = { ...headers, 'Content-Type': type + '; charset=utf-8' };
-  if (path === '/live' || path === '/listen') {
+  if (path === '/live' || path === '/listen' || path === '/song-request') {
     h['Referrer-Policy'] = 'strict-origin-when-cross-origin';
     h['Content-Security-Policy'] =
       "default-src 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
@@ -51,14 +51,26 @@ export function liveService(options) {
     guests = new Expiring(4000);
   const ipc = options.gid ? bridge(core, '/run/malina-live/panel.sock', options.gid) : null;
   let hashing = 0;
-  async function handle({ req, res, path, ip, headers, send, cookie, readCookie, authenticate }) {
+  async function handle({ req, res, path, ip, headers, send, authenticate, listener }) {
     try {
       if (path === '/api/live/time' && req.method === 'GET') return send(res, 200, { server: Date.now() });
       requireThat(req.method === 'POST', 405);
       const b = await readBody(req, 15000);
       check(b && typeof b.op === 'string');
       let r, kind, valid, recheck;
-      if (path === '/api/live/admin') {
+      async function submit() {
+        check(b.op === 'request' || b.op === 'vote', 'denied');
+        const { actor, active } = await listener();
+        limits.hit('listener:' + r.id + ':' + ip, 12);
+        const { pending, votes, position } = await core.act(r, b, actor, () => active() && valid());
+        return send(res, 200, { pending, votes, position });
+      }
+      if (path === '/api/live/public') {
+        r = core.primary();
+        kind = 'public';
+        valid = () => true;
+        if (b.op !== 'stream') return await submit();
+      } else if (path === '/api/live/admin') {
         const { user, view, active, refresh } = await authenticate(b.guild);
         valid = active;
         recheck = refresh;
@@ -75,7 +87,6 @@ export function liveService(options) {
         r = core.room(b.room, b.guild);
         kind = 'admin';
       } else if (path === '/api/live/guest') {
-        if (b.op === 'directory') return send(res, 200, core.list());
         r = core.room(b.room);
         if (b.op === 'join') {
           limits.hit('join:' + ip, 15);
@@ -92,22 +103,8 @@ export function liveService(options) {
             }
           }
           check(epoch === core.epoch(r), 'stale');
-          let id = readCookie(req, 'listener');
-          if (!/^[\w-]{43}$/.test(id || '')) {
-            id = random();
-            cookie(res, 'listener', id, 86400 * 30);
-          }
           const token = random();
-          guests.set(
-            token,
-            {
-              room: r.id,
-              epoch,
-              id,
-              name: typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 32) : 'Guest',
-            },
-            86400000
-          );
+          guests.set(token, { room: r.id, epoch }, 86400000);
           return send(res, 200, { token });
         }
         const guest = guests.get(b.token);
@@ -115,12 +112,7 @@ export function liveService(options) {
           !!guest && guest.room === r.id && guest.epoch === core.epoch(r) && guests.get(b.token) === guest;
         check(valid(), 'join');
         kind = 'guest';
-        if (b.op !== 'stream') {
-          check(b.op === 'request' || b.op === 'vote', 'denied');
-          limits.hit('listener:' + r.id + ':' + ip, 12);
-          const result = await core.act(r, b, { source: 'web', name: guest.name, id: guest.id }, valid);
-          return send(res, 200, { pending: result.pending, votes: result.votes });
-        }
+        if (b.op !== 'stream') return await submit();
       } else if (path === '/api/live/overlay') {
         r = core.room(b.room);
         kind = b.kind;

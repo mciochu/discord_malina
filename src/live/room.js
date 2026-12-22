@@ -133,7 +133,8 @@ export function parse(text, c, discord = false) {
   if (discord) {
     if (['kolejka', 'queue', '!queue'].includes(lower)) return { op: 'queue' };
     if (['teraz', 'co gra', 'co gra?', 'now', '!now'].includes(lower)) return { op: 'now' };
-    if (['pokój', 'pokoj', 'room', '!room'].includes(lower)) return { op: 'room' };
+    if (['song request', 'song-request', '!songrequest', 'pokój', 'pokoj', 'room', '!room'].includes(lower))
+      return { op: 'room' };
   }
   if (lower === '!skip') return { op: 'skip' };
   if (lower === '!vote') return { op: 'vote' };
@@ -185,8 +186,9 @@ export function enqueue(r, track, a, now = Date.now()) {
   permit(r, a, now);
   const c = r.config;
   allowedSong(c, track);
-  if (c.duplicates)
-    check(![r.current, ...r.queue, ...r.pending].some((t) => t?.video === track.video), 'duplicate');
+  // A repeat of the current track is a new entry. Only the host can stack identical requests.
+  if (c.duplicates && !a.admin)
+    check(![...r.queue, ...r.pending].some((t) => t.video === track.video), 'duplicate');
   const owner = a.source + ':' + a.id;
   const song = { ...track, id: randomUUID(), name: a.name, owner, source: a.source };
   const pending = c.approval && !a.admin;
@@ -195,14 +197,14 @@ export function enqueue(r, track, a, now = Date.now()) {
   r.requests[owner] = now;
   for (const [k, t] of Object.entries(r.requests)) if (now - t > 3600000) delete r.requests[k];
   if (!pending && !r.current) advance(r, now, false, c.autoplay);
-  return { song, pending };
+  return { song, pending, position: pending ? null : r.current?.id === song.id ? 0 : r.queue.length };
 }
 function select(r) {
   while (r.queue.length) {
     const t = r.queue.shift();
     try {
       allowedSong(r.config, t);
-      if (!r.config.blockUsers.includes(t.owner.toLowerCase())) return t;
+      if (!r.config.blockUsers.includes(t.owner?.toLowerCase())) return t;
     } catch {}
   }
   const list = r.lists.find((l) => l.id === r.config.fallback);

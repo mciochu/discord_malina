@@ -21,15 +21,30 @@ const catalog = () => ({
 const app = createPanel({
   origin,
   clientId,
-  liveOptions: { catalog },
+  liveOptions: { catalog, publicGuild: guild },
   oauth: {
     ready: () => true,
     authorize: (state) => '/auth/callback?state=' + state + '&code=mock',
-    exchange: async () => ({ username: 'Test', actor, access: 'demo', ttl: 320 }),
-    guilds: async () => [{ id: guild, name: 'Test Discord' }],
+    exchange: async (code, listener) => ({
+      username: listener ? 'Listener' : 'Host',
+      actor: listener ? '123456789012345681' : actor,
+      access: listener ? 'simple' : 'demo',
+      ttl: 320,
+    }),
+    revoke: async () => {},
+    guilds: async (access) => (access === 'simple' ? [] : [{ id: guild, name: 'Test Discord' }]),
   },
   bot: async ({ op }) =>
-    op === 'guilds' ? { clientId, ids: [guild] } : { id: guild, inventory: { channels: [] } },
+    op === 'guilds'
+      ? { clientId, ids: [guild] }
+      : {
+          id: guild,
+          name: 'Test Discord',
+          memberCount: 1,
+          modules: [],
+          history: [],
+          inventory: { channels: [], roles: [] },
+        },
 });
 app.listen(0, '127.0.0.1');
 await once(app, 'listening');
@@ -68,6 +83,10 @@ try {
     const p = await (await browser.createBrowserContext()).newPage();
     p.setDefaultTimeout(7500);
     p.on('pageerror', (err) => errors.push(err.message));
+    p.on('response', (res) => {
+      if (res.url().startsWith(base) && res.status() >= 400)
+        errors.push('HTTP ' + res.status() + ' ' + new URL(res.url()).pathname);
+    });
     p.on('console', (m) => {
       if (m.type() === 'error') console.log(m.text().slice(0, 125));
     });
@@ -153,7 +172,12 @@ try {
         innerWidth,
       ]);
       assert.ok(info[1] <= info[2] + 1, JSON.stringify(info));
-      if (i===7) assert.deepEqual(await p.$$eval('#euler b',els=>els.map(el=>el.textContent)),['0 / 3','0 / 12','0 / 48']);
+      if (i === 7)
+        assert.deepEqual(await p.$$eval('#euler b', (els) => els.map((el) => el.textContent)), [
+          '0 / 3',
+          '0 / 12',
+          '0 / 48',
+        ]);
     }
   }
   await layouts(a);
@@ -162,12 +186,26 @@ try {
   await a.setViewport({ width: 1280, height: 890 });
   await a.evaluate(() => document.querySelectorAll('nav button')[3].click());
   const invite = await a.$eval('.copy input', (e) => e.value);
+  assert.equal(invite, base + '/song-request');
+  assert.equal(await a.$$eval('header select', (x) => x.length), 1);
+  assert.equal(await a.$eval('header a[href$="/song-request"]', (el) => el.href), invite);
+  await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
   const add = async (p, q) => {
     await p.type('#request input', q);
     await p.click('#request button');
     await p.waitForFunction(() => !document.querySelector('#request input').value);
   };
   await add(a, 'M7lc1UVf-VE');
+  await a.waitForFunction(() => document.querySelector('#count').textContent === '1');
+  assert.equal(await a.$eval('#waiting', (e) => e.textContent), '0');
+  await a.click('#current button');
+  await a.waitForFunction(() => document.querySelector('#count').textContent === '2');
+  assert.equal(await a.$eval('#waiting', (e) => e.textContent), '1');
+  assert.equal(
+    await a.$eval('#current strong', (e) => e.textContent),
+    await a.$eval('#upcoming strong', (e) => e.textContent)
+  );
+  if (process.env.MALINA_SHOTS) await a.screenshot({ path: process.env.MALINA_SHOTS + '/live-queue.png' });
   await a.click('.controls .primary');
   if (real) {
     await new Promise((r) => setTimeout(r, 20000));
@@ -184,11 +222,33 @@ try {
   } else {
     await new Promise((r) => setTimeout(r, 1400));
     const b = await tab(390);
-    await b.goto(invite);
-    await b.click('.gate .primary');
-    await b.waitForSelector('.deck');
+    await b.goto(base);
+    await b.waitForSelector('.song-entry');
+    assert.equal(await b.$eval('.song-entry', (e) => e.href), invite);
+    await b.click('.song-entry');
+    await b.waitForSelector('#sign-in a', { visible: true });
+    assert.equal(await b.$eval('#request', (e) => e.hidden), true);
+    assert.equal(await b.$eval('#count', (e) => e.textContent), '2');
+    assert.equal(await b.$('.round'), null);
+    assert.equal(await b.$eval('#jump', (e) => e.getAttribute('href')), '#queue');
+    assert.equal(await b.$eval('#queue #waiting', (e) => e.textContent), '1');
+    assert.equal(await b.$eval('#upcoming', (e) => e.textContent.includes('Host')), false);
+    assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (process.env.MALINA_SHOTS)
+      await b.screenshot({ path: process.env.MALINA_SHOTS + '/live-public.png', fullPage: true });
+    await Promise.all([b.waitForNavigation(), b.click('#sign-in a')]);
+    await b.waitForSelector('#request input', { visible: true });
+    assert.equal(b.url(), invite);
+    assert.equal(await b.$eval('#account strong', (el) => el.textContent), 'Listener');
     await b.click('.controls .primary');
     await add(b, 'dQw4w9WgXcQ');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '2');
+    assert.ok(await a.$eval('#upcoming', (el) => el.textContent.includes('Listener')));
+    assert.equal(await b.$eval('#count', (e) => e.textContent), '3');
+    await a.click('.controls .icon');
+    await b.waitForFunction(() => document.querySelector('#count').textContent === '2');
+    assert.ok(await b.$eval('#current strong', (e) => e.textContent.includes('M7lc1')));
+    await new Promise((r) => setTimeout(r, 1400));
     const timeline = async (p) => p.$eval('.timeline', (el) => Number(el.value));
     await new Promise((r) => setTimeout(r, 550));
     const times = await Promise.all([timeline(a), timeline(b)]);
@@ -204,7 +264,11 @@ try {
     });
     await b.waitForFunction(() => +document.querySelector('.timeline').value >= 81);
     await a.click('.round');
-    await b.waitForFunction(() => document.querySelector('.timeline').value >= 81);
+    await b.waitForFunction(
+      () =>
+        document.querySelector('.timeline').value >= 81 &&
+        document.querySelector('.deck .eyebrow').textContent.includes('Wstrzymano')
+    );
     await new Promise((r) => setTimeout(r, 700));
     const paused = await timeline(b);
     await new Promise((r) => setTimeout(r, 450));
@@ -225,11 +289,14 @@ try {
     const overlay = await tab(640);
     await overlay.goto(src);
     await overlay.waitForSelector('.overlaybox');
+    await Promise.all([b.waitForNavigation(), b.click('#account button')]);
+    await b.waitForSelector('#sign-in a', { visible: true });
+    assert.equal(await b.$eval('#request', (e) => e.hidden), true);
     await a.click('header .ghost');
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, private guest, requests, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {

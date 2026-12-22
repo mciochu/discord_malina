@@ -5,6 +5,7 @@ const root = document.querySelector('#root'),
 const params = new URLSearchParams(location.search),
   admin = location.pathname === '/live',
   overlay = location.pathname === '/overlay',
+  publicPage = location.pathname === '/song-request',
   kind = params.get('kind');
 const fragment = location.hash.slice(1);
 let guild = params.get('guild'),
@@ -18,7 +19,6 @@ let state,
   deck,
   content,
   network,
-  roomSelect,
   nav,
   rows = [],
   toaster,
@@ -26,7 +26,17 @@ let state,
   listId,
   viewVersion,
   drawn = false;
-const pages = ['overview', 'chat', 'player', 'rooms', 'lists', 'moderation', 'overlays', 'stats', 'settings'];
+const pages = [
+  'overview',
+  'chat',
+  'player',
+  'requests',
+  'lists',
+  'moderation',
+  'overlays',
+  'stats',
+  'settings',
+];
 if (!pages.includes(tab)) tab = 'overview';
 function node(tag, cls = '', ...kids) {
   const e = document.createElement(tag);
@@ -95,6 +105,7 @@ function url(path, q, hash = '') {
   return location.origin + '/' + path + '?' + new URLSearchParams(q) + (hash ? '#' + hash : '');
 }
 function address() {
+  if (meta.publicPage) return location.origin + '/song-request';
   return url('listen', { id: room }, state.config.private ? state.invite : '');
 }
 function copy(value) {
@@ -116,12 +127,12 @@ function copy(value) {
     })
   );
 }
-const endpoint = '/api/live/' + (admin ? 'admin' : overlay ? 'overlay' : 'guest');
+const endpoint = '/api/live/' + (admin ? 'admin' : overlay ? 'overlay' : publicPage ? 'public' : 'guest');
 async function api(op, args = {}, signal) {
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
-    body: JSON.stringify({ guild, room, op, token, kind, ...args }),
+    body: JSON.stringify(publicPage ? { op, ...args } : { guild, room, op, token, kind, ...args }),
     signal,
   });
   if (!res.ok) {
@@ -133,9 +144,14 @@ async function api(op, args = {}, signal) {
 async function act(op, params = {}) {
   try {
     const result = await api(op, params);
-    if (result.rooms) meta.rooms = result.rooms;
-    if (op === 'request') notify(L(result.pending ? 'pending' : 'queued'));
-    else if (result.added !== undefined)
+    if (op === 'request') {
+      const feedback = result.pending
+        ? t('Wysłano do zatwierdzenia', 'Sent for approval')
+        : result.position === 0
+          ? t('Dodano do odtwarzacza', 'Added to the player')
+          : L('queued') + ' · ' + t('pozycja ', 'position ') + result.position;
+      notify(feedback);
+    } else if (result.added !== undefined)
       notify(
         t('Dodano ', 'Added ') +
           result.added +
@@ -148,7 +164,16 @@ async function act(op, params = {}) {
       notify(L('saved'));
     return result;
   } catch (e) {
-    fail(e);
+    if (!admin && e.message === 'login') {
+      state.voting = false;
+      session = { loggedIn: false, oauth: true };
+      csrf = null;
+      mountAccount();
+      refresh();
+    }
+    if (!admin && ['youtube', 'key'].includes(e.message))
+      notify(t('Zamawianie jest chwilowo niedostępne.', 'Requests are temporarily unavailable.'));
+    else fail(e);
     return null;
   }
 }
@@ -162,11 +187,18 @@ const brand = () =>
 const langBtn = () => button(language === 'pl' ? 'EN' : 'PL', switchLang, 'ghost', t('English', 'Polski'));
 function header() {
   network = node('span', 'network');
-  roomSelect = select(meta.rooms, room, (id) => location.assign(url('live', { guild, id, page: tab })));
-  roomSelect.setAttribute('aria-label', L('rooms'));
   const server = select(session.guilds, guild, (id) => location.assign(url('live', { guild: id })));
   server.setAttribute('aria-label', 'Discord');
-  return node('header', '', link('‹', '/'), brand(), server, roomSelect, network, langBtn());
+  return node(
+    'header',
+    '',
+    link('‹', '/'),
+    brand(),
+    server,
+    meta.publicPage && link('Song Request ↗', address(), true),
+    network,
+    langBtn()
+  );
 }
 function request() {
   const q = input('', t('Tytuł lub link YouTube', 'Song title or YouTube link'));
@@ -186,8 +218,40 @@ function request() {
 }
 function navigate(id) {
   tab = id;
-  history.replaceState(null, '', url('live', { guild, id: room, page: tab }));
+  history.replaceState(null, '', url('live', { guild, page: tab }));
   render();
+}
+async function logout() {
+  const response = await fetch('/auth/logout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: '{}',
+  });
+  if (!response.ok && response.status !== 401) throw Error('busy');
+  location.reload();
+}
+function mountAccount() {
+  const account = document.querySelector('#account');
+  account.replaceChildren();
+  if (session.loggedIn)
+    account.append(node('strong', '', session.username), button(t('Wyloguj', 'Sign out'), logout, 'ghost'));
+  const prompt = document.querySelector('#sign-in');
+  prompt.replaceChildren();
+  if (session.oauth === false)
+    prompt.append(p(t('Logowanie chwilowo niedostępne', 'Sign-in temporarily unavailable')));
+  else {
+    const sign = link(L('login'), '/auth/discord?next=song-request');
+    sign.className = 'primary';
+    prompt.append(
+      node(
+        'div',
+        '',
+        title(t('Zamów utwór', 'Request a song')),
+        p(t('Po zalogowaniu dodasz utwór z YouTube.', 'Sign in to add a YouTube track.'))
+      ),
+      sign
+    );
+  }
 }
 function mount() {
   drawn = true;
@@ -201,10 +265,16 @@ function mount() {
     root.replaceChildren(header(), nav, node('div', 'layout', left, content));
   } else {
     network = node('span', 'network');
+    left.append(slot('sign-in', 'request sign-in'), slot('rules', 'muted'));
+    const jump = link('', '#queue');
+    jump.id = 'jump';
+    const audienceTitle = row(title(state.name), jump);
+    audienceTitle.classList.add('audience-title');
     root.replaceChildren(
-      node('header', '', brand(), title(state.name), network, langBtn()),
+      node('header', 'audience', brand(), audienceTitle, network, slot('account', 'row'), langBtn()),
       node('div', 'layout listener', left, content)
     );
+    mountAccount();
   }
   render();
 }
@@ -217,7 +287,7 @@ function render() {
     overview,
     chat: () => chatBox(false),
     player: music,
-    rooms: roomsView,
+    requests: requestsView,
     lists: playlists,
     moderation,
     settings,
@@ -227,13 +297,59 @@ function render() {
   content.replaceChildren(sections[tab]());
   refresh();
 }
+const total = () => state.queue.length + Number(!!state.current);
 function refresh() {
   deck.update();
-  document.querySelector('#request').hidden = !admin && !state.web;
+  document.querySelector('#request').hidden = !admin && (!state.web || !session.loggedIn);
+  if (!admin) {
+    document.querySelector('#jump').textContent = L('queue') + ' · ' + total() + ' ↓';
+    document.querySelector('#sign-in').hidden = !state.web || session.loggedIn;
+    document.querySelector('#rules').textContent = !state.web
+      ? t('Prowadzący wstrzymał zamówienia ze strony.', 'Web requests are paused.')
+      : !publicPage
+        ? ''
+        : [
+            t('Długość do ', 'Duration up to ') + clock(state.maxSeconds),
+            t('Limit na osobę ', 'Per person ') + state.maxUser,
+            state.cooldown && t('Odstęp ', 'Cooldown ') + state.cooldown + ' s',
+            state.approval && L('pending'),
+          ]
+            .filter(Boolean)
+            .join(' · ');
+  }
   const dest = document.querySelector('#upcoming');
-  if (dest) dest.replaceChildren(...songRows(state.queue, 'queue'));
-  const count = document.querySelector('#count');
-  if (count) count.textContent = state.queue.length;
+  if (dest) {
+    dest.parentElement.id = 'queue';
+    document.querySelector('#count').textContent = total();
+    const now = document.querySelector('#current');
+    now.hidden = !state.current;
+    now.replaceChildren();
+    if (state.current)
+      now.append(
+        row(
+          small(state.playing ? '▶  ' + L('now') : t('Ⅱ  Wstrzymano', 'Ⅱ  Paused')),
+          admin &&
+            button(
+              t('+ Dodaj ponownie', '+ Queue again'),
+              () => act('request', { q: state.current.video }),
+              'secondary'
+            )
+        ),
+        ...songRows([state.current], 'current')
+      );
+    document.querySelector('#waiting').textContent = state.queue.length;
+    dest.replaceChildren(
+      ...(state.queue.length
+        ? songRows(state.queue, 'queue')
+        : [
+            p(
+              state.current
+                ? t('Nikt jeszcze nie dodał kolejnego utworu.', 'No more tracks queued.')
+                : L('idle')
+            ),
+          ])
+    );
+  }
   const hist = document.querySelector('#history');
   if (hist) hist.replaceChildren(...songRows(state.history, 'history'));
   const review = document.querySelector('#pending');
@@ -252,7 +368,7 @@ function metrics() {
     stat.replaceChildren(
       ...Object.entries({
         [t('Słuchacze', 'Listeners')]: state.listeners,
-        [L('queue')]: state.queue.length,
+        [L('queue')]: total(),
         [t('Widzowie', 'Viewers')]: c.viewers,
         [t('Opóźnienie czatu', 'Chat delay')]: c.delay == null ? '—' : c.delay + ' ms',
       }).map(([k, v]) => node('div', 'metric', small(k), node('strong', '', v)))
@@ -393,6 +509,7 @@ function chatRows() {
 }
 function thumb(track) {
   const img = node('img', 'thumb');
+  img.onerror = () => img.replaceWith(node('span', 'thumb no-cover', '♫'));
   img.src = 'https://i.ytimg.com/vi/' + track.video + '/mqdefault.jpg';
   img.alt = '';
   img.loading = 'lazy';
@@ -428,16 +545,18 @@ function songRows(items, type) {
           L('remove')
         )
       );
-    const sub = [x.artist, x.name, x.source && L(x.source), x.ended && moment(x.ended)]
-      .filter(Boolean)
-      .join(' · ');
+    const sourceName = { tiktok: 'TikTok', web: 'WWW', discord: 'Discord', playlist: L('playlist') }[
+      x.source
+    ];
+    const sub = [x.artist, x.name, sourceName, x.ended && moment(x.ended)].filter(Boolean).join(' · ');
     const item = node(
       'div',
       'song',
+      q && node('span', 'rank', String(i + 1)),
       thumb(x),
       node('div', 'details', node('strong', '', x.title), p(sub)),
       node('div', 'duration', clock(x.duration), q && node('small', '', '~' + clock(eta))),
-      actions
+      actions.childElementCount > 0 && actions
     );
     if (q) item.querySelector('small').dataset.eta = eta;
     if (q && admin) {
@@ -458,7 +577,12 @@ function music() {
   return node(
     'div',
     'stack',
-    box(row(title(L('queue')), slot('count', 'badge')), slot('upcoming')),
+    box(
+      row(title(L('queue')), slot('count', 'badge')),
+      slot('current', 'current'),
+      row(small(t('Następne', 'Up next')), slot('waiting', 'badge')),
+      slot('upcoming')
+    ),
     admin && box(title(L('pending')), slot('pending')),
     admin && box(title(L('history')), slot('history'))
   );
@@ -582,8 +706,8 @@ function settings() {
       ...secrets,
       p(
         t(
-          'Klucze są wspólne dla pokojów tego serwera. Euler może wymagać klucza po wyczerpaniu limitu.',
-          'Keys are shared by rooms on this server. Euler may require a key when the shared limit runs out.'
+          'Klucze są przypisane do serwera. Euler może wymagać klucza po wyczerpaniu limitu.',
+          'Keys are assigned to this server. Euler may require a key when the shared limit runs out.'
         )
       )
     )
@@ -622,50 +746,37 @@ function moderation() {
     box(title(L('pending')), slot('pending'))
   );
 }
-function roomsView() {
-  const f = form(['private']),
-    name = input(state.name),
-    code = input('', state.locked ? '••••' : t('Opcjonalny', 'Optional'), 'password'),
-    clear = input('', '', 'checkbox'),
-    next = input('', t('Nazwa pokoju', 'Room name'));
+function requestsView() {
+  const controls = form(['web', 'approval', 'duplicates', 'voting']);
   return node(
     'div',
     'stack',
     box(
-      title(L('rooms')),
-      field(t('Nazwa', 'Name'), name),
-      f.grid,
-      field(t('Nowy kod • 4–64 znaki', 'New code • 4–64 characters'), code),
-      state.locked && field(t('Usuń kod', 'Remove code'), clear),
+      row(title('Song Request'), badge(state.web ? t('Otwarte', 'Open') : t('Wstrzymane', 'Paused'))),
+      p(
+        meta.publicPage
+          ? t(
+              'Każdy z linkiem zobaczy odtwarzacz i kolejkę. Żeby dodać utwór, wystarczy zalogować się przez Discord.',
+              'Anyone with the link can see the player and queue. Sign in with Discord to request music.'
+            )
+          : t(
+              'Ten odsłuch korzysta z osobnego zaproszenia.',
+              'Listening here requires a separate invitation.'
+            )
+      ),
+      copy(address()),
+      link(t('Otwórz stronę słuchacza ↗', 'Open listener page ↗'), address(), true)
+    ),
+    box(
+      title(t('Zamówienia słuchaczy', 'Listener requests')),
+      controls.grid,
       p(
         t(
-          'Publiczne pokoje widać w katalogu. Zmiana kodu wyloguje obecnych słuchaczy.',
-          'Public rooms appear in the directory. Changing the code disconnects current listeners.'
+          'Słuchacz może zamówić ponownie grający utwór. Blokada dotyczy kopii, które już czekają w kolejce lub na akceptację. Prowadzący może dodać kolejne kopie.',
+          'Listeners can request the current track again. The duplicate filter covers queued and pending requests. The host can add extra copies.'
         )
       ),
-      save(f.read, () => ({ name: name.value, code: clear.checked ? '' : code.value || undefined }))
-    ),
-    box(
-      title(t('Zaproszenie', 'Invitation')),
-      copy(address()),
-      row(
-        link(t('Otwórz pokój', 'Open room'), address(), true),
-        button(t('Zmień zaproszenie', 'Rotate link'), async () => {
-          if (
-            confirm(t('Unieważnić poprzednie zaproszenie?', 'Revoke the old invitation?')) &&
-            (await act('settings', { version: viewVersion, config: {}, rotate: true }))
-          )
-            location.reload();
-        })
-      )
-    ),
-    box(
-      title(t('Nowy pokój', 'New room')),
-      next,
-      button(t('Utwórz pokój', 'Create room'), async () => {
-        const r = await act('new', { name: next.value });
-        if (r) location.assign(url('live', { guild, id: r.id }));
-      })
+      save(controls.read)
     )
   );
 }
@@ -866,6 +977,7 @@ function event({ type, data }) {
   if (type === 'alert' && state) displayOverlay(data);
   if (type !== 'state') return;
   state = data;
+  if (!admin && !overlay && (!session.loggedIn || !state.web)) state.voting = false;
   if (overlay) {
     if (kind === 'chat') rows = data.chat;
     displayOverlay();
@@ -896,7 +1008,7 @@ async function stream() {
           }
       }
     } catch (e) {
-      if (!admin && !overlay && ['join', 'missing', 'denied'].includes(e.message)) {
+      if (!admin && !overlay && !publicPage && ['join', 'missing', 'denied'].includes(e.message)) {
         sessionStorage.removeItem('ticket:' + room);
         token = null;
         if (drawn) return location.reload();
@@ -919,18 +1031,26 @@ async function stream() {
 function gate(why) {
   deck?.destroy();
   root.replaceChildren(
-    node('div', 'gate', brand(), box(title(L(why)), link(t('Panel Maliny', 'Open Malina'), '/'), langBtn()))
+    node(
+      'div',
+      'gate',
+      brand(),
+      box(
+        title(L(why)),
+        link('Song Request', '/song-request'),
+        link(t('Panel Maliny', 'Open Malina'), '/'),
+        langBtn()
+      )
+    )
   );
 }
 function joinView() {
-  const name = input('', t('Twój nick', 'Your nickname')),
-    code = input('', t('Kod, jeśli wymagany', 'Code if required'), 'password');
-  name.maxLength = 32;
+  const code = input('', t('Kod, jeśli wymagany', 'Code if required'), 'password');
   code.maxLength = 64;
   const join = button(
-    t('Dołącz do pokoju', 'Join room'),
+    t('Włącz odsłuch', 'Start listening'),
     async () => {
-      const data = await api('join', { name: name.value, code: code.value, invite: fragment });
+      const data = await api('join', { code: code.value, invite: fragment });
       token = data.token;
       sessionStorage.setItem('ticket:' + room, token);
       stream();
@@ -947,7 +1067,6 @@ function joinView() {
       row(brand(), langBtn()),
       box(
         title(t('Wspólny odsłuch', 'Listen together')),
-        name,
         code,
         join,
         p(
@@ -975,22 +1094,20 @@ async function start() {
     guild = guild || session.guilds[0]?.id;
     if (!guild) return gate('denied');
     meta = await api('init');
-    room = room || meta.rooms[0]?.id;
-  } else if (!room) {
-    const available = await api('directory');
-    return root.replaceChildren(
-      node(
-        'div',
-        'gate',
-        row(brand(), langBtn()),
-        box(
-          title(t('Publiczne pokoje', 'Public rooms')),
-          ...available.map((x) => link(x.name + (x.locked ? ' • PIN' : ''), url('listen', { id: x.id }))),
-          !available.length && p(t('Brak publicznych pokojów', 'No public rooms'))
-        )
-      )
-    );
-  } else if (!token) return joinView();
+    room = meta.id;
+  } else {
+    document.title = 'Song Request · Malina LIVE';
+    session = await fetch('/api/live/me')
+      .then((r) => (r.ok ? r.json() : { loggedIn: false, oauth: false }))
+      .catch(() => ({ loggedIn: false, oauth: false }));
+    csrf = session.csrf;
+    if (publicPage) {
+      if (params.get('login') === 'failed')
+        notify(t('Logowanie przerwane. Spróbuj ponownie.', 'Sign-in cancelled. Please try again.'));
+      if (location.search || (location.hash && location.hash !== '#queue'))
+        history.replaceState(null, '', '/song-request');
+    } else if (!token) return joinView();
+  }
   return stream();
 }
 start().catch((e) => gate(e.message));

@@ -274,10 +274,12 @@ function login() {
       el('h1', '', 'Twój Discord.\nPod kontrolą.'),
       note('Kanały, role, ustawienia i moduły w jednym miejscu.'),
       session.oauth ? signIn : note('Logowanie przez Discord jest chwilowo niedostępne.'),
-      detail
+      detail,
+      el('a','song-entry','♫  Song Request  ·  Zobacz, co gra')
     ),
     el('div', 'auth-footer', icon('Bezpieczeństwo'), 'Bezpieczne logowanie przez Discord')
   );
+  entry.querySelector('.song-entry').href = '/song-request';
   const art = el('div', 'auth-art', portrait(), el('span', '', 'Malina · Helltaker'));
   root.replaceChildren(el('main', 'auth-shell', el('div', 'auth-frame', entry, art)));
   if (location.search) {
@@ -309,7 +311,8 @@ async function start() {
       el('h1', '', 'Wybierz serwer'),
       note('Tu zobaczysz serwery z Maliną, na których masz uprawnienia administratora.'),
       ...s.guilds.map((g) => button(g.name, () => load(g.id), 'choice', 'Role')),
-      !s.guilds.length ? box(title('Brak dostępnych serwerów'), button('Sprawdź ponownie', start)) : null
+      !s.guilds.length ? box(title('Brak dostępnych serwerów'), button('Sprawdź ponownie', start)) : null,
+      link('Song Request · Zobacz, co gra', '/song-request')
     )
   );
 }

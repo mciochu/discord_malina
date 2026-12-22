@@ -236,10 +236,11 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     'ghost'
   );
   const mix = n('div', 'row mix', mute, vol, resync, sync);
+  const heading = n('div', 'eyebrow');
   const box = n(
     'section',
     'box deck',
-    n('div', 'eyebrow', 'YouTube  /  ' + L('now')),
+    heading,
     stage,
     title,
     artist,
@@ -260,12 +261,17 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
   function update() {
     const s = get(),
       song = s.current;
+    heading.textContent =
+      'YouTube  /  ' + (!song ? L('player') : s.playing ? L('now') : t('Wstrzymano', 'Paused'));
     if (!song) {
       empty.textContent = 'YouTube';
       empty.hidden = false;
       stage.classList.remove('loaded');
     } else if (!started && old !== song.id) {
       const img = n('img');
+      img.onerror = () => {
+        if (empty.contains(img)) empty.textContent = 'YouTube';
+      };
       img.src = 'https://i.ytimg.com/vi/' + song.video + '/hqdefault.jpg';
       img.alt = '';
       empty.replaceChildren(img);
@@ -274,8 +280,10 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     old = song?.id;
     title.textContent = song?.title || L('idle');
     artist.textContent = song
-      ? [song.artist, song.name].join(' · ')
-      : t('Dodaj link lub tytuł z YouTube', 'Add a YouTube link or title');
+      ? [song.artist, song.name].filter(Boolean).join(' · ')
+      : admin
+        ? t('Dodaj link lub tytuł z YouTube', 'Add a YouTube link or title')
+        : t('Tu pojawi się pierwszy utwór.', 'The first track will appear here.');
     bar.max = Math.max(0, (song?.duration || 0) - 0.1);
     bar.disabled = !admin || !song;
     length.textContent = clock(song?.duration);

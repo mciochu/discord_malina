@@ -28,7 +28,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/live','/listen','/overlay','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/live','/listen?id=legacy','/song-request','/overlay','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }

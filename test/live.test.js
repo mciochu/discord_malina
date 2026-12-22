@@ -10,6 +10,7 @@ import { youtube, metadata, identify } from '../src/live/youtube.js';
 import { position, parse } from '../src/live/room.js';
 import { normalize, watch } from '../src/live/tiktok.js';
 import { discordLive } from '../src/live/discord.js';
+import { discordAuth } from '../src/oauth.js';
 import { createPanel } from '../src/dashboard.js';
 import { password } from '../src/live/store.js';
 
@@ -97,7 +98,7 @@ test('YouTube only • direct ID saves search, strict hosts and embed/region che
   );
 });
 test('Discord OFF, chat simulation, Discord adapter and web in one ordered room, no replay', async (t) => {
-  const { service, r, run, save } = fixture(t);
+  const { service, r, run, save } = fixture(t, { publicGuild: guild });
   assert.deepEqual(service.discordConfig(guild), []);
   await assert.rejects(service.discord(guild, { room: r.id, op: 'now', channel }), /disabled/);
   await save({ discord: true, channel, tiktok: true, commands: ['!sr', '!play'] });
@@ -135,6 +136,11 @@ test('Discord OFF, chat simulation, Discord adapter and web in one ordered room,
     true
   );
   assert.ok(response.content.includes(two) && response.components.length);
+  assert.equal(
+    response.components[0].components.find((x) => x.label === 'Song Request').url,
+    opts.origin + '/song-request'
+  );
+  assert.equal(parse('Song Request', r.config, true).op, 'room');
   await run('request', { q: three });
   assert.deepEqual(
     r.queue.map((x) => x.source),
@@ -159,7 +165,11 @@ test('Permission isolation, private links, moderator review, voting, cooldown an
   assert.equal(r.pending.length, 1);
   await assert.rejects(add(one), /cooldown/);
   await run('approve', { id: r.pending[0].id });
-  await assert.rejects(run('request', { q: one }), /duplicate/);
+  const repeat = await run('request', { q: one });
+  assert.equal(repeat.position, 1);
+  assert.notEqual(repeat.song.id, r.current.id);
+  await assert.rejects(service.act(r, { op: 'request', q: one }, { ...actor, id: 'other' }), /duplicate/);
+  await run('remove', { id: repeat.song.id });
   const id = r.current.id;
   await assert.rejects(service.act(r, { op: 'skip', id }, actor), /denied/);
   await service.act(r, { op: 'vote', id }, actor);
@@ -231,6 +241,64 @@ test('Playlist import, fallback rotation and queued requests take precedence', a
   await run('deleteList', { id: r.lists[0].id });
   assert.equal(r.config.fallback, '');
 });
+test('Song Request stays scoped to one server and shows only approved tracks', async (t) => {
+  const { service, r, run, save } = fixture(t, { publicGuild: guild });
+  const other = service.create(channel, 'Other server');
+  await service.act(other, { op: 'request', q: two }, admin);
+  assert.equal(service.primary().id, r.id);
+  assert.equal(service.state(service.primary(), 'public').current, null);
+  await save({ approval: true });
+  const result = await service.act(r, { op: 'request', q: one }, actor);
+  assert.equal(result.pending, true);
+  assert.equal(result.position, null);
+  const pending = service.state(r, 'public');
+  assert.ok(!JSON.stringify(pending).includes(one));
+  assert.equal(pending.queue.length, 0);
+  await run('approve', { id: result.song.id });
+  assert.equal(service.state(r, 'public').current.video, one);
+  assert.equal(other.current.video, two);
+  await save({ web: false });
+  await assert.rejects(service.act(r, { op: 'request', q: three }, actor), /disabled/);
+  assert.equal(service.state(r, 'public').web, false);
+});
+test('Same video advances twice with distinct IDs, and explicit playlist entries play', async (t) => {
+  const { service, r, run } = fixture(t);
+  const first = await run('request', { q: one });
+  assert.equal(first.position, 0);
+  const second = await service.act(r, { op: 'request', q: one }, actor);
+  const third = await run('request', { q: one });
+  assert.equal(second.position, 1);
+  assert.equal(third.position, 2);
+  assert.equal(new Set([r.current.id, ...r.queue.map((x) => x.id)]).size, 3);
+  await run('skip', { id: first.song.id });
+  assert.equal(r.current.id, second.song.id);
+  await run('skip', { id: second.song.id });
+  assert.equal(r.current.id, third.song.id);
+  await run('import', { name: 'Set', q: 'list' });
+  await run('enqueueList', { id: r.lists[0].id });
+  await run('skip', { id: third.song.id });
+  assert.equal(r.current.video, two);
+  assert.equal(r.current.source, 'playlist');
+});
+test('Song Request OAuth can use identify alone and cannot weaken studio validation', async () => {
+  const oauth = discordAuth({
+    clientId: guild,
+    origin: opts.origin,
+    secret: 'fixture',
+    request: async (url) =>
+      Response.json(
+        url.endsWith('/oauth2/token')
+          ? { access_token: 'a', scope: 'identify', expires_in: 3600 }
+          : { id: user, username: 'Test' }
+      ),
+  });
+  assert.equal(new URL(oauth.authorize('s', true)).searchParams.get('scope'), 'identify');
+  assert.equal(new URL(oauth.authorize('s')).searchParams.get('scope'), 'identify guilds');
+  assert.equal((await oauth.exchange('x', true)).actor, user);
+  await assert.rejects(oauth.exchange('x'));
+  assert.equal((await oauth.refresh('x', true)).access, 'a');
+  await assert.rejects(oauth.refresh('x'));
+});
 test('Connector lifecycle • live, comments, stream end, offline, retry and stop', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let online = true,
@@ -276,11 +344,16 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
   const server = createPanel({
     origin,
     clientId,
-    liveOptions: opts,
+    liveOptions: { ...opts, publicGuild: guild },
     oauth: {
       ready: () => true,
       authorize: (s) => s,
-      exchange: async () => ({ actor: user, access: 'a', username: 'Guest', ttl: 300 }),
+      exchange: async (code, listener) => ({
+        actor: listener ? channel : user,
+        access: 'a',
+        username: listener ? 'Guest' : 'Host',
+        ttl: 300,
+      }),
       guilds: async () => (grant ? [{ id: guild }] : []),
     },
     bot: async ({ op }) =>
@@ -329,7 +402,20 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
       req.end(body ? JSON.stringify(body) : undefined);
     });
   const auth = '/api/live/admin',
-    guest = '/api/live/guest';
+    guest = '/api/live/guest',
+    pub = '/api/live/public';
+  const submit = {
+    op: 'request',
+    q: one,
+    admin: true,
+    source: 'discord',
+    name: 'spoof',
+    guild: channel,
+    room: 'other',
+  };
+  assert.equal((await call(pub, submit)).status, 401);
+  assert.equal((await call(pub, { op: 'stream', kind: 'admin' })).current, null);
+  assert.equal((await call('/api/live/me')).body.loggedIn, false);
   assert.equal((await call(auth, { op: 'init', guild })).status, 401);
   const login = await call('/auth/discord');
   cookie = login.headers['set-cookie'][0].split(';')[0];
@@ -337,7 +423,8 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
   cookie = done.headers['set-cookie'].at(-1).split(';')[0];
   assert.equal((await call(auth, { op: 'init', guild })).status, 403);
   csrf = (await call('/api/session')).body.csrf;
-  const room = (await call(auth, { op: 'init', guild })).body.rooms[0].id;
+  const room = (await call(auth, { op: 'init', guild })).body.id;
+  assert.equal((await call(auth, { op: 'new', guild, name: 'Other' })).body.error, 'denied');
   const stream = await call(auth, { op: 'stream', guild, room });
   assert.equal((await call(guest, { op: 'join', room })).status, 400);
   assert.equal(
@@ -348,6 +435,7 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
   assert.equal((await call(guest, { ...join, code: '1112' })).body.error, 'code');
   const { token } = (await call(guest, join)).body;
   assert.ok(token);
+  assert.equal((await call(guest, { op: 'request', room, token, q: one }, { cookie: '' })).status, 401);
   assert.equal((await call(guest, { op: 'skip', room, token })).body.error, 'denied');
   assert.equal(
     (await call('/api/live/overlay', { op: 'stream', kind: 'admin', room, token: stream.overlay })).status,
@@ -362,6 +450,59 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
     200
   );
   assert.equal((await call(guest, { op: 'request', room, token, q: one })).body.error, 'join');
+  assert.equal((await call(auth, { op: 'request', room, guild, q: one })).body.position, 0);
+  const initial = await call(pub, { op: 'stream', guild: channel, kind: 'admin', room: 'other' });
+  assert.equal(initial.current.video, one);
+  for (const key of [
+    'invite',
+    'overlay',
+    'config',
+    'chat',
+    'keys',
+    'history',
+    'pending',
+    'lists',
+    'stats',
+    'diag',
+  ])
+    assert.ok(!(key in initial));
+  assert.deepEqual(Object.keys(initial.current).sort(), [
+    'artist',
+    'duration',
+    'id',
+    'source',
+    'title',
+    'video',
+  ]);
   grant = false;
   assert.equal((await call(auth, { op: 'init', guild })).status, 403);
+  const login2 = await call('/auth/discord?next=song-request');
+  cookie = login2.headers['set-cookie'][0].split(';')[0];
+  const callback = await call('/auth/callback?state=' + login2.headers.location + '&code=new');
+  assert.equal(callback.headers.location, '/song-request');
+  cookie = callback.headers['set-cookie'].at(-1).split(';')[0];
+  const me = (await call('/api/live/me')).body;
+  assert.equal(me.loggedIn, true);
+  assert.equal(me.username, 'Guest');
+  assert.equal((await call(pub, submit)).status, 403);
+  csrf = me.csrf;
+  assert.equal((await call(pub, submit, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await call(pub, { op: 'settings', config: { web: true } })).body.error, 'denied');
+  assert.equal((await call(pub, { op: 'skip', id: initial.current.id })).body.error, 'denied');
+  assert.equal((await call(pub, submit)).body.position, 1);
+  assert.equal((await call(pub, submit)).body.error, 'cooldown');
+  const current = await call(pub, { op: 'stream' });
+  assert.equal(current.queue.length, 1);
+  assert.equal(current.queue[0].source, 'web');
+  assert.notEqual(current.queue[0].id, current.current.id);
+  assert.ok(!JSON.stringify(current).includes('Guest'));
+  grant = true;
+  assert.equal((await call(auth, { op: 'init', guild })).status, 403);
+  assert.equal((await call('/api/session')).body.loggedIn, false);
+  const bogus = await call('/auth/discord?next=https://other.invalid');
+  cookie = bogus.headers['set-cookie'][0].split(';')[0];
+  assert.equal(
+    (await call('/auth/callback?state=' + bogus.headers.location + '&code=test')).headers.location,
+    '/'
+  );
 });

@@ -21,10 +21,27 @@ const clean = (t) => {
   const { owner, ...data } = t;
   return data;
 };
+const publicTrack = ({ id, video, title, artist, duration, source }) => ({
+  id,
+  video,
+  title,
+  artist,
+  duration,
+  source,
+});
+const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
+const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
   return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: 0, waiting: 0 };
 }
-export function engine({ path, provider = watch, catalog = youtube, origin, now = Date.now } = {}) {
+export function engine({
+  path,
+  provider = watch,
+  catalog = youtube,
+  origin,
+  publicGuild = communityGuild,
+  now = Date.now,
+} = {}) {
   const db = store(path),
     rooms = db.rooms,
     rt = new Map(),
@@ -82,6 +99,22 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
     rt.set(r.id, runtime());
     return r;
   }
+  // The public URL never uses a guild or queue id provided by a visitor.
+  function primary(guild = publicGuild) {
+    const candidates = rooms.filter((r) => r.guild === guild).sort((a, b) => a.id.localeCompare(b.id));
+    if (!candidates.length) return create(guild, 'Malina LIVE');
+    if (candidates.length === 1) return candidates[0];
+    const saved = candidates.find((r) => r.primary);
+    if (saved) return saved;
+    const selected =
+      (guild === communityGuild && candidates.find((r) => r.config.profile === 'dretwyandrzej')) ||
+      candidates.find((r) => r.current || r.queue.length) ||
+      candidates[0];
+    commit(selected, () => {
+      selected.primary = true;
+    });
+    return selected;
+  }
   function list(guild) {
     return rooms
       .filter((r) => (guild ? r.guild === guild : !r.config.private))
@@ -98,7 +131,7 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
     const base = {
       name: r.name,
       revision: r.revision,
-      current: clean(r.current),
+      current: kind === 'public' && r.current ? publicTrack(r.current) : clean(r.current),
       playing: r.playing,
       anchor: r.anchor,
       offset: r.offset,
@@ -117,13 +150,23 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
       };
     const common = {
       ...base,
-      queue: r.queue.map(clean),
+      queue: r.queue.map(kind === 'public' ? publicTrack : clean),
       votes: r.voters.length,
       threshold: c.votes,
       voting: c.voting,
       web: c.web,
-      listeners: [...d.listeners].filter((l) => l.kind === 'guest').length,
+      listeners: audienceSize(d),
     };
+    if (kind === 'public') {
+      return {
+        ...common,
+        name: 'Song Request',
+        approval: c.approval,
+        maxSeconds: c.maxSeconds,
+        cooldown: c.cooldown,
+        maxUser: c.maxUser,
+      };
+    }
     if (kind !== 'admin') return common;
     return {
       ...common,
@@ -177,14 +220,14 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
   }
   function subscribe(r, l) {
     const d = rt.get(r.id);
-    check(d.listeners.size < 100, 'full');
+    check(d.listeners.size < (isAudience(l) ? 96 : 100), 'full');
     d.listeners.add(l);
     if (l.kind === 'admin') l.write('data: ' + JSON.stringify({ type: 'backlog', data: d.chat }) + '\n\n');
     l.write('data: ' + JSON.stringify({ type: 'state', data: state(r, l.kind) }) + '\n\n');
-    if (l.kind === 'guest') d.dirty = true;
+    if (isAudience(l)) d.metrics = true;
     return () => {
       d.listeners.delete(l);
-      if (l.kind === 'guest') d.dirty = true;
+      if (isAudience(l)) d.metrics = true;
     };
   }
   function record(r, song) {
@@ -305,12 +348,9 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
   async function admin(guild, b, a, channels, valid) {
     check(a.admin && valid(), 'denied');
     if (b.op === 'init') {
-      if (!list(guild).length) create(guild, 'Malina LIVE');
-      return { rooms: list(guild), channels };
+      return { id: primary(guild).id, publicPage: guild === publicGuild, channels };
     }
-    if (b.op === 'new') {
-      return { id: create(guild, b.name).id, rooms: list(guild) };
-    }
+    check(b.op !== 'new', 'denied');
     const r = room(b.room, guild),
       d = rt.get(r.id);
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
@@ -375,7 +415,7 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
       if (!c.discord || !c.notice || reset) d.announce = 0;
       if (reconnect) connect(r);
       record(r);
-      return { rooms: list(guild) };
+      return {};
     }
     return act(r, b, a, valid);
   }
@@ -425,7 +465,12 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
         d.metrics = true;
       }
       if (d.metrics && now() - (d.last || 0) > 2000) {
-        send(r, 'metrics', { connection: diagnostic(d, r), stats: r.stats, diag: d.diag });
+        send(r, 'metrics', {
+          connection: diagnostic(d, r),
+          stats: r.stats,
+          diag: d.diag,
+          listeners: audienceSize(d),
+        });
         d.metrics = false;
         d.last = now();
       }
@@ -490,11 +535,17 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
       voting: c.voting,
       threshold: c.votes,
       mod: a.mod,
-      link: c.private ? null : origin + '/listen?id=' + r.id,
+      link:
+        guild === publicGuild && r === primary()
+          ? origin + '/song-request'
+          : c.private
+            ? null
+            : origin + '/listen?id=' + r.id,
     };
   }
   return {
     room,
+    primary,
     list,
     create,
     admin,

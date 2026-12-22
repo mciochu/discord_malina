@@ -5,7 +5,7 @@ import { parse } from './room.js';
 const definition = {
   name: 'malina-live',
   description: 'Malina LIVE • YouTube',
-  options: ['request', 'queue', 'now', 'room', 'skip', 'vote', 'pause', 'play'].map((name) => ({
+  options: ['request', 'queue', 'now', 'song-request', 'skip', 'vote', 'pause', 'play'].map((name) => ({
     name,
     type: 1,
     description: 'Malina LIVE • ' + name,
@@ -82,11 +82,7 @@ export function reply(result, op, lang) {
   const line = t('Teraz', 'Now') + ' • ' + title(now);
   msg.content =
     op === 'room'
-      ? link ||
-        t(
-          'Prywatny pokój. Poproś streamera o zaproszenie.',
-          'Private room. Ask the streamer for an invitation.'
-        )
+      ? link || t('Poproś prowadzącego o link do odsłuchu.', 'Ask the host for a listening link.')
       : op === 'request'
         ? (result.pending ? t('Do zatwierdzenia', 'Awaiting approval') : t('Dodano', 'Added')) +
           ' • ' +
@@ -101,7 +97,8 @@ export function reply(result, op, lang) {
     label,
     custom_id: 'ml:' + action + ':' + (id || ''),
   });
-  const buttons = [btn(t('Kolejka', 'Queue'), 'queue'), btn(t('Pokój', 'Room'), 'room')];
+  const buttons = [btn(t('Kolejka', 'Queue'), 'queue')];
+  if (link) buttons.push({ type: 2, style: 5, label: 'Song Request', url: link });
   if (now && (mod || voting))
     buttons.push(btn(mod ? t('Pomiń', 'Skip') : t('Głos', 'Vote'), mod ? 'skip' : 'vote', now.id, 4));
   if (now && mod)
@@ -214,6 +211,7 @@ export function discordLive(client, call = localCall) {
       } else if (i.isChatInputCommand() && registry.accepts(i))
         b = { op: i.options.getSubcommand(), q: i.options.getString('song') };
       else return false;
+      if (b.op === 'song-request') b.op = 'room';
       await i.deferReply({ flags: 64 });
       await deliver(c, i.member, i.user, b, (data) => i.editReply(data));
       return true;
