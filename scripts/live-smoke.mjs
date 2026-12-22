@@ -27,6 +27,15 @@ const app = createPanel({
   origin,
   clientId,
   mapping: async () => null,
+  members: async () => ({
+    members: [
+      { id: actor, name: 'Host', username: 'host', owner: true, admin: true },
+      { id: moderator, name: 'Łukasz Moderator', username: 'moderator', owner: false, admin: false },
+      { id: '123456789012345683', name: 'Another viewer', username: 'viewer', owner: false, admin: false },
+    ],
+    next: null,
+    searchOnly: false,
+  }),
   liveOptions: {
     catalog,
     publicGuild: guild,
@@ -354,43 +363,28 @@ try {
     await b.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
     assert.equal(await a.$eval('#current strong', (e) => e.textContent), playing);
     assert.equal(await b.$eval('#current strong', (e) => e.textContent), playing);
-    await a.evaluate(
-      async ({ guild, moderator }) => {
-        const session = await (await fetch('/api/live/access')).json();
-        const req = (body) =>
-          fetch('/api/live/admin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf },
-            body: JSON.stringify({ guild, ...body }),
-          });
-        const { id } = await (await req({ op: 'init' })).json();
-        // Existing settings form saves with the version captured on render.
-        const res = await req({ op: 'stream', room: id }),
-          reader = res.body.getReader();
-        let buf = '',
-          data;
-        while (!data) {
-          const x = await reader.read();
-          if (x.done) throw Error('missing state');
-          buf += new TextDecoder().decode(x.value);
-          const line = buf.split('\n').find((x) => x.startsWith('data: ') && x.includes('"type":"state"'));
-          if (line) {
-            try {
-              data = JSON.parse(line.slice(6)).data;
-            } catch {}
-          }
-        }
-        await reader.cancel();
-        const result = await req({
-          op: 'settings',
-          room: id,
-          version: data.version,
-          config: { moderators: [moderator] },
-        });
-        if (!result.ok) throw Error('moderator selection failed');
-      },
-      { guild, moderator }
+    // Exercise the new member picker instead of assigning raw IDs through API.
+    await a.evaluate(() => document.querySelectorAll('nav button')[5].click());
+    await a.waitForFunction(() => document.querySelectorAll('#discord-staff-list .staff-entry').length === 3);
+    assert.ok(await a.$eval('#save-staff', (b) => b.disabled));
+    assert.equal(await a.$$eval('#staff-access input', (xs) => xs.map((x) => x.type).join(',')), 'search');
+    await a.type('#staff-access input[type=search]', 'lukasz');
+    await a.waitForFunction(() => document.querySelectorAll('#discord-staff-list .staff-entry').length === 1);
+    assert.match(await a.$eval('#discord-staff-list', (e) => e.textContent), /Łukasz Moderator/);
+    await a.$eval('#discord-staff-list button:last-child', (b) => b.click());
+    assert.match(await a.$eval('#selected-staff', (e) => e.textContent), /Łukasz Moderator/);
+    assert.equal(await a.$eval('#save-staff', (b) => b.disabled), false);
+    // Remove and re-add without affecting the saved permission state.
+    await a.$eval('#selected-staff .staff-remove', (b) => b.click());
+    assert.ok(await a.$eval('#save-staff', (b) => b.disabled));
+    await a.$eval('#discord-staff-list button:last-child', (b) => b.click());
+    assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await Promise.all([a.waitForNavigation(), a.$eval('#save-staff', (b) => b.click())]);
+    await a.waitForFunction(() =>
+      document.querySelector('#selected-staff')?.textContent.includes('Łukasz Moderator')
     );
+    assert.ok(await a.$eval('#save-staff', (b) => b.disabled));
+    await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
     nextCode = 'mod';
     const m = await tab(390);
     await m.goto(base + '/live?guild=' + guild);
@@ -423,7 +417,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, moderator login, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {

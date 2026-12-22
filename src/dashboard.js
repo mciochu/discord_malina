@@ -1,5 +1,5 @@
 import {liveService,liveAsset,serve} from './live/http.js';
-import {requestMapping,validateMapping} from './natural-config.js';
+import {requestMapping,validateMapping,requestMembers} from './natural-config.js';
 import {communityGuild} from '../web/genshin-channels.js';
 import {startEnkaSync,catalogFor} from './enka-sync.js';
 import {profileLookup} from './enka-profile.js';
@@ -72,10 +72,10 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
+export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, members=requestMembers, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
-  const live=liveService({origin,...liveOptions});
+  const live=liveService({origin,...liveOptions,members});
   const storage=preview?drafts(draftPath):null;
   const samples=[];
   const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};

@@ -258,3 +258,31 @@ test('TikTok moderator badge alone or a display name cannot grant skip privilege
   await new Promise((ok) => setImmediate(ok));
   assert.notEqual(r.current.id, first);
 });
+
+test('TikTok staff candidates come only from observed moderator IDs and stay scoped to the studio', async (t) => {
+  const { s, r, config } = fixture(t);
+  await config({ profile: 'example' });
+  const chat = (eventId, accountId, mod, name) =>
+    s.ingest(r, {
+      type: 'chat',
+      eventId,
+      accountId,
+      id: accountId || 'name',
+      name,
+      mod,
+      text: 'hello',
+      at: Date.now(),
+      delay: 0,
+    });
+  chat('a', '123', false, 'Viewer');
+  chat('b', '', true, 'Display name only');
+  assert.deepEqual(s.staffCandidates(guild), []);
+  chat('c', '456', true, 'Moderator');
+  assert.deepEqual(s.staffCandidates(guild), [{ id: '456', name: 'Moderator' }]);
+  assert.equal(s.state(r, 'public').staff, undefined);
+  assert.equal(s.state(r, 'chat').staff, undefined);
+  assert.equal(s.state(r, 'moderator').staff, undefined);
+  assert.deepEqual(r.config.tiktokModerators, []);
+  await config({ profile: 'other' });
+  assert.deepEqual(s.staffCandidates(guild), []);
+});

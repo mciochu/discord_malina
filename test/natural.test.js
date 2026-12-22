@@ -481,3 +481,63 @@ test('an ambiguous number during a pity conversation never consumes a daily quiz
   );
   assert.ok(store.get(guild, 'genshin-quiz', actor));
 });
+
+test('private staff directory authenticates admin, scopes guild, filters bots and bounds pagination', async (t) => {
+  const { memberDirectory, requestMembers } = await import('../src/natural-config.js');
+  const dir = mkdtempSync(join(tmpdir(), 'malina-staff-')),
+    path = join(dir, 'test.sock');
+  const calls = [];
+  const create = (id, bot = false, admin = false) => ({
+    id,
+    user: { username: 'test-' + id.slice(-2), bot },
+    displayName: 'Member',
+    displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png',
+    permissions: { has: () => admin },
+  });
+  const people = [create(actor, false, true), create(other), create(third, true)];
+  const members = {
+    list: async (args) => {
+      calls.push(args);
+      return new Map(people.map((m) => [m.id, m]));
+    },
+    search: async (args) => {
+      calls.push(args);
+      return new Map([[other, people[1]]]);
+    },
+  };
+  const server = await listenConfig(
+    () => ({}),
+    path,
+    async (u) => u === actor,
+    memberDirectory({ ownerId: actor, members })
+  );
+  t.after(() => server.close(() => rmSync(dir, { recursive: true, force: true })));
+  const list = (input = { query: '', after: '' }, u = actor, g = guild) =>
+    requestMembers({ guild: g, actor: u, input }, path);
+  await assert.rejects(list(undefined, other), { status: 403 });
+  await assert.rejects(list(undefined, actor, other), { status: 403 });
+  await assert.rejects(list({ query: 'a', after: other }), { status: 400 });
+  await assert.rejects(list({ query: 'x'.repeat(81), after: '' }), { status: 400 });
+  await assert.rejects(list({ query: '', after: '', admin: true }), { status: 400 });
+  assert.equal(calls.length, 0);
+  const result = await list();
+  assert.equal(result.members.length, 2);
+  assert.equal(result.members[0].owner, true);
+  assert.equal(result.members[0].admin, true);
+  assert.equal(result.members[1].owner, false);
+  assert.equal(result.next, null);
+  assert.deepEqual(calls[0], { limit: 100, after: undefined, cache: false });
+  assert.equal((await list({ query: 'Mem', after: '' })).members[0].id, other);
+  assert.deepEqual(calls[1], { query: 'Mem', limit: 100, cache: false });
+  const denied = memberDirectory({
+    members: {
+      list: async () => {
+        throw Object.assign(Error('denied'), { status: 403 });
+      },
+    },
+  });
+  assert.deepEqual(await denied({ query: '', after: '' }), { members: [], next: null, searchOnly: true });
+  const full = Array.from({ length: 100 }, (_, i) => create(String(200000000000000000n + BigInt(i))));
+  const paged = memberDirectory({ members: { list: async () => new Map(full.map((m) => [m.id, m])) } });
+  assert.equal((await paged({ query: '', after: other })).next, full.at(-1).id);
+});

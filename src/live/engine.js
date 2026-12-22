@@ -375,6 +375,12 @@ export function engine({
       session: d.chatLogSession,
       event: e,
     });
+    if (e.mod && typeof e.accountId === 'string' && /^\d{1,32}$/.test(e.accountId)) {
+      d.staff ??= new Map();
+      d.staff.delete(e.accountId);
+      d.staff.set(e.accountId, { id: e.accountId, name: String(e.name || '').slice(0, 64) });
+      if (d.staff.size > 100) d.staff.delete(d.staff.keys().next().value);
+    }
     d.delay = e.delay;
     const row = { id: random(), text: e.text, name: e.name, at: e.at, mod: e.mod };
     d.chat.push(row);
@@ -540,6 +546,7 @@ export function engine({
       });
       if (reset) {
         d.chat = [];
+        d.staff?.clear();
         d.batch = [];
         d.seen.clear();
         send(r, 'chat', []);
@@ -718,6 +725,7 @@ export function engine({
   }
   return {
     access,
+    staffCandidates: (guild) => [...(rt.get(primary(guild).id).staff?.values() ?? [])].reverse(),
     operator,
     room,
     primary,

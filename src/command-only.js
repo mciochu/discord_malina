@@ -15,7 +15,7 @@ import { startEnkaSync } from './enka-sync.js';
 import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
 import { roomFor, applyChannels } from '../web/genshin-channels.js';
 import { createNatural, canPost } from './natural-live.js';
-import { configService, listenConfig } from './natural-config.js';
+import { configService, listenConfig, memberDirectory } from './natural-config.js';
 const target = process.env.MALINA_COMMAND_GUILD;
 if (!snowflake(target)) throw Error('Explicit command guild required');
 const { token } = readConfig();
@@ -104,12 +104,17 @@ async function register() {
         applyChannels(next.channels);
       }
     );
-    control = await listenConfig(service, undefined, async (actor) => {
-      const member = await guild.members.fetch({ user: actor, force: true }).catch(() => null);
-      return (
-        member && !member.user.bot && (actor === guild.ownerId || member.permissions.has(P.Administrator))
-      );
-    });
+    control = await listenConfig(
+      service,
+      undefined,
+      async (actor) => {
+        const member = await guild.members.fetch({ user: actor, force: true }).catch(() => null);
+        return (
+          member && !member.user.bot && (actor === guild.ownerId || member.permissions.has(P.Administrator))
+        );
+      },
+      memberDirectory(guild)
+    );
     console.log(
       'Chat channels ready:',
       Object.entries(mapping.channels)

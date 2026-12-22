@@ -806,6 +806,355 @@ function settings() {
     )
   );
 }
+// A single explicit Save applies the selected accounts. A failed directory
+// fetch must never remove the existing staff. Names are display-only.
+function staffPicker() {
+  const ownerMode = meta.mode === 'owner';
+  const keys = ownerMode ? ['hosts', 'moderators', 'tiktokModerators'] : ['moderators', 'tiktokModerators'];
+  const original = Object.fromEntries(keys.map((k) => [k, [...(state.config[k] || [])]]));
+  const selected = Object.fromEntries(keys.map((k) => [k, new Set(original[k])]));
+  const hosts = selected.hosts || new Set(state.config.hosts || []);
+  const discord = new Map(),
+    tiktok = new Map();
+  let next = null,
+    searchOnly = false,
+    loading = false,
+    failed = false;
+  let allLoaded = false;
+  const search = input('', t('Szukaj po nazwie lub nicku…', 'Search name or nickname…'), 'search');
+  search.maxLength = 80;
+  const results = node('div', 'staff-results');
+  const current = node('div', 'staff-selected');
+  const status = node('p', 'muted staff-status');
+  status.setAttribute('aria-live', 'polite');
+  const ttResults = node('div', 'staff-results');
+  const total = node('span', 'staff-count');
+  const more = button(t('Pokaż więcej', 'Show more'), () => load(false), 'secondary');
+  const retry = button(t('Odśwież listę', 'Refresh list'), () => load(true), 'secondary');
+  const remote = button(
+    t('Szukaj na serwerze', 'Search server'),
+    () => load(true, search.value.trim().replace(/^@/, '')),
+    'secondary'
+  );
+  const dirty = () =>
+    keys.some(
+      (k) => selected[k].size !== original[k].length || original[k].some((id) => !selected[k].has(id))
+    );
+  const saveAccess = button(
+    t('Zapisz dostęp', 'Save access'),
+    async () => {
+      // Use the latest queue version only when permission lists haven't been
+      // edited elsewhere. Server settings also enforce compare-and-swap.
+      if (keys.some((k) => JSON.stringify(state.config[k] || []) !== JSON.stringify(original[k]))) {
+        notify(
+          t(
+            'Lista dostępu zmieniła się. Odśwież panel przed zapisem.',
+            'Access changed. Reload before saving.'
+          )
+        );
+        return;
+      }
+      const config = Object.fromEntries(keys.map((k) => [k, [...selected[k]]]));
+      if (await act('settings', { version: state.version, config })) location.reload();
+    },
+    'primary'
+  );
+  function avatar(person, platform) {
+    const frame = node(
+      'span',
+      'staff-avatar',
+      (person.name || person.username || '?').slice(0, 2).toUpperCase()
+    );
+    if (
+      platform === 'discord' &&
+      typeof person.avatar === 'string' &&
+      /^https:\/\/cdn\.discordapp\.com\//.test(person.avatar)
+    ) {
+      const img = node('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = person.avatar;
+      img.onerror = () => img.remove();
+      frame.append(img);
+    }
+    return frame;
+  }
+  function personLabel(person, platform) {
+    const details = node(
+      'span',
+      'staff-person-details',
+      node('strong', '', person.name || t('Zapisane konto', 'Saved account'))
+    );
+    if (person.username && person.username !== person.name)
+      details.append(node('span', 'muted', '@' + person.username));
+    if (person.unresolved)
+      details.append(
+        node('span', 'muted', t('Konto zapisane · …', 'Saved account · …') + person.id.slice(-5))
+      );
+    return node('div', 'staff-person', avatar(person, platform), details);
+  }
+  function find(id, platform) {
+    return (
+      (platform === 'discord' ? discord : tiktok).get(id) || {
+        id,
+        name: t('Zapisane konto', 'Saved account'),
+        unresolved: true,
+      }
+    );
+  }
+  function toggle(key, id) {
+    const set = selected[key];
+    if (!set) return;
+    if (set.has(id)) set.delete(id);
+    else {
+      if (set.size >= 100) {
+        notify(t('Maksymalnie 100 osób w grupie.', 'Maximum 100 people per group.'));
+        return;
+      }
+      if (key === 'hosts') selected.moderators.delete(id);
+      if (key === 'moderators' && ownerMode) hosts.delete(id);
+      set.add(id);
+    }
+    update();
+  }
+  function selectedGroup(key, heading, description, platform) {
+    const set = key === 'hosts' ? hosts : selected[key];
+    return node(
+      'div',
+      'staff-group',
+      row(node('h3', '', heading), node('span', 'staff-count', String(set.size))),
+      p(description),
+      set.size
+        ? node(
+            'div',
+            'staff-assigned',
+            ...[...set].map((id) => {
+              const person = find(id, platform);
+              return node(
+                'div',
+                'staff-entry',
+                personLabel(person, platform),
+                selected[key] &&
+                  button(
+                    t('Usuń', 'Remove'),
+                    () => toggle(key, id),
+                    'staff-remove',
+                    t('Usuń ', 'Remove ') + person.name
+                  )
+              );
+            })
+          )
+        : p(t('Nie wybrano nikogo.', 'No accounts selected.'))
+    );
+  }
+  function pickButton(key, person, label) {
+    const checked = selected[key]?.has(person.id);
+    const b = button(
+      (checked ? '✓ ' : '+ ') + label,
+      () => toggle(key, person.id),
+      'staff-pick' + (checked ? ' chosen' : '')
+    );
+    b.setAttribute('aria-pressed', String(!!checked));
+    return b;
+  }
+  function update() {
+    current.replaceChildren(
+      selectedGroup(
+        'hosts',
+        t('Prowadzący', 'Hosts'),
+        t(
+          'Pełne studio dla wskazanych administratorów Discorda; pozostałe wskazane konta mają dostęp do odtwarzacza.',
+          'Full studio for designated Discord administrators; other designated accounts have player access.'
+        ),
+        'discord'
+      ),
+      selectedGroup(
+        'moderators',
+        t('Moderatorzy Discord', 'Discord moderators'),
+        t(
+          'Sterowanie kolejką, odtwarzaniem i akceptacją zamówień. Bez konfiguracji studia.',
+          'Queue, playback and approvals. No studio settings.'
+        ),
+        'discord'
+      ),
+      selectedGroup(
+        'tiktokModerators',
+        t('Moderatorzy TikTok', 'TikTok moderators'),
+        t(
+          'Tylko pomijanie utworów na czacie LIVE, jeśli funkcja jest włączona.',
+          'Track skipping in LIVE chat only, when enabled.'
+        ),
+        'tiktok'
+      )
+    );
+    const foldName = (x) =>
+      String(x || '')
+        .toLocaleLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ł/g, 'l');
+    const q = foldName(search.value.trim().replace(/^@/, ''));
+    const matching = [...discord.values()]
+      .filter((x) => !q || [x.name, x.username].some((s) => foldName(s).includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, language));
+    total.textContent = String(matching.length);
+    results.replaceChildren(
+      ...matching.map((person) =>
+        node(
+          'div',
+          'staff-entry',
+          personLabel(person, 'discord'),
+          node(
+            'div',
+            'staff-actions',
+            person.owner
+              ? node('span', 'staff-role', t('Właściciel · stały dostęp', 'Owner · permanent access'))
+              : !ownerMode && hosts.has(person.id)
+                ? node('span', 'staff-role', t('Prowadzący', 'Host'))
+                : [
+                    ownerMode && pickButton('hosts', person, t('Prowadzący', 'Host')),
+                    pickButton('moderators', person, t('Moderator', 'Moderator')),
+                  ]
+                    .filter(Boolean)
+                    .reduce(
+                      (wrap, b) => {
+                        wrap.append(b);
+                        return wrap;
+                      },
+                      node('div', 'staff-buttons')
+                    )
+          )
+        )
+      )
+    );
+    if (!matching.length && !loading) results.append(p(t('Brak pasujących osób.', 'No matching members.')));
+    ttResults.replaceChildren(
+      ...[...tiktok.values()].map((person) =>
+        node(
+          'div',
+          'staff-entry',
+          personLabel(person, 'tiktok'),
+          pickButton('tiktokModerators', person, t('Moderator', 'Moderator'))
+        )
+      )
+    );
+    if (!tiktok.size)
+      ttResults.append(
+        p(
+          t(
+            'Połącz czat TikToka. Gdy moderator napisze wiadomość, pojawi się tutaj.',
+            'Connect TikTok chat. When a moderator posts, they will appear here.'
+          )
+        )
+      );
+    status.textContent = loading
+      ? t('Pobieranie członków…', 'Loading members…')
+      : failed
+        ? t(
+            'Lista chwilowo niedostępna. Zapisane osoby pozostają bez zmian.',
+            'Directory unavailable. Saved accounts remain unchanged.'
+          )
+        : searchOnly
+          ? t('Discord wymaga wyszukania osoby po nazwie.', 'Discord requires searching by name.')
+          : allLoaded
+            ? t('Lista członków serwera jest gotowa.', 'Server member list is ready.')
+            : t('Załaduj więcej osób lub wyszukaj po nazwie.', 'Load more members or search by name.');
+    more.hidden = !next || loading;
+    retry.disabled = loading;
+    remote.hidden = !search.value.trim() || allLoaded;
+    saveAccess.disabled = !dirty();
+    saveAccess.textContent = dirty()
+      ? t('Zapisz zmiany dostępu', 'Save access changes')
+      : t('Zapisz dostęp', 'Save access');
+  }
+  async function load(reset = false, query = '') {
+    if (loading) return;
+    loading = true;
+    failed = false;
+    update();
+    try {
+      const result = await api('staffDirectory', { query, after: reset ? '' : next || '' });
+      // Keep previously resolved labels for selected staff across searches.
+      if (reset && !query) discord.clear();
+      for (const person of result.members || []) discord.set(person.id, person);
+      tiktok.clear();
+      for (const person of result.tiktok || []) tiktok.set(person.id, person);
+      searchOnly = !!result.searchOnly;
+      if (!query) {
+        next = result.next;
+        allLoaded = !searchOnly && !next;
+      }
+    } catch {
+      failed = true;
+    } finally {
+      loading = false;
+      update();
+    }
+  }
+  search.oninput = update;
+  search.onkeydown = (e) => {
+    if (e.key === 'Enter' && !allLoaded && search.value.trim()) {
+      e.preventDefault();
+      load(true, search.value.trim().replace(/^@/, ''));
+    }
+  };
+  const panel = box(
+    row(
+      title(t('Dostęp do Song Request', 'Song Request access')),
+      node('span', 'staff-role', t('Tylko wybrane osoby', 'Selected accounts only'))
+    ),
+    p(
+      t(
+        'Wybierz osoby z listy. Uprawnienia zostaną zmienione dopiero po zapisaniu. Właściciel serwera zachowuje dostęp.',
+        'Choose accounts from the list. Access changes only after saving. The server owner retains access.'
+      )
+    ),
+    current,
+    node(
+      'div',
+      'staff-browser',
+      row(node('h3', '', t('Dodaj z Discorda', 'Add from Discord')), total, retry),
+      node('div', 'staff-search', search, remote),
+      status,
+      results,
+      more
+    ),
+    node(
+      'div',
+      'staff-browser',
+      row(
+        node('h3', '', t('Dodaj z czatu TikTok', 'Add from TikTok chat')),
+        button(t('Odśwież', 'Refresh'), () => load(true), 'secondary')
+      ),
+      p(
+        t(
+          'Lista obejmuje konta ze zweryfikowaną odznaką moderatora rozpoznane podczas pracy Maliny.',
+          'Accounts with verified moderator status observed while Malina is running.'
+        )
+      ),
+      ttResults
+    ),
+    node(
+      'div',
+      'staff-save',
+      p(
+        t(
+          'Zmiany dotyczą wyłącznie sterowania muzyką, nie ról na Discordzie.',
+          'Changes affect music access only, not Discord roles.'
+        )
+      ),
+      saveAccess
+    )
+  );
+  panel.id = 'staff-access';
+  results.id = 'discord-staff-list';
+  ttResults.id = 'tiktok-staff-list';
+  saveAccess.id = 'save-staff';
+  current.id = 'selected-staff';
+  update();
+  load(true);
+  return panel;
+}
 function moderation() {
   const f = form([
     'maxSeconds',
@@ -815,9 +1164,6 @@ function moderation() {
     'duplicates',
     'approval',
     'modSkip',
-    ...(meta.mode === 'owner' ? ['hosts'] : []),
-    'moderators',
-    'tiktokModerators',
     'voting',
     'votes',
     'blockSongs',
@@ -827,14 +1173,10 @@ function moderation() {
   return node(
     'div',
     'stack',
+    staffPicker(),
     box(
-      title(L('moderation')),
-      p(
-        t(
-          'Tylko właściciel serwera może wskazać prowadzących. Wpisz ID Discord wybranych moderatorów; dostają wyłącznie sterowanie muzyką. Prowadzący z uprawnieniami administratora ma pełne studio. Moderatorów TikToka wskaż po numerycznym ID konta. Listy rozdzielaj przecinkami.',
-          'Only the server owner can designate hosts. Enter selected moderators’ Discord IDs for music controls only. Hosts with administrator permissions get the full studio. Select TikTok moderators by numeric account ID. Separate entries with commas.'
-        )
-      ),
+      title(t('Zasady kolejki', 'Queue rules')),
+      p(t('Limity, zatwierdzanie i blokady zamówień.', 'Request limits, approvals and restrictions.')),
       f.grid,
       save(f.read)
     ),

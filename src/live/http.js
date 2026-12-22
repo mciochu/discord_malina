@@ -23,6 +23,11 @@ export async function serve(req, res, path, headers) {
     h['Referrer-Policy'] = 'strict-origin-when-cross-origin';
     h['Content-Security-Policy'] =
       "default-src 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
+    if (path === '/live')
+      h['Content-Security-Policy'] = h['Content-Security-Policy'].replace(
+        "img-src 'self' https://i.ytimg.com",
+        "img-src 'self' https://i.ytimg.com https://cdn.discordapp.com"
+      );
   } else if (path === '/overlay') {
     // This document contains no login or privileged controls and can be embedded.
     delete h['X-Frame-Options'];
@@ -204,6 +209,23 @@ export function liveService(options) {
             name: user.username,
             id: user.actor,
           };
+          if (b.op === 'staffDirectory') {
+            check(b.room === core.primary(b.guild).id, 'denied');
+            check(
+              typeof b.query === 'string' &&
+                b.query.length <= 80 &&
+                (b.after === '' || snowflake(b.after)) &&
+                (!b.query || !b.after)
+            );
+            limits.hit('staff:' + user.actor, 20);
+            const directory = await options.members({
+              guild: b.guild,
+              actor: user.actor,
+              input: { query: b.query, after: b.after },
+            });
+            check(valid(), 'denied');
+            return send(res, 200, { ...directory, tiktok: core.staffCandidates(b.guild) });
+          }
           if (b.op !== 'stream') {
             const result = await core.admin(b.guild, b, actor, channels, valid);
             return send(res, 200, b.op === 'init' ? { ...result, mode: role } : result);

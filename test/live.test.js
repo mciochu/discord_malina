@@ -686,6 +686,23 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   const server = createPanel({
     origin,
     clientId,
+    members: async ({ guild: g, actor, input }) => {
+      assert.equal(g, guild);
+      assert.ok([identities.owner, identities.host].includes(actor), 'directory only for full studio');
+      assert.deepEqual(input, { query: '', after: '' });
+      return {
+        members: [
+          {
+            id: identities.mod,
+            name: 'Selected person',
+            username: 'chosen',
+            avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+          },
+        ],
+        next: null,
+        searchOnly: false,
+      };
+    },
     liveOptions: { ...opts, publicGuild: guild },
     oauth: {
       ready: () => true,
@@ -793,6 +810,20 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal((await init(mod)).body.mode, 'moderator');
   assert.equal((await init(admin)).status, 403);
   assert.equal((await call('/api/live/access', undefined, mod)).body.guilds.length, 1);
+  const directoryArgs = { query: '', after: '' };
+  assert.equal((await run(owner, 'staffDirectory', directoryArgs)).body.members[0].name, 'Selected person');
+  assert.equal((await run(host, 'staffDirectory', directoryArgs)).body.members[0].id, identities.mod);
+  assert.equal((await run(mod, 'staffDirectory', directoryArgs)).body.error, 'denied');
+  assert.equal((await run(admin, 'staffDirectory', directoryArgs)).status, 403);
+  assert.equal((await run(viewer, 'staffDirectory', directoryArgs)).status, 403);
+  assert.equal(
+    (await run(owner, 'staffDirectory', { ...directoryArgs, room: 'other' })).body.error,
+    'denied'
+  );
+  assert.equal(
+    (await run(owner, 'staffDirectory', { query: 'x'.repeat(81), after: '' })).body.error,
+    'invalid'
+  );
   const restricted = (await state(mod)).body;
   for (const key of ['config', 'overlay', 'overlayTokens', 'invite', 'keys', 'connection', 'diag'])
     assert.equal(restricted[key], undefined, key);
