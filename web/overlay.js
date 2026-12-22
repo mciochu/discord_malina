@@ -67,12 +67,12 @@
       pl = s.lang === 'pl';
     var labels = pl
       ? { now: 'Teraz gra', queue: 'Kolejka', alert: 'Nowe zamówienie', chat: 'Czat LIVE' }
-      : { now: 'Now playing', queue: 'Up next', alert: 'New request', chat: 'LIVE chat' };
+      : { now: 'Now playing', queue: 'Queue', alert: 'New request', chat: 'LIVE chat' };
     var items =
       kind === 'chat'
         ? s.chat || []
         : kind === 'queue'
-          ? s.queue || []
+          ? [s.current].concat((s.queue || []).slice(0, 5))
           : kind === 'alert'
             ? s.alert && s.alert.song && s.alert.at + 6500 > (s.server || Date.now())
               ? [s.alert.song]
@@ -80,6 +80,7 @@
             : s.current
               ? [s.current]
               : [];
+    if (kind === 'queue') while (items.length < 6) items.push(null);
     root.textContent = '';
     if (!items.length && compat && kind !== 'alert' && state) {
       items = [
@@ -100,7 +101,7 @@
     var label = el('div', 'label', labels[kind]);
     label.style.color = color;
     box.appendChild(label);
-    items.slice(0, 6).forEach(function (item) {
+    items.slice(0, 6).forEach(function (item, index) {
       if (kind === 'chat') {
         var line = el('div', 'comment'),
           name = el('b', '', item.name || '');
@@ -108,9 +109,10 @@
         line.appendChild(name);
         line.appendChild(document.createTextNode('  ' + (item.text || '')));
         box.appendChild(line);
-      } else if (!item.duration && !item.video) {
+      } else if (kind !== 'queue' && !item.duration && !item.video) {
         box.appendChild(el('div', 'comment', item.title));
       } else {
+        item = item || {};
         var row = el('div', 'song'),
           placeholder = el('div', 'thumb'),
           image = placeholder;
@@ -123,12 +125,23 @@
           };
           image = img;
         }
-        row.appendChild(image);
+        if (kind === 'queue') {
+          if (!index) {
+            row.className += ' current';
+            row.style.borderLeftColor = color;
+          }
+          row.appendChild(el('div', 'slot', index ? String(index) : s.playing ? '▶' : s.current ? 'Ⅱ' : '–'));
+        }
+        if (kind === 'queue' && !compat) {
+          var cover = el('div', 'cover');
+          if (item.title) cover.appendChild(image);
+          row.appendChild(cover);
+        } else if (kind !== 'queue') row.appendChild(image);
         var details = el('div', 'details');
-        details.appendChild(el('strong', '', item.title || ''));
+        details.appendChild(el('strong', '', item.title || (index ? '—' : pl ? 'Czekam na utwór' : 'Waiting for music')));
         details.appendChild(el('span', '', (item.artist || '') + (item.name ? ' · ' + item.name : '')));
         row.appendChild(details);
-        var duration = el('span', 'duration', clock(item.duration));
+        var duration = el('span', 'duration', item.duration ? clock(item.duration) : '');
         row.appendChild(duration);
         box.appendChild(row);
       }

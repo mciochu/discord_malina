@@ -153,6 +153,7 @@ export function engine({
         ...(kind === 'now'
           ? { current: base.current, playing: base.playing, anchor: base.anchor, offset: base.offset }
           : {}),
+        ...(kind === 'queue' ? { current: base.current, playing: base.playing } : {}),
         queue: kind === 'queue' ? r.queue.slice(0, 5).map(clean) : [],
         ...(kind === 'alert' ? { alert: d.alert && now() - d.alert.at < 6500 ? d.alert : null } : {}),
         color: c.color,

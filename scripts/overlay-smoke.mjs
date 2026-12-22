@@ -89,6 +89,13 @@ try {
         return (window.testWs = new native(url));
       };
   });
+  if (!live) await page.evaluateOnNewDocument(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (...args) {
+      window.snapshot = this;
+      return send.apply(this, args);
+    };
+  });
   let count = 0;
   for (const mode of ['obs', 'tiktok']) {
     for (const [kind, [width, height]] of Object.entries(sizes)) {
@@ -134,6 +141,31 @@ try {
           assert.equal(result.bg, suffix.includes('green') ? 'rgb(0, 255, 0)' : 'rgba(0, 0, 0, 0)');
           assert.equal(result.hasStatus, false);
           assert.ok(result.fits);
+          if (kind === 'queue') {
+            assert.equal(await page.$$eval('.queue .song', rows => rows.length), 6);
+            if (!live) {
+              await page.evaluate(() => {
+                const xhr = window.snapshot;
+                const data = JSON.parse(xhr.responseText);
+                const titles = () => Array.from(document.querySelectorAll('.queue strong'), n => n.textContent);
+                if (!data.current || titles()[0] !== data.current.title || titles()[1] !== data.queue[0].title)
+                  throw Error('queue order');
+                const layout = () => JSON.stringify(Array.from(document.querySelectorAll('.queue, .queue .song'),
+                  row => [row.getBoundingClientRect().top, row.getBoundingClientRect().height]));
+                const before = layout();
+                for (const n of [0, 1, 5, 8, 0]) {
+                  const queue = Array.from({length: n}, (_, i) => ({title: i + 'x'.repeat(160), name: 'Test'}));
+                  Object.defineProperty(xhr, 'responseText', {configurable:true,
+                    value: JSON.stringify({...data, current: n ? data.current : null, queue})});
+                  xhr.onload();
+                  if (layout() !== before || (n >= 5 && titles()[5] !== queue[4].title) ||
+                      (!n && titles()[1] !== '—')) throw Error('unstable queue');
+                }
+                delete xhr.responseText;
+                xhr.onload();
+              });
+            }
+          }
           if ((mode === 'tiktok' && kind !== 'alert') || (!live && ['now', 'queue'].includes(kind)))
             assert.ok(result.visible);
         }
