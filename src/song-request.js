@@ -1,3 +1,4 @@
+import { ChannelType, PermissionFlagsBits as P } from 'discord.js';
 import { Expiring } from './policy.js';
 import { slashRegistry } from './slash-registry.js';
 import { communityGuild } from '../web/genshin-channels.js';
@@ -34,13 +35,51 @@ export function songRequestPanel() {
     ],
   };
 }
+// Public viewer cards may be posted in announcement, text, voice/stage
+// text chat and writable threads. Never create a thread or alter permissions.
+const publicTypes = new Set([
+  ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+  ChannelType.GuildVoice,
+  ChannelType.GuildStageVoice,
+  ChannelType.AnnouncementThread,
+  ChannelType.PublicThread,
+  ChannelType.PrivateThread,
+]);
+const threadTypes = new Set([
+  ChannelType.AnnouncementThread,
+  ChannelType.PublicThread,
+  ChannelType.PrivateThread,
+]);
+function publicPermissions(channel, permissions, history = false) {
+  if (!channel || !publicTypes.has(channel.type) || channel.archived || channel.locked) return false;
+  const required = [
+    P.ViewChannel,
+    P.EmbedLinks,
+    threadTypes.has(channel.type) ? P.SendMessagesInThreads : P.SendMessages,
+  ];
+  if (history) required.push(P.ReadMessageHistory);
+  return !!permissions?.has(required);
+}
+export function canPostSongRequest(channel) {
+  const me = channel?.guild?.members.me;
+  return !!me && publicPermissions(channel, channel.permissionsFor(me), true);
+}
+export function canShareSongRequest(i, allowed = canPostSongRequest) {
+  // The actual interaction permission snapshot is authoritative even when
+  // the bot's channel/member cache is stale. No administrator-only gate.
+  if (i.appPermissions && i.channel) {
+    return publicPermissions(i.channel, i.appPermissions);
+  }
+  return allowed(i.channel);
+}
 // Slash responses are not ordinary channel messages. Even if a public
 // embed is unavailable, acknowledge the user's request privately. Never
 // change channel permissions or send a message elsewhere.
 export async function replySongRequest(i, allowed) {
   let publicCard = false;
   try {
-    publicCard = !!allowed(i.channel);
+    publicCard = !!canShareSongRequest(i, allowed);
   } catch {}
   const privateLink = {
     content: 'Song Request: ' + songRequestUrl,
@@ -64,7 +103,7 @@ export function songRequestError(e) {
 }
 // One explicitly requested, read-only guild command. No permissions changes,
 // no access to the studio, no requests submitted on behalf of the viewer.
-export function songRequestGateway({ guild, allowed }) {
+export function songRequestGateway({ guild, allowed = canPostSongRequest }) {
   const registry = slashRegistry(songRequestCommand, songRequestCommand.description);
   const seen = new Expiring(2000),
     limits = new Expiring(2000);
@@ -98,6 +137,7 @@ export function songRequestGateway({ guild, allowed }) {
       if (!registry.accepts(i) && i.inCachedGuild()) {
         await i.reply({
           content: 'Odśwież listę komend i wybierz /songrequest ponownie. Strona: ' + songRequestUrl,
+          components: songRequestPanel().components,
           flags: 64,
           allowedMentions: { parse: [] },
         });

@@ -32,7 +32,7 @@ const client = new Client({
   allowedMentions: { parse: [] },
 });
 const live = discordLive(client);
-const songRequest = songRequestGateway({ guild: target, allowed: canPost });
+const songRequest = songRequestGateway({ guild: target });
 let mapping, control;
 const natural = createNatural({ store, guild: target, config: () => mapping });
 const host = {

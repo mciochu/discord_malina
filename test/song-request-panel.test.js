@@ -279,3 +279,106 @@ test('real discord.js message serialization produces valid link button and embed
   assert.equal(payload.embeds[0].title, '🎵 Malina LIVE • Song Request');
   await client.destroy();
 });
+
+test('any member can publicly share the viewer panel on announcements and other writable channels', async () => {
+  const { ChannelType, PermissionFlagsBits: P, PermissionsBitField } = await import('discord.js');
+  const { canPostSongRequest, canShareSongRequest } = await import('../src/song-request.js');
+  const me = { id: bot },
+    sent = [];
+  const g = {
+    id: guild,
+    available: true,
+    client: { user: { id: bot } },
+    members: { me },
+    commands: { create: async (def) => ({ ...def, id: 'cmd', applicationId: bot, guildId: guild }) },
+  };
+  const sr = songRequestGateway({ guild });
+  await sr.register(g, []);
+  const normal = new PermissionsBitField([P.ViewChannel, P.EmbedLinks, P.SendMessages, P.ReadMessageHistory]);
+  const thread = new PermissionsBitField([
+    P.ViewChannel,
+    P.EmbedLinks,
+    P.SendMessagesInThreads,
+    P.ReadMessageHistory,
+  ]);
+  const base = {
+    guildId: guild,
+    guild: g,
+    applicationId: bot,
+    commandName: 'songrequest',
+    commandId: 'cmd',
+    inCachedGuild: () => true,
+    isChatInputCommand: () => true,
+    reply: async (p) => sent.push(p),
+  };
+  for (const [index, type] of [
+    ChannelType.GuildText,
+    ChannelType.GuildAnnouncement,
+    ChannelType.GuildVoice,
+    ChannelType.GuildStageVoice,
+    ChannelType.PublicThread,
+    ChannelType.PrivateThread,
+    ChannelType.AnnouncementThread,
+  ].entries()) {
+    const perms = index < 4 ? normal : thread;
+    const ch = { type, guild: g, permissionsFor: () => perms };
+    assert.equal(canPostSongRequest(ch), true);
+    const i = {
+      ...base,
+      channel: ch,
+      channelId: 'ch' + index,
+      user: { id: 'viewer' + index },
+      appPermissions: perms,
+      memberPermissions: new PermissionsBitField(0n),
+    };
+    assert.equal(canShareSongRequest(i), true);
+    assert.equal(await sr.interaction(i), true);
+    assert.equal(sent.at(-1).flags, undefined);
+    assertPanel(sent.at(-1));
+  }
+  const ch = { type: ChannelType.GuildAnnouncement, guild: g, permissionsFor: () => normal };
+  // Stale cached permissions must not override current Discord permissions.
+  assert.equal(
+    await sr.interaction({
+      ...base,
+      channel: ch,
+      channelId: 'denied',
+      user: { id: user },
+      appPermissions: new PermissionsBitField([P.ViewChannel]),
+    }),
+    true
+  );
+  assert.equal(sent.at(-1).flags, 64);
+  assert.equal(
+    await sr.interaction({
+      ...base,
+      channel: { ...ch, permissionsFor: () => new PermissionsBitField(0n) },
+      channelId: 'cached',
+      user: { id: other },
+      appPermissions: normal,
+    }),
+    true
+  );
+  assertPanel(sent.at(-1));
+  assert.equal(canPostSongRequest({ ...ch, type: ChannelType.GuildForum }), false);
+  assert.equal(
+    canPostSongRequest({
+      ...ch,
+      type: ChannelType.PublicThread,
+      archived: true,
+      permissionsFor: () => thread,
+    }),
+    false
+  );
+  const m = {
+    id: 'announce-msg',
+    guildId: guild,
+    channelId: 'ann',
+    channel: ch,
+    author: { id: user },
+    content: '!songrequest',
+    reply: async (p) => sent.push(p),
+  };
+  assert.equal(await sr.message(m), true);
+  assertPanel(sent.at(-1));
+});

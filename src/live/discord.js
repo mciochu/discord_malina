@@ -1,4 +1,4 @@
-import { songRequestPanel, replySongRequest, songRequestError } from '../song-request.js';
+import { songRequestPanel, replySongRequest, songRequestError, canPostSongRequest } from '../song-request.js';
 import { songRequestQuestion } from '../../web/natural.js';
 import { address } from '../../web/brain.js';
 import { communityGuild } from '../../web/genshin-channels.js';
@@ -238,14 +238,7 @@ export function discordLive(client, call = localCall) {
           return true;
         }
         try {
-          await replySongRequest(
-            i,
-            (ch) =>
-              registry.accepts(i) &&
-              map.has(i.channelId) &&
-              allowed(ch) &&
-              ch.permissionsFor(ch.guild.members.me)?.has(P.EmbedLinks)
-          );
+          await replySongRequest(i, canPostSongRequest);
         } catch (e) {
           songRequestError(e);
         }
