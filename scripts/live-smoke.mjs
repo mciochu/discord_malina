@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 const { default: puppeteer } = await import(process.env.MALINA_PUPPETEER || 'puppeteer-core');
 import { communityGuild } from '../web/genshin-channels.js';
 let attempts = 0,
-  disconnects = 0;
+  disconnects = 0,
+  nextCode = 'mock';
 const guild = communityGuild,
   clientId = '123456789012345679',
   actor = '123456789012345680',
+  moderator = '123456789012345682',
   origin = 'https://test.invalid';
 const catalog = () => ({
   lookup: async (q) => ({
@@ -43,15 +45,18 @@ const app = createPanel({
   },
   oauth: {
     ready: () => true,
-    authorize: (state) => '/auth/callback?state=' + state + '&code=mock',
+    authorize: (state) => '/auth/callback?state=' + state + '&code=' + nextCode,
     exchange: async (code, listener) => ({
-      username: listener ? 'Listener' : 'Host',
-      actor: listener ? '123456789012345681' : actor,
-      access: listener ? 'simple' : 'demo',
+      username: listener ? 'Listener' : code === 'mod' ? 'Moderator' : 'Host',
+      actor: listener ? '123456789012345681' : code === 'mod' ? moderator : actor,
+      access: listener ? 'simple' : code === 'mod' ? 'moderator' : 'demo',
       ttl: 320,
     }),
     revoke: async () => {},
-    guilds: async (access) => (access === 'simple' ? [] : [{ id: guild, name: 'Test Discord' }]),
+    guilds: async (access) =>
+      access === 'simple'
+        ? []
+        : [{ id: guild, name: 'Test Discord', owner: access === 'demo', admin: access === 'demo' }],
   },
   bot: async ({ op }) =>
     op === 'guilds'
@@ -335,10 +340,86 @@ try {
       await overlay.evaluate(() => getComputedStyle(document.body).backgroundColor),
       'rgb(0, 255, 0)'
     );
+    await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
+    await a.click('#current button');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '1');
+    assert.equal(await b.$('#clear-queue'), null);
+    const playing = await a.$eval('#current strong', (e) => e.textContent);
+    a.once('dialog', (d) => d.dismiss());
+    await a.click('#clear-queue');
+    assert.equal(await a.$eval('#waiting', (e) => e.textContent), '1');
+    a.once('dialog', (d) => d.accept());
+    await a.click('#clear-queue');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await b.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    assert.equal(await a.$eval('#current strong', (e) => e.textContent), playing);
+    assert.equal(await b.$eval('#current strong', (e) => e.textContent), playing);
+    await a.evaluate(
+      async ({ guild, moderator }) => {
+        const session = await (await fetch('/api/live/access')).json();
+        const req = (body) =>
+          fetch('/api/live/admin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf },
+            body: JSON.stringify({ guild, ...body }),
+          });
+        const { id } = await (await req({ op: 'init' })).json();
+        // Existing settings form saves with the version captured on render.
+        const res = await req({ op: 'stream', room: id }),
+          reader = res.body.getReader();
+        let buf = '',
+          data;
+        while (!data) {
+          const x = await reader.read();
+          if (x.done) throw Error('missing state');
+          buf += new TextDecoder().decode(x.value);
+          const line = buf.split('\n').find((x) => x.startsWith('data: ') && x.includes('"type":"state"'));
+          if (line) {
+            try {
+              data = JSON.parse(line.slice(6)).data;
+            } catch {}
+          }
+        }
+        await reader.cancel();
+        const result = await req({
+          op: 'settings',
+          room: id,
+          version: data.version,
+          config: { moderators: [moderator] },
+        });
+        if (!result.ok) throw Error('moderator selection failed');
+      },
+      { guild, moderator }
+    );
+    nextCode = 'mod';
+    const m = await tab(390);
+    await m.goto(base + '/live?guild=' + guild);
+    await m.waitForSelector('a[href="/auth/discord?next=live"]');
+    await Promise.all([m.waitForNavigation(), m.click('a[href="/auth/discord?next=live"]')]);
+    await m.waitForSelector('#waiting');
+    nextCode = 'mock';
+    assert.equal(await m.$$eval('nav button', (x) => x.length), 1);
+    assert.ok(await m.$eval('header', (x) => x.textContent.includes('Moderator muzyki')));
+    await add(m, 'M7lc1UVf-VE');
+    await m.waitForFunction(() => document.querySelector('#waiting').textContent === '1');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '1');
+    m.once('dialog', (d) => d.accept());
+    const cleared = m.waitForResponse(
+      (r) => r.url().endsWith('/api/live/admin') && r.request().postData()?.includes('"op":"clearQueue"')
+    );
+    await m.$eval('#clear-queue', (e) => e.click());
+    const result = await cleared;
+    assert.equal(result.status(), 200);
+    assert.deepEqual(await result.json(), { cleared: 1 });
+    await m.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await m.close();
+
     await Promise.all([b.waitForNavigation(), b.click('#account button')]);
     await b.waitForSelector('#sign-in a', { visible: true });
     assert.equal(await b.$eval('#request', (e) => e.hidden), true);
-    await a.click('header .ghost');
+    await a.click('header button[aria-label=English]');
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(

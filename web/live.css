@@ -844,4 +844,19 @@ details.box[open] > summary {
 }
 
 /* Confirmed vote stays visible without allowing another vote for this track. */
-button[aria-pressed="true"][aria-disabled="true"] { opacity: .7; cursor: default; }
+button[aria-pressed='true'][aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+/* Quiet destructive control, separate from normal playback. */
+#clear-queue {
+  color: #f0a2b0;
+  border: 1px solid #e2385655;
+}
+#clear-queue:hover {
+  background: #e2385620;
+}
+#clear-queue[hidden] {
+  display: none;
+}

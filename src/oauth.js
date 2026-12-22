@@ -51,14 +51,19 @@ export function discordAuth({ clientId, origin, secret, secretPath = 'oauth.secr
       accessUntil: Date.now() + (data.expires_in - 30) * 1000,
     };
   }
-  async function guilds(access) {
+  async function guilds(access, membership = false) {
     const result = [];
     let after = '0';
     for (let i = 0; i < 3; i++) {
       const rows = await get('/users/@me/guilds?limit=200&after=' + after, access);
       requireThat(Array.isArray(rows), 502);
       for (const row of rows)
-        if (snowflake(row.id) && canAdmin(row)) result.push({ id: row.id, name: row.name });
+        if (snowflake(row.id) && (membership || canAdmin(row)))
+          result.push({
+            id: row.id,
+            name: row.name,
+            ...(membership ? { owner: row.owner === true, admin: canAdmin(row) } : {}),
+          });
       if (rows.length < 200) break;
       after = rows.at(-1).id;
       requireThat(snowflake(after), 502);

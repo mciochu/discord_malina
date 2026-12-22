@@ -24,6 +24,7 @@ import {
 } from './room.js';
 import { store, password } from './store.js';
 import { watch } from './tiktok.js';
+import { chatArchive } from './chat-log.js';
 const clean = (t) => {
   if (!t) return null;
   const { owner, ...data } = t;
@@ -49,6 +50,7 @@ export function engine({
   origin,
   publicGuild = communityGuild,
   now = Date.now,
+  chatLogDir,
 } = {}) {
   const db = store(path),
     rooms = db.rooms,
@@ -56,6 +58,7 @@ export function engine({
     limits = new Expiring(5000),
     services = new Map();
   let closed = false;
+  const archive = chatLogDir ? chatArchive(chatLogDir, { now }) : null;
   function log(r, code) {
     const d = rt.get(r.id);
     d.metrics = true;
@@ -202,6 +205,8 @@ export function engine({
         maxUser: c.maxUser,
       };
     }
+    if (kind === 'moderator')
+      return { ...common, pending: r.pending.map(clean), history: r.history.slice(0, 50).map(clean) };
     if (kind !== 'admin') return common;
     return {
       ...common,
@@ -324,6 +329,24 @@ export function engine({
       record(r);
       return result || { added: data.tracks?.length, skipped: data.skipped, truncated: data.truncated };
     }
+    if (b.op === 'clearQueue') {
+      check(a.admin || (a.source === 'web' && a.mod), 'denied');
+      check(
+        Array.isArray(b.ids) && b.ids.length === r.queue.length && r.queue.every((t, i) => t.id === b.ids[i]),
+        'stale'
+      );
+      const cleared = commit(r, () => {
+        const count = r.queue.length;
+        r.queue = [];
+        r.version++;
+        return count;
+      });
+      const removed = new Set(b.ids);
+      d.alerts = (d.alerts || []).filter((x) => !removed.has(x.song?.id));
+      if (removed.has(d.alert?.song?.id)) d.alert = null;
+      record(r);
+      return { cleared };
+    }
     const before = r.current;
     const song = commit(r, () => control(r, b, a, now()));
     const skipped = before && before.id !== r.current?.id && ['skip', 'vote'].includes(b.op) ? before : null;
@@ -346,6 +369,12 @@ export function engine({
     d.flush = true;
     d.metrics = true;
     if (e.type !== 'chat') return;
+    archive?.write({
+      profile: r.config.profile,
+      broadcast: d.broadcast,
+      session: d.chatLogSession,
+      event: e,
+    });
     d.delay = e.delay;
     const row = { id: random(), text: e.text, name: e.name, at: e.at, mod: e.mod };
     d.chat.push(row);
@@ -361,7 +390,12 @@ export function engine({
     if (!r.config.tiktok || !e.id || !e.text || e.delay > 120000) return;
     const b = parse(e.text, r.config);
     if (!b) return;
-    const a = { source: 'tiktok', id: e.id, name: e.name, mod: e.mod && r.config.modSkip };
+    const a = {
+      source: 'tiktok',
+      id: e.id,
+      name: e.name,
+      mod: e.mod && r.config.modSkip && !!e.accountId && r.config.tiktokModerators.includes(e.accountId),
+    };
     try {
       source(r, a);
       if (b.op === 'skip' && !a.mod) b.op = 'vote';
@@ -387,6 +421,7 @@ export function engine({
       delay: null,
       viewers: 0,
       connectedAt: 0,
+      broadcast: '',
       probe: null,
       announce: 0,
     });
@@ -396,6 +431,7 @@ export function engine({
     const d = rt.get(r.id);
     disconnect(r);
     const session = (d.session = {});
+    d.chatLogSession = random();
     const active = () => !closed && d.session === session;
     const credential = key(r.guild, 'euler');
     d.stop = provider({
@@ -479,6 +515,7 @@ export function engine({
       return {};
     }
     if (b.op === 'settings') {
+      check(!Object.hasOwn(b.config ?? {}, 'hosts') || a.owner === true, 'denied');
       const c = settings(r, b.config, channels, rooms);
       const pass = b.code === undefined ? r.pass : b.code === '' ? '' : await password(b.code);
       check(valid() && r.version === b.version, 'stale');
@@ -541,6 +578,7 @@ export function engine({
     }
   }
   function pulse() {
+    archive?.maintain();
     for (const r of rooms) {
       const d = rt.get(r.id);
       if (!d.refreshAt || d.refreshAt <= now()) {
@@ -617,7 +655,12 @@ export function engine({
       if (d.announce === b.at) d.announce = 0;
       return {};
     }
-    const a = { id: b.user, name: b.name, source: 'discord', mod: b.admin || c.moderators.includes(b.user) };
+    const a = {
+      id: b.user,
+      name: b.name,
+      source: 'discord',
+      mod: b.owner === true || c.hosts.includes(b.user) || c.moderators.includes(b.user),
+    };
     source(r, a);
     if (b.op === 'skip' && !a.mod) b.op = 'vote';
     if (['skip', 'vote', 'pause', 'play'].includes(b.op)) b.id = b.id ?? r.current?.id ?? '';
@@ -640,7 +683,42 @@ export function engine({
             : origin + '/listen?id=' + r.id,
     };
   }
+  // Access uses verified OAuth membership, never an identity or role supplied by the browser.
+  function access(guild, actor, member) {
+    if (!member || member.id !== guild) return null;
+    if (member.owner === true) return 'owner';
+    const candidates = rooms.filter((r) => r.guild === guild);
+    if (!candidates.length) return null;
+    const c = primary(guild).config;
+    if (c.hosts.includes(actor)) return member.admin === true ? 'host' : 'moderator';
+    if (c.moderators.includes(actor)) return 'moderator';
+    return null;
+  }
+  async function operator(guild, b, a, valid) {
+    check(valid() && a.mod && !a.admin, 'denied');
+    const r = primary(guild);
+    if (b.op === 'init') return { id: r.id, publicPage: guild === publicGuild, mode: 'moderator' };
+    check(
+      b.room === r.id &&
+        [
+          'request',
+          'play',
+          'pause',
+          'skip',
+          'seek',
+          'remove',
+          'move',
+          'approve',
+          'reject',
+          'clearQueue',
+        ].includes(b.op),
+      'denied'
+    );
+    return act(r, b, a, valid);
+  }
   return {
+    access,
+    operator,
     room,
     primary,
     list,

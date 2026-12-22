@@ -14,7 +14,15 @@ const limits = {
   spacing: [0, 12],
   alertSeconds: [4, 15],
 };
-const lists = ['blockSongs', 'blockUsers', 'blockChannels', 'moderators', 'commands'];
+const lists = [
+  'blockSongs',
+  'blockUsers',
+  'blockChannels',
+  'moderators',
+  'hosts',
+  'tiktokModerators',
+  'commands',
+];
 export const defaults = () => ({
   profile: '',
   tiktok: false,
@@ -34,6 +42,8 @@ export const defaults = () => ({
   blockChannels: [],
   blockUsers: [],
   moderators: [],
+  hosts: [],
+  tiktokModerators: [],
   modSkip: true,
   approval: false,
   autoplay: true,
@@ -118,7 +128,11 @@ export function settings(r, input, channels, all) {
   c.profile = c.profile.trim().replace(/^@/, '').toLowerCase();
   check(!c.profile || /^[\w.]{2,24}$/.test(c.profile));
   check(
-    c.commands.length && c.commands.every((s) => /^[^\s/]{1,20}$/u.test(s)) && c.moderators.every(snowflake)
+    c.commands.length &&
+      c.commands.every((s) => /^[^\s/]{1,20}$/u.test(s)) &&
+      c.moderators.every(snowflake) &&
+      c.hosts.every(snowflake) &&
+      c.tiktokModerators.every((x) => /^\d{1,32}$/.test(x))
   );
   check(/^[A-Z]{2}$/.test(c.region) && ['pl', 'en'].includes(c.lang) && /^#[0-9a-f]{6}$/i.test(c.color));
   check(['classic', 'modern', 'mono'].includes(c.font));
@@ -170,9 +184,11 @@ export function allowedSong(c, t) {
     'blocked'
   );
 }
+// A web music operator is authenticated separately from audience sessions.
+const staffRequest = (a) => a.admin || (a.source === 'web' && a.mod);
 export function source(r, a) {
   const c = r.config;
-  check(c[a.source] || a.admin, 'disabled');
+  check(c[a.source] || staffRequest(a), 'disabled');
   check(
     !c.blockUsers.some((k) => [a.id, a.name, a.source + ':' + a.id].some((x) => x.toLowerCase() === k)),
     'blocked'
@@ -197,7 +213,7 @@ export function permit(r, a, now) {
   const c = r.config,
     items = [...r.queue, ...r.pending];
   check(items.length < c.maxQueue, 'full');
-  if (!a.admin) {
+  if (!staffRequest(a)) {
     const key = accountKey(a.source + ':' + a.id);
     check(items.filter((t) => accountKey(t.owner) === key).length < c.maxUser, 'limit');
     const last = Object.entries(r.requests).reduce(
@@ -212,11 +228,11 @@ export function enqueue(r, track, a, now = Date.now()) {
   const c = r.config;
   allowedSong(c, track);
   // A repeat of the current track is a new entry. Only the host can stack identical requests.
-  if (c.duplicates && !a.admin)
+  if (c.duplicates && !staffRequest(a))
     check(![...r.queue, ...r.pending].some((t) => t.video === track.video), 'duplicate');
   const owner = a.source + ':' + a.id;
   const song = { ...track, id: randomUUID(), name: a.name, owner, source: a.source };
-  const pending = c.approval && !a.admin;
+  const pending = c.approval && !staffRequest(a);
   r[pending ? 'pending' : 'queue'].push(song);
   r.stats[a.source]++;
   r.requests[owner] = now;

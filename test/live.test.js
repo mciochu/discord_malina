@@ -455,7 +455,7 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
         username: listener ? 'Guest' : 'Host',
         ttl: 300,
       }),
-      guilds: async () => (grant ? [{ id: guild }] : []),
+      guilds: async () => (grant ? [{ id: guild, owner: true, admin: true }] : []),
     },
     bot: async ({ op }) =>
       op === 'guilds' ? { clientId, ids: [guild] } : { id: guild, inventory: { channels: [] } },
@@ -670,4 +670,166 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
     (await call('/auth/callback?state=' + bogus.headers.location + '&code=test')).headers.location,
     '/'
   );
+});
+
+test('LIVE HTTP grants only owner and selected hosts or moderators, verifies revocation and isolates privileged state', async (t) => {
+  const origin = 'https://test.invalid',
+    clientId = user;
+  const identities = {
+    owner: user,
+    host: '345678901234567891',
+    mod: '345678901234567892',
+    admin: '345678901234567893',
+    viewer: '345678901234567894',
+  };
+  let members = true;
+  const server = createPanel({
+    origin,
+    clientId,
+    liveOptions: { ...opts, publicGuild: guild },
+    oauth: {
+      ready: () => true,
+      authorize: (s) => s,
+      exchange: async (code, listener) => ({
+        actor: identities[code],
+        access: code,
+        username: code,
+        ttl: 300,
+      }),
+      guilds: async (access, all) =>
+        members && (all || ['owner', 'host', 'admin'].includes(access))
+          ? [
+              {
+                id: guild,
+                name: 'Test Discord',
+                owner: access === 'owner',
+                admin: ['owner', 'host', 'admin'].includes(access),
+              },
+            ]
+          : [],
+    },
+    bot: async ({ op, actor }) => {
+      if (op === 'guilds') return { ids: [guild], clientId };
+      assert.ok(
+        [identities.owner, identities.host, identities.admin].includes(actor),
+        'moderator must not call privileged bot view'
+      );
+      return { id: guild, inventory: { channels: [] } };
+    },
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const call = (path, body, credentials = {}) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: server.address().port,
+          path,
+          method: body ? 'POST' : 'GET',
+          headers: { host: 'test.invalid', origin, 'content-type': 'application/json', ...credentials },
+        },
+        (res) => {
+          let data = '',
+            settled = false;
+          res.on('data', (x) => {
+            data += x;
+            const line = data.split('\n').find((x) => x.startsWith('data: ') && x.includes('"type":"state"'));
+            if (line) {
+              settled = true;
+              resolve({ status: res.statusCode, body: JSON.parse(line.slice(6)).data });
+              res.destroy();
+            }
+          });
+          res.on('end', () => {
+            if (!settled)
+              resolve({ status: res.statusCode, headers: res.headers, body: data ? JSON.parse(data) : {} });
+          });
+        }
+      );
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  const sign = async (code, listener = false) => {
+    const login = await call('/auth/discord?next=' + (listener ? 'song-request' : 'live'));
+    const flow = login.headers['set-cookie'][0].split(';')[0];
+    const done = await call('/auth/callback?state=' + login.headers.location + '&code=' + code, undefined, {
+      cookie: flow,
+    });
+    const cookie = done.headers['set-cookie'].at(-1).split(';')[0];
+    const me = (await call('/api/live/me', undefined, { cookie })).body;
+    return { cookie, 'x-csrf-token': me.csrf };
+  };
+  const path = '/api/live/admin',
+    owner = await sign('owner'),
+    host = await sign('host'),
+    mod = await sign('mod'),
+    admin = await sign('admin'),
+    viewer = await sign('viewer', true);
+  const init = (credentials) => call(path, { op: 'init', guild }, credentials);
+  assert.equal((await init(admin)).status, 403);
+  assert.equal((await init(mod)).status, 403);
+  assert.equal((await init(viewer)).status, 403);
+  const first = await init(owner);
+  assert.equal(first.body.mode, 'owner');
+  const room = first.body.id;
+  const run = (creds, op, args = {}) => call(path, { op, guild, room, ...args }, creds);
+  const state = (creds) => run(creds, 'stream');
+  const config = (await state(owner)).body;
+  assert.equal(
+    (
+      await run(owner, 'settings', {
+        version: config.version,
+        config: { hosts: [identities.host], moderators: [identities.mod], cooldown: 0 },
+      })
+    ).status,
+    200
+  );
+  assert.equal((await init(host)).body.mode, 'host');
+  assert.equal((await init(mod)).body.mode, 'moderator');
+  assert.equal((await init(admin)).status, 403);
+  assert.equal((await call('/api/live/access', undefined, mod)).body.guilds.length, 1);
+  const restricted = (await state(mod)).body;
+  for (const key of ['config', 'overlay', 'overlayTokens', 'invite', 'keys', 'connection', 'diag'])
+    assert.equal(restricted[key], undefined, key);
+  const full = (await state(host)).body;
+  assert.ok(full.overlayTokens);
+  assert.equal(
+    (await run(host, 'settings', { version: full.version, config: { hosts: [identities.admin] } })).body
+      .error,
+    'denied'
+  );
+  assert.equal(
+    (await run(mod, 'settings', { version: full.version, config: { moderators: [identities.admin] } })).body
+      .error,
+    'denied'
+  );
+  assert.equal((await run(mod, 'keys', { youtube: 'fake-key' })).body.error, 'denied');
+  assert.equal((await run(mod, 'stream', { room: 'wrong' })).body.error, 'denied');
+  const initial = await run(host, 'request', { q: one });
+  assert.equal(initial.body.position, 0);
+  assert.equal((await run(mod, 'request', { q: two })).body.position, 1);
+  const queued = (await state(mod)).body;
+  const ids = queued.queue.map((x) => x.id);
+  assert.equal(
+    (await call('/api/live/public', { op: 'clearQueue', ids, admin: true, mod: true }, viewer)).body.error,
+    'denied'
+  );
+  assert.equal((await run(admin, 'clearQueue', { ids, admin: true })).status, 403);
+  assert.equal((await run(mod, 'clearQueue', { ids })).body.cleared, 1);
+  assert.equal((await state(owner)).body.current.id, queued.current.id);
+  assert.equal((await state(owner)).body.queue.length, 0);
+  const current = (await state(owner)).body;
+  assert.equal(
+    (await run(owner, 'settings', { version: current.version, config: { moderators: [] } })).status,
+    200
+  );
+  assert.equal((await init(mod)).status, 403);
+  assert.equal((await run(mod, 'pause', { id: queued.current.id })).status, 403);
+  members = false;
+  assert.equal((await init(host)).status, 403);
 });

@@ -168,15 +168,16 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           const state = random(),
             nonce = random();
           const listenerOnly = url.searchParams.get('next') === 'song-request';
+          const liveLogin = url.searchParams.get('next') === 'live';
           const location = oauth.authorize(state, listenerOnly);
-          flows.set(nonce, {state, listenerOnly}, 300000);
+          flows.set(nonce, {state, listenerOnly, liveLogin}, 300000);
           cookie(res, 'oauth', nonce, 300);
           return redirect(res, location);
         }
         if (get && path === '/auth/callback') {
           const flow = flows.take(readCookie(req, 'oauth'));
           cookie(res, 'oauth', '', 0);
-          const target = flow?.listenerOnly ? '/song-request' : '/';
+          const target = flow?.listenerOnly ? '/song-request' : flow?.liveLogin ? '/live' : '/';
           if (!flow || url.searchParams.get('state') !== flow.state || url.searchParams.has('error'))
             return redirect(res, target + '?login=failed');
           try {
@@ -196,6 +197,18 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
         }
         if (path.startsWith('/auth/') && path !== '/auth/logout') return send(res, 404, { ok: false });
         if(path.startsWith('/api/live/')){
+          if (get && path === '/api/live/access') {
+            let user=sessions.get(sid);
+            if(!user||user.listenerOnly)return send(res,200,{loggedIn:false,oauth:oauth.ready()});
+            user=await accessFor(sid,user);
+            const memberships=await oauth.guilds(user.access,true);
+            requireThat(valid(sid,user),401);
+            const candidates=memberships.filter(g=>live.core.access(g.id,user.actor,g));
+            const {ids,clientId:app}=await bot({op:'guilds',input:candidates.map(g=>g.id)});
+            requireThat(app===clientId&&valid(sid,user),403);
+            const guilds=candidates.filter(g=>ids.includes(g.id)).map(({id,name})=>({id,name}));
+            return send(res,200,{loggedIn:true,username:user.username,csrf:user.csrf,guilds});
+          }
           if (get && path === '/api/live/me') {
             const user = sessions.get(sid);
             return send(res, 200, user
@@ -213,17 +226,21 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           async function authenticate(guild) {
             let user=sessions.get(sid);
             requireThat(user,401);
-            requireThat(!user.listenerOnly&&snowflake(guild)&&req.headers['x-csrf-token']===user.csrf,403);
-            const active=()=>valid(sid,user);
+            requireThat(!user.listenerOnly&&snowflake(guild)&&req.headers['x-csrf-token']===user.csrf&&req.headers['content-type']==='application/json',403);
+            let membership, role;
+            const active=()=>valid(sid,user)&&!!role&&live.core.access(guild,user.actor,membership)===role;
             async function refresh(){
               user=await accessFor(sid,sessions.get(sid) || user);
-              requireThat((await oauth.guilds(user.access)).some(g=>g.id===guild)&&active(),403);
-              const view=await bot({op:'view',guild,actor:user.actor});
-              requireThat(view.id===guild&&active(),403);
+              membership=(await oauth.guilds(user.access,true)).find(g=>g.id===guild);
+              const next=live.core.access(guild,user.actor,membership);
+              requireThat(next&&(!role||role===next)&&valid(sid,user),403);
+              role=next;
+              const view=role==='moderator'?null:await bot({op:'view',guild,actor:user.actor});
+              requireThat((role==='moderator'||view?.id===guild)&&active(),403);
               return view;
             }
             const view=await refresh();
-            return {user,view,active,refresh};
+            return {user,view,active,refresh,role};
           }
           return await live.handle({req,res,path,ip,headers,send,authenticate,listener});
         }
@@ -335,7 +352,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
   startEnkaSync();
   const oauth = discordAuth({ origin, clientId, secret });
-  const server = createPanel({ origin, clientId, oauth, liveOptions:{path:'live.sqlite',gid:process.env.MALINA_LIVE_GID}, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
+  const server = createPanel({ origin, clientId, oauth, liveOptions:{path:'live.sqlite',chatLogDir:'live-chat-logs',gid:process.env.MALINA_LIVE_GID}, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
     console.log('Malina panel ready', server.address().port)
   );

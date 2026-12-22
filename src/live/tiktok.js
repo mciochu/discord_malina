@@ -4,15 +4,21 @@ export function normalize(type, e, now = Date.now()) {
     c = e.common ?? {};
   const name = String(u.displayId || u.uniqueId || u.nickname || '').slice(0, 64);
   const id = String(u.id || u.userId || name).slice(0, 72);
+  const rawAccount = u.id || u.userId;
+  const accountId =
+    typeof rawAccount === 'string' || Number.isSafeInteger(rawAccount) ? String(rawAccount) : '';
   const raw = Number(c.createTime || e.createTime);
   const at = raw > 1e12 ? raw : raw * 1000;
-  const text = String(e.content ?? e.comment ?? '').slice(0, 350);
+  const logText = String(e.content ?? e.comment ?? '');
+  const text = logText.slice(0, 350);
   return {
     type,
     name,
     id,
+    accountId: /^\d{1,32}$/.test(accountId) ? accountId : '',
     mod: !!(ident.isModeratorOfAnchor || ident.isAnchor || u.isModerator || u.isAdmin),
     text,
+    logText,
     eventId:
       c.msgId && c.msgId !== '0' ? String(c.msgId) : [id, at || Math.floor(now / 1500), text].join('|'),
     at: now,

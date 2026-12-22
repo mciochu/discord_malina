@@ -24,6 +24,7 @@ let state,
   listId,
   viewVersion,
   drawn = false;
+const fullStudio = () => admin && meta?.mode !== 'moderator';
 const pages = [
   'overview',
   'chat',
@@ -36,6 +37,7 @@ const pages = [
   'settings',
 ];
 if (!pages.includes(tab)) tab = 'overview';
+const visiblePages = () => (fullStudio() ? pages : ['player']);
 function node(tag, cls = '', ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -162,6 +164,8 @@ async function act(op, params = {}) {
           ? t('Utwór pominięty głosowaniem', 'Track skipped by vote')
           : t('Głos przyjęty', 'Vote counted') + ' · ' + result.votes + '/' + result.threshold
       );
+    } else if (op === 'clearQueue') {
+      notify(t('Usunięto z kolejki: ', 'Removed from queue: ') + result.cleared);
     } else if (op === 'skip') {
       notify(t('Pominięto utwór', 'Track skipped'));
     } else if (result.added !== undefined)
@@ -209,6 +213,8 @@ function header() {
     brand(),
     server,
     meta.publicPage && link('Song Request ↗', address(), true),
+    small(fullStudio() ? t('Prowadzący', 'Host') : t('Moderator muzyki', 'Music moderator')),
+    button(t('Wyloguj', 'Sign out'), logout, 'ghost'),
     network,
     langBtn()
   );
@@ -274,7 +280,7 @@ function mount() {
   requestBox.id = 'request';
   const left = node('div', 'sticky', deck.box, requestBox);
   if (admin) {
-    nav = node('nav', '', ...pages.map((id) => button(L(id), () => navigate(id), 'nav')));
+    nav = node('nav', '', ...visiblePages().map((id) => button(L(id), () => navigate(id), 'nav')));
     root.replaceChildren(header(), nav, node('div', 'layout', left, content));
   } else {
     network = node('span', 'network');
@@ -293,7 +299,7 @@ function mount() {
 }
 function render() {
   if (admin) {
-    Array.from(nav.children).forEach((el, i) => el.classList.toggle('selected', pages[i] === tab));
+    Array.from(nav.children).forEach((el, i) => el.classList.toggle('selected', visiblePages()[i] === tab));
     viewVersion = state.version;
   } else tab = 'player';
   const sections = {
@@ -351,6 +357,8 @@ function refresh() {
         ...songRows([state.current], 'current')
       );
     document.querySelector('#waiting').textContent = state.queue.length;
+    const clear = document.querySelector('#clear-queue');
+    if (clear) clear.hidden = !state.queue.length;
     dest.replaceChildren(
       ...(state.queue.length
         ? songRows(state.queue, 'queue')
@@ -374,7 +382,7 @@ function badge(x) {
   return node('span', 'badge', x);
 }
 function metrics() {
-  if (!admin) return;
+  if (!fullStudio()) return;
   const c = state.connection;
   const stat = document.querySelector('#metrics');
   if (stat)
@@ -611,11 +619,35 @@ function songRows(items, type) {
   });
 }
 function music() {
+  const clear =
+    admin &&
+    button(
+      t('Wyczyść kolejkę', 'Clear queue'),
+      async () => {
+        const ids = state.queue.map((x) => x.id);
+        if (!ids.length) return;
+        if (
+          confirm(
+            t(
+              'Usunąć wszystkie oczekujące utwory (' +
+                ids.length +
+                ')? Aktualny utwór, historia i zamówienia do akceptacji pozostaną.',
+              'Remove all waiting tracks (' +
+                ids.length +
+                ')? Current track, history and pending approvals will stay.'
+            )
+          )
+        )
+          await act('clearQueue', { ids });
+      },
+      'secondary danger'
+    );
+  if (clear) clear.id = 'clear-queue';
   return node(
     'div',
     'stack',
     box(
-      row(title(L('queue')), slot('count', 'badge')),
+      row(title(L('queue')), slot('count', 'badge'), clear),
       slot('current', 'current'),
       row(small(t('Następne', 'Up next')), slot('waiting', 'badge')),
       slot('upcoming')
@@ -783,7 +815,9 @@ function moderation() {
     'duplicates',
     'approval',
     'modSkip',
+    ...(meta.mode === 'owner' ? ['hosts'] : []),
     'moderators',
+    'tiktokModerators',
     'voting',
     'votes',
     'blockSongs',
@@ -797,8 +831,8 @@ function moderation() {
       title(L('moderation')),
       p(
         t(
-          'Administratorzy Discorda zarządzają studiem. Moderatorzy muzyki mogą sterować kolejką na kanale. Listy rozdzielaj przecinkami.',
-          'Discord administrators manage the studio. Music moderators can control the queue in Discord. Separate entries with commas.'
+          'Tylko właściciel serwera może wskazać prowadzących. Wpisz ID Discord wybranych moderatorów; dostają wyłącznie sterowanie muzyką. Prowadzący z uprawnieniami administratora ma pełne studio. Moderatorów TikToka wskaż po numerycznym ID konta. Listy rozdzielaj przecinkami.',
+          'Only the server owner can designate hosts. Enter selected moderators’ Discord IDs for music controls only. Hosts with administrator permissions get the full studio. Select TikTok moderators by numeric account ID. Separate entries with commas.'
         )
       ),
       f.grid,
@@ -1041,10 +1075,10 @@ function event({ type, data }) {
   if (!admin && (!session.loggedIn || !state.web)) state.voting = false;
   if (!drawn) mount();
   else refresh();
-  network.textContent = admin
+  network.textContent = fullStudio()
     ? '● TikTok · ' + L(state.connection.state)
     : '● ' + t('Połączono', 'Connected');
-  network.classList.toggle('online', !admin || state.connection.state === 'connected');
+  network.classList.toggle('online', !fullStudio() || state.connection.state === 'connected');
 }
 async function stream() {
   let wait = 750;
@@ -1102,6 +1136,8 @@ function gate(why) {
       brand(),
       box(
         title(L(why)),
+        admin &&
+          link(t('Zaloguj się do sterowania muzyką', 'Sign in to music controls'), '/auth/discord?next=live'),
         link('Song Request', '/song-request'),
         link(t('Panel Maliny', 'Open Malina'), '/'),
         langBtn()
@@ -1147,13 +1183,14 @@ function joinView() {
 async function start() {
   setLanguage(language);
   if (admin) {
-    session = await (await fetch('/api/session')).json();
+    session = await (await fetch('/api/live/access')).json();
     if (!session.loggedIn) return gate('login');
     csrf = session.csrf;
     guild = guild || session.guilds[0]?.id;
     if (!guild) return gate('denied');
     meta = await api('init');
     room = meta.id;
+    if (!fullStudio()) tab = 'player';
   } else {
     document.title = 'Song Request · Malina LIVE';
     session = await fetch('/api/live/me')

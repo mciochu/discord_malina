@@ -178,21 +178,39 @@ export function liveService(options) {
         valid = () => true;
         if (b.op !== 'stream') return await submit();
       } else if (path === '/api/live/admin') {
-        const { user, view, active, refresh } = await authenticate(b.guild);
+        const { user, view, active, refresh, role } = await authenticate(b.guild);
         valid = active;
         recheck = refresh;
-        const channels = arrange(view.inventory.channels).flatMap((g) =>
-          g.children
-            .filter((x) => x.type === 'GuildText' && x.view && x.send && x.history)
-            .map((x) => ({
-              id: x.id,
-              name: (g.category?.name ? g.category.name + ' / ' : '') + '#' + x.name,
-            }))
-        );
-        const actor = { admin: true, source: 'web', name: user.username, id: user.actor };
-        if (b.op !== 'stream') return send(res, 200, await core.admin(b.guild, b, actor, channels, valid));
-        r = core.room(b.room, b.guild);
-        kind = 'admin';
+        if (role === 'moderator') {
+          const actor = { mod: true, source: 'web', name: user.username, id: user.actor };
+          if (b.op !== 'stream') return send(res, 200, await core.operator(b.guild, b, actor, valid));
+          r = core.primary(b.guild);
+          check(b.room === r.id, 'denied');
+          kind = 'moderator';
+        } else {
+          if (role === 'host' && b.op !== 'init') check(b.room === core.primary(b.guild).id, 'denied');
+          const channels = arrange(view.inventory?.channels ?? []).flatMap((g) =>
+            g.children
+              .filter((x) => x.type === 'GuildText' && x.view && x.send && x.history)
+              .map((x) => ({
+                id: x.id,
+                name: (g.category?.name ? g.category.name + ' / ' : '') + '#' + x.name,
+              }))
+          );
+          const actor = {
+            admin: true,
+            owner: role === 'owner',
+            source: 'web',
+            name: user.username,
+            id: user.actor,
+          };
+          if (b.op !== 'stream') {
+            const result = await core.admin(b.guild, b, actor, channels, valid);
+            return send(res, 200, b.op === 'init' ? { ...result, mode: role } : result);
+          }
+          r = core.room(b.room, b.guild);
+          kind = 'admin';
+        }
       } else if (path === '/api/live/guest') {
         r = core.room(b.room);
         if (b.op === 'join') {

@@ -174,6 +174,7 @@ export function discordLive(client, call = localCall) {
       user: user.id,
       name: user.username,
       admin: !!member?.permissions.has(P.Administrator),
+      owner: member?.guild?.ownerId === user.id,
     });
     if (result.error === 'disabled') return;
     await send(reply(result, b.op, c.lang));

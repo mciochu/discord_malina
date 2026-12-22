@@ -165,3 +165,96 @@ test('pending requests do not create alerts until explicitly approved', async (t
   await s.act(r, { op: 'approve', id: x.song.id }, owner);
   assert.equal(s.state(r, 'alert').alert.position, 0);
 });
+
+test('clear queue is atomic, scoped to approved waiting tracks and invalidates concurrent changes', async (t) => {
+  const { s, r, config, add, advance } = fixture(t);
+  await config({ approval: true, cooldown: 0, duplicates: false });
+  const first = await add('first');
+  const second = await add('second');
+  const third = await add('third', web);
+  advance(12000);
+  const controlBefore = {
+    current: r.current,
+    anchor: r.anchor,
+    offset: r.offset,
+    playing: r.playing,
+    history: [...r.history],
+    pending: [...r.pending],
+    voters: [...r.voters],
+  };
+  const ids = r.queue.map((x) => x.id);
+  assert.deepEqual(ids, [second.song.id]);
+  await assert.rejects(s.act(r, { op: 'clearQueue', ids, admin: true }, web), /denied/);
+  await assert.rejects(s.act(r, { op: 'clearQueue', ids }, { ...tiktok, mod: true }), /denied/);
+  await add('fourth');
+  await assert.rejects(s.act(r, { op: 'clearQueue', ids }, owner), /stale/);
+  const version = r.version;
+  const result = await s.act(r, { op: 'clearQueue', ids: r.queue.map((x) => x.id) }, { ...web, mod: true });
+  assert.equal(result.cleared, 2);
+  assert.equal(r.version, version + 1);
+  assert.equal(r.queue.length, 0);
+  assert.equal(r.current.id, first.song.id);
+  assert.deepEqual(
+    {
+      current: r.current,
+      anchor: r.anchor,
+      offset: r.offset,
+      playing: r.playing,
+      history: r.history,
+      pending: r.pending,
+      voters: r.voters,
+    },
+    controlBefore
+  );
+  assert.equal(r.pending[0].id, third.song.id);
+  assert.equal(s.state(r, 'queue').queue.length, 0);
+  assert.equal(s.state(r, 'public').queue.length, 0);
+});
+test('Discord administrator status alone is not a music privilege; only owner and selected accounts control', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({ discord: true, channel, voting: false, cooldown: 0 });
+  await add('first');
+  await add('second');
+  const id = r.current.id,
+    user = web.id;
+  const b = { room: r.id, channel, user, name: 'Viewer', op: 'pause', id, admin: true };
+  await assert.rejects(s.discord(guild, b), /denied/);
+  await config({ moderators: [user] });
+  await s.discord(guild, { ...b, admin: false });
+  assert.equal(r.playing, false);
+  await config({ moderators: [] });
+  await assert.rejects(s.discord(guild, { ...b, op: 'play' }), /denied/);
+  await s.discord(guild, { ...b, op: 'play', owner: true });
+  assert.equal(r.playing, true);
+});
+
+test('TikTok moderator badge alone or a display name cannot grant skip privileges', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({ tiktok: true, modSkip: true, voting: false, cooldown: 0 });
+  await add('first');
+  await add('second');
+  const first = r.current.id;
+  const chat = (eventId, accountId, mod = true) =>
+    s.ingest(r, {
+      type: 'chat',
+      eventId,
+      accountId,
+      id: accountId || '123',
+      name: '123',
+      mod,
+      text: '!skip',
+      at: Date.now(),
+      delay: 0,
+    });
+  chat('a', '123');
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(r.current.id, first);
+  await config({ tiktokModerators: ['123'] });
+  chat('b', '');
+  chat('c', '123', false);
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(r.current.id, first);
+  chat('d', '123');
+  await new Promise((ok) => setImmediate(ok));
+  assert.notEqual(r.current.id, first);
+});
