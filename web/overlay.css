@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; color: #fff; font: 16px Arial, sans-serif; }
+body.green { background: #00ff00; }
+#root { width: 100%; }
+.overlaybox { background: #141018; border-left: 5px solid #e34b65; border-radius: 10px; padding: 12px 16px; }
+.label { color: #ff8296; text-transform: uppercase; font-weight: bold; font-size: .78em; letter-spacing: 1px; margin-bottom: 8px; }
+.song { display: flex; align-items: center; margin: 6px 0; }
+.thumb { width: 6em; height: 3.375em; object-fit: cover; background: #30232e; border-radius: 5px; margin-right: 12px; flex: 0 0 auto; }
+.details { flex: 1; min-width: 0; }
+.details strong, .details span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.details span, .duration { font-size: .8em; color: #d3c7d1; }
+.duration { margin-left: 8px; }
+.comment { margin: 5px 0; overflow-wrap: break-word; }
+.comment b { color: #ff8296; }
+#status { background: #201820; color: #fff; border: 2px solid #ef697b; border-radius: 6px; padding: 9px; font: 12px Arial,sans-serif; margin-top: 6px; }
+[hidden] { display: none !important; }

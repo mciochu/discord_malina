@@ -14,7 +14,7 @@
   }
 }
 http://{$MALINA_DOMAIN} {
-  redir https://{$MALINA_DOMAIN}{path} 308
+  redir https://{$MALINA_DOMAIN}{uri} 308
 }
 https://{$MALINA_DOMAIN} {
   header {

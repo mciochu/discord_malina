@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter, once } from 'node:events';
 import { request } from 'node:http';
+import { createRequire } from 'node:module';
+const WebSocket = createRequire(new URL('../src/live/provider/package.json', import.meta.url))('ws');
 import { engine } from '../src/live/engine.js';
 import { youtube, metadata, identify } from '../src/live/youtube.js';
 import { position, parse } from '../src/live/room.js';
@@ -451,7 +453,45 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
   );
   assert.equal((await call(guest, { op: 'request', room, token, q: one })).body.error, 'join');
   assert.equal((await call(auth, { op: 'request', room, guild, q: one })).body.position, 0);
-  const initial = await call(pub, { op: 'stream', guild: channel, kind: 'admin', room: 'other' });
+  const overlay = { op: 'snapshot', room, kind: 'now', token: stream.overlay };
+  const page = await new Promise((resolve, reject) => {
+    request({ host: '127.0.0.1', port: server.address().port, path: '/overlay?test=1',
+      headers: { host: 'test.invalid' } }, res => {
+        let html = ''; res.on('data', x => html += x);
+        res.on('end', () => resolve({status: res.statusCode, html, headers: res.headers}));
+      }).on('error', reject).end();
+  });
+  assert.equal(page.status, 200);
+  assert.match(page.html, /overlay.js/);
+  assert.doesNotMatch(page.html, /live-player.js/);
+  assert.match(page.headers['content-security-policy'], /wss:\/\/test.invalid/);
+  const snapshot = await call('/api/live/overlay', overlay, { cookie: '' });
+  assert.equal(snapshot.status, 200);
+  const readUrl = '/api/live/overlay?room=' + encodeURIComponent(room) + '&kind=now';
+  const fallback = await call(readUrl, undefined, {cookie:'', authorization:'Bearer ' + stream.overlay});
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.body.current.video, one);
+  assert.equal((await call(readUrl, undefined, {cookie:''})).status, 400);
+  assert.equal(page.headers['x-frame-options'], undefined);
+
+  assert.equal(snapshot.body.current.video, one);
+  assert.ok(!('config' in snapshot.body) && !('overlay' in snapshot.body));
+  assert.equal((await call('/api/live/overlay', {...overlay, token:'bad'}, {cookie:''})).status, 400);
+  assert.equal((await call('/api/live/overlay', {...overlay, op:'skip'}, {cookie:''})).status, 400);
+  const ws = new WebSocket('ws://127.0.0.1:' + server.address().port + '/api/live/overlay-ws',
+    { origin, headers: {Host:'test.invalid'} });
+  await once(ws,'open');
+  const message = once(ws,'message');
+  ws.send(JSON.stringify(overlay));
+  const [frame] = await message;
+  assert.equal(JSON.parse(frame).data.current.video, one);
+  const closed = once(ws, 'close');
+  ws.send(JSON.stringify({...overlay,op:'skip'}));
+  assert.equal((await closed)[0],1008);
+  const denied = new WebSocket('ws://127.0.0.1:' + server.address().port + '/api/live/overlay-ws',
+    { origin:'https://other.invalid', headers:{Host:'test.invalid'} });
+  await once(denied, 'error');
+    const initial = await call(pub, { op: 'stream', guild: channel, kind: 'admin', room: 'other' });
   assert.equal(initial.current.video, one);
   for (const key of [
     'invite',

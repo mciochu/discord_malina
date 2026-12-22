@@ -320,6 +320,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
       }
     }
   );
+  live.attach(server);
   server.keepAliveTimeout = 5000;
   server.maxConnections = 256;
   server.on('close', () => {

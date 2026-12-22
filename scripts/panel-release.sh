@@ -28,7 +28,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/live','/listen?id=legacy','/song-request','/overlay','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/live','/listen?id=legacy','/song-request','/overlay','/overlay?test=1','/overlay.js','/overlay.css','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }
@@ -79,7 +79,7 @@ curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/
 curl -fsS --max-time 8 "$url/song-request" | cmp - "$dest/web/live.html"
 curl -fsS --max-time 8 "$url/api/live/me" | grep -Fx '{"loggedIn":false,"oauth":true}'
 test "$(curl -sS --max-time 8 -H "Origin: $url" -H 'Content-Type: application/json' --data '{"op":"request","q":""}' -o /dev/null -w '%{http_code}' "$url/api/live/public")" = 401
-for file in app.js live.js live-language.js live-player.js live.css natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js brain-conversation.js brain-knowledge.js brain-game-data.js brain-game-facts.js brain-topics.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
+for file in app.js overlay.js overlay.css live.js live-language.js live-player.js live.css natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js brain-conversation.js brain-knowledge.js brain-game-data.js brain-game-facts.js brain-topics.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
  curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
 done
 test "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$url/auth/discord")" = 303

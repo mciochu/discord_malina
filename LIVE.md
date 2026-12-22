@@ -38,3 +38,10 @@ Studio prowadzącego działa pod `/live`. Link **Song Request** na stronie logow
 Uruchom npm ci, następnie npm ci --prefix src/live/provider --ignore-scripts i npm run verify. Dostawca ma własny lockfile. Testy korzystają z izolowanego SQLite, symulacji czatu i odpowiedzi API. Test przeglądarkowy scripts/live-smoke.mjs korzysta z MALINA_TEST_CHROME, opcjonalnego MALINA_TEST_BROWSER_LIBS i pakietu puppeteer-core wskazanego przez MALINA_PUPPETEER. Test działa na pętli lokalnej z fikcyjnym OAuth. MALINA_TEST_REAL_IFRAME=1 próbuje otworzyć rzeczywistą ramkę z testowym filmem. Samo otwarcie ramki nie potwierdza odtwarzania dźwięku.
 
 Wydanie korzysta ze skryptów panel-release.sh i commands-release.sh w trybach stage oraz activate na gałęzi malina/panel-preview. Pierwszy uruchamiaj dla panelu, drugi dla usługi komend. Przed aktywacją sprawdź stan obu wersji i zgodność identyfikatora Git. Nie kopiuj baz ani sekretów do katalogu wydania.
+
+### Nakładki (TikTok LIVE Studio / OBS)
+- W panelu **Nakładki** skopiuj pełny adres HTTPS. Link ma token tylko do odczytu i nie wymaga sesji Discorda. Stare linki z tokenem po znaku # nadal działają. Nowe linki zawierają token jako parametr (nie udostępniaj ich publicznie).
+- W LIVE Studio wybierz **Add source → Link**, ręcznie wpisz rozdzielczość 640 × 360 i przenieś warstwę nad obraz gry. Nakładki są bezgłośne.
+- Użyj **Test nakładki** z panelu: pokazuje próbkę przy pustej kolejce, rozmiar i status połączenia. Publiczny /overlay?kind=now&test=1 pokazuje tylko przykładową grafikę, bez danych pokoju. **Chroma Key** wymusza zielone tło, zwykła nakładka pozostaje przezroczysta.
+- Dedykowana strona używa prostego HTML/CSS/JS, WSS i awaryjnych odczytów HTTPS co 4 sekundy. Token można unieważnić z panelu. Dotychczasowy SSE pozostaje dla innych stron.
+- Adres HTTP musi przekierowywać na HTTPS z pełnym URI, włącznie z parametrami. Zastosuj zmianę w aktywnym Caddyfile po walidacji.

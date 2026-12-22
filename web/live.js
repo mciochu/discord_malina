@@ -871,13 +871,17 @@ function overlays() {
       title('OBS • TikTok LIVE Studio'),
       p(
         t(
-          'Dodaj źródło przeglądarkowe, np. 640 × 360. Linki są poufne. Nakładki nie odtwarzają dźwięku.',
-          'Add a browser source, e.g. 640 × 360. Keep these links private. Overlays are silent.'
+          'W TikTok LIVE Studio wybierz Add source → Link i ustaw ręcznie 640 × 360. Linki HTTPS działają bez logowania; są poufne. Nakładki są bezgłośne. Test pokazuje status nawet przy pustej kolejce.',
+          'In TikTok LIVE Studio choose Add source → Link and set 640 × 360 manually. HTTPS links require no sign-in; keep them private. Overlays are silent. Test shows status even when the queue is empty.'
         )
       ),
       ...['now', 'queue', 'alert', 'chat'].flatMap((kind) => [
         small(L(kind)),
-        copy(url('overlay', { kind, id: room }, state.overlay)),
+        copy(url('overlay', { kind, id: room, token: state.overlay })),
+        row(
+          link(t('Test nakładki', 'Test overlay'), url('overlay', { kind, id: room, token: state.overlay, test: 1 }), true),
+          link('Chroma Key', url('overlay', { kind, id: room, token: state.overlay, bg: 'green' }), true)
+        ),
       ]),
       f.grid,
       row(

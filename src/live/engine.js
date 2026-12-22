@@ -144,6 +144,7 @@ export function engine({
       return {
         ...base,
         queue: kind === 'queue' ? r.queue.slice(0, 5).map(clean) : [],
+        ...(kind === 'alert' ? { alert: d.alert && now() - d.alert.at < 6500 ? d.alert : null } : {}),
         color: c.color,
         scale: c.scale,
         opacity: c.opacity,
@@ -231,6 +232,7 @@ export function engine({
     };
   }
   function record(r, song) {
+    if (song) rt.get(r.id).alert = { at: now(), song: clean(song) };
     send(r, 'state');
     if (song) send(r, 'alert', clean(song));
   }

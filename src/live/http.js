@@ -1,27 +1,35 @@
 import { readFile } from 'node:fs/promises';
 import { chmodSync, chownSync } from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
+const { WebSocketServer } = createRequire(new URL('./provider/package.json', import.meta.url))('ws');
+const overlayKinds = ['chat', 'now', 'queue', 'alert'];
 import { readBody, Expiring, random, snowflake, requireThat, Failure } from '../policy.js';
 import { arrange } from '../channel-order.js';
 import { engine } from './engine.js';
 import { check } from './youtube.js';
 import { password } from './store.js';
 const documents = ['/live', '/listen', '/overlay', '/song-request'];
-const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css'];
+const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css', 'overlay.js', 'overlay.css'];
 export const liveAsset = (path) => documents.includes(path) || resources.includes(path.slice(1));
 export async function serve(req, res, path, headers) {
-  const file = documents.includes(path) ? 'live.html' : path.slice(1);
+  const file = path === '/overlay' ? 'overlay.html' : documents.includes(path) ? 'live.html' : path.slice(1);
   const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : 'text/css';
   const h = { ...headers, 'Content-Type': type + '; charset=utf-8' };
   if (path === '/live' || path === '/listen' || path === '/song-request') {
     h['Referrer-Policy'] = 'strict-origin-when-cross-origin';
     h['Content-Security-Policy'] =
       "default-src 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
-  } else if (path === '/overlay')
-    h['Content-Security-Policy'] = headers['Content-Security-Policy'].replace(
-      "img-src 'self'",
-      "img-src 'self' https://i.ytimg.com"
-    );
+  } else if (path === '/overlay') {
+    // This document contains no login or privileged controls and can be embedded.
+    delete h['X-Frame-Options'];
+    delete h['Cross-Origin-Opener-Policy'];
+    delete h['Cross-Origin-Resource-Policy'];
+    h['Content-Security-Policy'] = headers['Content-Security-Policy']
+      .replace("img-src 'self'", "img-src 'self' https://i.ytimg.com")
+      .replace("connect-src 'self'", "connect-src 'self' wss://" + req.headers.host)
+      .replace("frame-ancestors 'none'", "frame-ancestors *");
+  }
   const data = await readFile(new URL('../../web/' + file, import.meta.url));
   res.writeHead(200, h);
   res.end(req.method === 'HEAD' ? undefined : data);
@@ -51,9 +59,66 @@ export function liveService(options) {
     guests = new Expiring(4000);
   const ipc = options.gid ? bridge(core, '/run/malina-live/panel.sock', options.gid) : null;
   let hashing = 0;
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
+  function overlayAccess(b) {
+    check(b && typeof b.room === 'string' && typeof b.token === 'string' &&
+      overlayKinds.includes(b.kind), 'denied');
+    const r = core.room(b.room);
+    check(r.overlay === b.token, 'denied');
+    return r;
+  }
+  function attach(server) {
+    const host = new URL(options.origin).host;
+    server.on('upgrade', (req, socket, head) => {
+      try {
+        requireThat(req.url === '/api/live/overlay-ws' && req.headers.host === host &&
+          req.headers.origin === options.origin && sockets.clients.size < 128, 403);
+        limits.hit('overlay-ws:' + (req.headers['x-real-ip'] || req.socket.remoteAddress), 30);
+        sockets.handleUpgrade(req, socket, head, (ws) => {
+          let off, interval, authorized = false, alive = true;
+          const deadline = setTimeout(() => ws.terminate(), 5000);
+          deadline.unref();
+          ws.on('error', () => ws.terminate());
+          ws.once('close', () => { clearTimeout(deadline); clearInterval(interval); off?.(); });
+          ws.on('pong', () => { alive = true; });
+          ws.on('message', (raw, binary) => {
+            if (authorized || binary) return ws.close(1008, 'read only');
+            try {
+              const b = JSON.parse(raw.toString()), r = overlayAccess(b);
+              const valid = () => r.overlay === b.token;
+              authorized = true;
+              clearTimeout(deadline);
+              off = core.subscribe(r, { kind: b.kind, valid,
+                write(frame) {
+                  if (ws.readyState !== 1 || ws.bufferedAmount > 128000) return ws.terminate();
+                  if (frame.startsWith('data: ')) ws.send(frame.slice(6).trim());
+                },
+                stop: () => ws.close(1008, 'revoked')
+              });
+              interval = setInterval(() => {
+                if (!valid()) return ws.close(1008, 'revoked');
+                if (!alive) return ws.terminate();
+                alive = false; ws.ping();
+              }, 15000);
+              interval.unref();
+            } catch { ws.close(1008, 'denied'); }
+          });
+        });
+      } catch {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      }
+    });
+  }
   async function handle({ req, res, path, ip, headers, send, authenticate, listener }) {
     try {
       if (path === '/api/live/time' && req.method === 'GET') return send(res, 200, { server: Date.now() });
+      if (path === '/api/live/overlay' && req.method === 'GET') {
+        const q = new URL(req.url, options.origin).searchParams;
+        const auth = req.headers.authorization || '';
+        const b = { room: q.get('room'), kind: q.get('kind'), token: auth.startsWith('Bearer ') ? auth.slice(7) : '' };
+        const r = overlayAccess(b);
+        return send(res, 200, core.state(r, b.kind));
+      }
       requireThat(req.method === 'POST', 405);
       const b = await readBody(req, 15000);
       check(b && typeof b.op === 'string');
@@ -114,10 +179,11 @@ export function liveService(options) {
         kind = 'guest';
         if (b.op !== 'stream') return await submit();
       } else if (path === '/api/live/overlay') {
-        r = core.room(b.room);
+        r = overlayAccess(b);
         kind = b.kind;
         valid = () => r.overlay === b.token;
-        check(b.op === 'stream' && valid() && ['chat', 'now', 'queue', 'alert'].includes(kind), 'denied');
+        if (b.op === 'snapshot') return send(res, 200, core.state(r, kind));
+        check(b.op === 'stream' && valid(), 'denied');
       } else throw new Failure(404);
       requireThat(valid(), 403);
       let off,
@@ -170,7 +236,10 @@ export function liveService(options) {
   return {
     handle,
     core,
+    attach,
     close() {
+      for (const ws of sockets.clients) ws.terminate();
+      sockets.close();
       ipc?.close();
       core.close();
     },
