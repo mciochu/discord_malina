@@ -545,6 +545,28 @@ function thumb(track) {
   img.loading = 'lazy';
   return img;
 }
+// Links belong only to the public queue and the operator's player, never the overlays.
+function trackLink(track, type, content, cover = false) {
+  if (
+    !(publicPage || (admin && tab === 'player')) ||
+    !['current', 'queue'].includes(type) ||
+    !/^[A-Za-z0-9_-]{11}$/.test(track.video || '')
+  )
+    return content;
+  const a = node('a', cover ? 'thumb track-cover-link' : 'track-title-link', content);
+  a.href = 'https://www.youtube.com/watch?v=' + track.video;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.draggable = false;
+  a.title = t('Otwórz na YouTube w nowej karcie', 'Open on YouTube in a new tab');
+  a.setAttribute('aria-label', a.title + ': ' + track.title);
+  if (cover) {
+    // The title is the single keyboard focus target; the cover is also clickable.
+    a.tabIndex = -1;
+    content.draggable = false;
+  }
+  return a;
+}
 function songRows(items, type) {
   if (!items.length) return [p(t('Brak utworów', 'No tracks yet'))];
   let eta = 0;
@@ -610,8 +632,8 @@ function songRows(items, type) {
       'div',
       'song',
       q && node('span', 'rank', String(i + 1)),
-      thumb(x),
-      node('div', 'details', node('strong', '', x.title), p(sub), byline),
+      trackLink(x, type, thumb(x), true),
+      node('div', 'details', node('strong', '', trackLink(x, type, x.title)), p(sub), byline),
       node('div', 'duration', clock(x.duration), q && node('small', '', '~' + clock(eta))),
       actions.childElementCount > 0 && actions
     );

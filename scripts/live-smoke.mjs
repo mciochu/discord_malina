@@ -253,6 +253,29 @@ try {
     await a.$eval('#current strong', (e) => e.textContent),
     await a.$eval('#upcoming strong', (e) => e.textContent)
   );
+  async function checkTrackLinks(page, selector, video) {
+    const links = await page.$$eval(
+      selector + ' a.track-title-link, ' + selector + ' a.track-cover-link',
+      (xs) => xs.map((x) => ({ href: x.href, target: x.target, rel: x.rel, drag: x.draggable }))
+    );
+    assert.equal(links.length, 2);
+    for (const link of links) {
+      assert.equal(link.href, 'https://www.youtube.com/watch?v=' + video);
+      assert.equal(link.target, '_blank');
+      assert.ok(link.rel.split(/\s+/).includes('noopener'));
+      assert.ok(link.rel.split(/\s+/).includes('noreferrer'));
+      assert.equal(link.drag, false);
+    }
+  }
+  await checkTrackLinks(a, '#current', 'M7lc1UVf-VE');
+  await checkTrackLinks(a, '#upcoming', 'M7lc1UVf-VE');
+  assert.equal(
+    await a.$$eval('#history a.track-title-link, #pending a.track-title-link', (xs) => xs.length),
+    0
+  );
+  await a.evaluate(() => document.querySelectorAll('nav button')[3].click());
+  assert.equal(await a.$$eval('.track-title-link,.track-cover-link', (xs) => xs.length), 0);
+  await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
   if (process.env.MALINA_SHOTS) await a.screenshot({ path: process.env.MALINA_SHOTS + '/live-queue.png' });
   await a.click('.controls .primary');
   if (real) {
@@ -282,6 +305,9 @@ try {
     assert.equal(await b.$eval('#queue #waiting', (e) => e.textContent), '1');
     assert.match(await b.$eval('#upcoming .requester-line', (e) => e.textContent), /Dodał: Host · WWW/);
     assert.match(await b.$eval('#current .requester-line', (e) => e.textContent), /Dodał: Host/);
+    await checkTrackLinks(b, '#current', 'M7lc1UVf-VE');
+    await checkTrackLinks(b, '#upcoming', 'M7lc1UVf-VE');
+
     assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (process.env.MALINA_SHOTS)
       await b.screenshot({ path: process.env.MALINA_SHOTS + '/live-public.png', fullPage: true });
@@ -344,6 +370,7 @@ try {
     await overlay.goto(src);
     await overlay.waitForSelector('.overlaybox');
     assert.ok(src.includes('/overlay/tiktok/now/'));
+    assert.equal(await overlay.$$eval('a, .track-title-link, .track-cover-link', (xs) => xs.length), 0);
     assert.equal(await a.$$eval('.copy input', (els) => els.length), 4);
     assert.ok(!(await a.evaluate(() => /Test Overlay|Adres diagnostyczny/.test(document.body.innerText))));
     assert.ok(await a.$eval('.track', (e) => e.textContent.includes('dQw4')));

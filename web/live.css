@@ -1112,3 +1112,40 @@ button[aria-pressed='true'][aria-disabled='true'] {
 .requester-source {
   color: var(--muted);
 }
+
+/* Only the queue in live.js emits these links. Overlay assets remain unchanged. */
+.track-cover-link {
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.track-cover-link > .thumb {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+.track-cover-link > .no-cover {
+  display: grid;
+}
+.track-cover-link:hover {
+  outline: 1px solid #e7adb9;
+}
+.track-title-link {
+  display: inline;
+  font: inherit;
+  color: inherit;
+  background: none;
+}
+.track-title-link::after {
+  content: ' ↗';
+  color: #e7adb9;
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+.track-title-link:hover,
+.track-title-link:focus-visible {
+  color: #ffc0cf;
+  background: none;
+  text-decoration: underline;
+}

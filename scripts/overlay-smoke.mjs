@@ -139,6 +139,10 @@ try {
             };
           });
           assert.equal(result.violations, 0);
+          assert.equal(
+            await page.$$eval('a, [role=link], .track-title-link, .track-cover-link', (xs) => xs.length),
+            0
+          );
           assert.equal(result.bg, suffix.includes('green') ? 'rgb(0, 255, 0)' : 'rgba(0, 0, 0, 0)');
           assert.equal(result.hasStatus, false);
           assert.ok(result.fits);
