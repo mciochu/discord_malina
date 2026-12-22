@@ -32,26 +32,47 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
   bar.step = '0.1';
   bar.setAttribute('aria-label', t('Przewiń', 'Seek'));
   vol.setAttribute('aria-label', L('volume'));
-  vol.value = localStorage.getItem(key) ?? (admin ? 70 : 60);
+  const muteKey = 'malina-muted-' + profile;
+  const defaultVolume = admin ? 70 : 60;
+  vol.value = localStorage.getItem(key) ?? defaultVolume;
+  // Keep the user's local preference independently of the current YouTube video.
+  let muted = localStorage.getItem(muteKey) === '1';
+  const silent = () => muted || +vol.value === 0;
+  function showMute() {
+    const label = silent() ? t('Włącz dźwięk', 'Unmute') : L('mute');
+    mute.textContent = silent() ? '×))' : '◖))';
+    mute.title = label;
+    mute.setAttribute('aria-label', label);
+    mute.setAttribute('aria-pressed', String(silent()));
+  }
   function volume() {
     if (!ready) return;
+    if (silent()) yt.mute();
     yt.setVolume(+vol.value);
-    +vol.value ? yt.unMute() : yt.mute();
+    if (!silent()) yt.unMute();
   }
   vol.oninput = () => {
     localStorage.setItem(key, vol.value);
+    showMute();
     volume();
   };
   const mute = btn(
-    '◖))',
+    '',
     () => {
-      if (!ready) return;
-      yt.isMuted() ? yt.unMute() : yt.mute();
-      mute.textContent = yt.isMuted() ? '×))' : '◖))';
+      muted = !silent();
+      if (!muted && +vol.value === 0) {
+        vol.value = defaultVolume;
+        localStorage.setItem(key, vol.value);
+      }
+      localStorage.setItem(muteKey, muted ? '1' : '0');
+      showMute();
+      volume();
     },
     'icon',
     L('mute')
   );
+  mute.classList.add('mute-toggle');
+  showMute();
   const pos = () => {
     const r = get();
     return Math.max(
@@ -96,6 +117,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       waiting = true;
       manual = false;
       lastSeek = Date.now();
+      if (silent()) yt.mute();
       yt[r.playing ? 'loadVideoById' : 'cueVideoById']({ videoId: r.current.video, startSeconds: at });
       previous = r.playing;
       volume();
@@ -138,7 +160,9 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     sync.textContent = (drift < 0.8 ? '● ' : '↔ ') + drift.toFixed(2) + ' s';
     if (state === 5 && !r.playing && drift > 0.75 && Date.now() - lastSeek > 3500) {
       lastSeek = Date.now();
+      if (silent()) yt.mute();
       yt.cueVideoById({ videoId: r.current.video, startSeconds: at });
+      volume();
       return;
     }
     if ((force || (drift > 0.75 && Date.now() - lastSeek > 3500)) && !manual && state !== 5) {
@@ -169,11 +193,12 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       events: {
         onReady() {
           ready = true;
-          mute.disabled = false;
           volume();
           correct();
         },
         onStateChange(e) {
+          // The iframe can finish loading asynchronously and reset its audio state.
+          if (ready && silent() && [1, 2, 5].includes(e.data)) yt.mute();
           waiting = e.data === 3 || e.data === -1;
           if (e.data === 1) {
             blocked = manual = false;
@@ -305,7 +330,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     play.disabled = !song && !s.queue.length && !s.config?.fallback;
     skip.disabled = !song;
     resync.disabled = !song;
-    mute.disabled = !started;
+    showMute();
     listen.disabled = !song;
     vote.hidden = !s.voting || !song;
     vote.textContent =

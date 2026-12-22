@@ -112,8 +112,11 @@ try {
   });
   const errors = [];
   const real = process.env.MALINA_TEST_REAL_IFRAME === '1';
+  let fixtureIp = 0;
   async function tab(width) {
     const p = await (await browser.createBrowserContext()).newPage();
+    // Distinct simulated viewers, rather than all sharing the loopback IP budget.
+    await p.setExtraHTTPHeaders({ 'x-real-ip': '192.0.2.' + ++fixtureIp });
     p.setDefaultTimeout(7500);
     p.on('pageerror', (err) => errors.push(err.message));
     p.on('response', (res) => {
@@ -145,11 +148,14 @@ try {
           constructor(el, { events }) {
             this.events = events;
             this.state = -1;
+            this.muted = false;
+            this.volume = 100;
             queueMicrotask(() => events.onReady());
           }
           loadVideoById({ videoId, startSeconds }) {
             window.fixturePlayer = this;
             this.vid = videoId;
+            this.muted = false; // deliberately simulate audio state reset on a new video
             this.seekTo(startSeconds);
             this.playVideo();
           }
@@ -181,9 +187,18 @@ try {
             this.s = s;
             this.begin = Date.now();
           }
-          setVolume() {}
-          unMute() {}
-          mute() {}
+          setVolume(value) {
+            this.volume = value;
+          }
+          unMute() {
+            this.muted = false;
+          }
+          mute() {
+            this.muted = true;
+          }
+          isMuted() {
+            return this.muted;
+          }
           stopVideo() {}
           destroy() {}
         },
@@ -325,9 +340,27 @@ try {
       )
     );
     assert.equal(await b.$eval('#count', (e) => e.textContent), '3');
+    // User-controlled mute is independent per browser and persists across track loads.
+    await b.waitForFunction(() => !!window.fixturePlayer);
+    const audio = async (p) =>
+      p.evaluate(() => ({
+        muted: window.fixturePlayer.isMuted(),
+        volume: window.fixturePlayer.volume,
+        pressed: document.querySelector('.mute-toggle').getAttribute('aria-pressed'),
+      }));
+    assert.equal((await audio(a)).muted, false);
+    await b.click('.mute-toggle');
+    assert.equal((await audio(b)).muted, true);
+    assert.equal((await audio(b)).pressed, 'true');
+    assert.equal((await audio(a)).muted, false);
+
     await a.click('.controls .icon');
     await b.waitForFunction(() => document.querySelector('#count').textContent === '2');
     assert.ok(await b.$eval('#current strong', (e) => e.textContent.includes('M7lc1')));
+    assert.equal((await audio(b)).muted, true);
+    assert.equal((await audio(b)).pressed, 'true');
+    assert.equal((await audio(a)).muted, false);
+
     await new Promise((r) => setTimeout(r, 1400));
     const timeline = async (p) => p.$eval('.timeline', (el) => Number(el.value));
     await new Promise((r) => setTimeout(r, 550));
@@ -356,6 +389,30 @@ try {
     await a.click('.round');
     await a.click('.controls .icon');
     await b.waitForFunction(() => document.querySelector('.track').textContent.includes('dQw4'));
+    await b.waitForFunction(
+      () => window.fixturePlayer?.vid === 'dQw4w9WgXcQ' && window.fixturePlayer.isMuted()
+    );
+    assert.equal((await audio(b)).pressed, 'true');
+    assert.equal((await audio(a)).muted, false);
+    // Changing the volume slider cannot accidentally cancel a deliberate mute.
+    await b.$eval('.volume', (el) => {
+      el.value = 37;
+      el.dispatchEvent(new Event('input'));
+    });
+    assert.deepEqual(await audio(b), { muted: true, volume: 37, pressed: 'true' });
+    await b.click('.mute-toggle');
+    assert.deepEqual(await audio(b), { muted: false, volume: 37, pressed: 'false' });
+    await b.click('.mute-toggle');
+    // Reload and start again: the local preference is restored before playback.
+    await b.reload();
+    await b.waitForSelector('.mute-toggle');
+    assert.equal(await b.$eval('.mute-toggle', (el) => el.getAttribute('aria-pressed')), 'true');
+    await b.click('.controls .primary');
+    await b.waitForFunction(() => window.fixturePlayer?.isMuted());
+    assert.deepEqual(await audio(b), { muted: true, volume: 37, pressed: 'true' });
+    await b.click('.mute-toggle');
+    assert.deepEqual(await audio(b), { muted: false, volume: 37, pressed: 'false' });
+
     await b.setOfflineMode(true);
     await new Promise((r) => setTimeout(r, 1200));
     await b.setOfflineMode(false);
@@ -498,7 +555,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, Discord listener, persistent local mute across songs and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {
