@@ -1,3 +1,4 @@
+import {liveService,liveAsset,serve} from './live/http.js';
 import {requestMapping,validateMapping} from './natural-config.js';
 import {communityGuild} from '../web/genshin-channels.js';
 import {startEnkaSync,catalogFor} from './enka-sync.js';
@@ -71,9 +72,10 @@ function redirect(res, url) {
   res.writeHead(303, { ...headers, Location: url });
   res.end();
 }
-export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
+export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
+  const live=liveService({origin,...liveOptions});
   const storage=preview?drafts(draftPath):null;
   const samples=[];
   const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};
@@ -123,6 +125,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
         const get = req.method === 'GET';
         const head = req.method === 'HEAD';
         const post = req.method === 'POST';
+        if ((get || head) && liveAsset(path)) return await serve(req,res,path,headers);
         requireThat(get || post || (head && assets.has(path)), 405);
         if ((get || head) && assets.has(path)) {
           const [file, type] = assets.get(path);
@@ -184,6 +187,24 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
           );
         }
         if (path.startsWith('/auth/') && path !== '/auth/logout') return send(res, 404, { ok: false });
+        if(path.startsWith('/api/live/')){
+          async function authenticate(guild) {
+            let user=sessions.get(sid);
+            requireThat(user,401);
+            requireThat(snowflake(guild)&&req.headers['x-csrf-token']===user.csrf,403);
+            const active=()=>valid(sid,user);
+            async function refresh(){
+              user=await accessFor(sid,sessions.get(sid) || user);
+              requireThat((await oauth.guilds(user.access)).some(g=>g.id===guild)&&active(),403);
+              const view=await bot({op:'view',guild,actor:user.actor});
+              requireThat(view.id===guild&&active(),403);
+              return view;
+            }
+            const view=await refresh();
+            return {user,view,active,refresh};
+          }
+          return await live.handle({req,res,path,ip,headers,send,cookie,readCookie,authenticate});
+        }
         let user = sessions.get(sid);
         if (get && path === '/api/session' && !user)
           return send(res, 200, { loggedIn: false, oauth: oauth.ready() });
@@ -282,7 +303,7 @@ export function createPanel({ origin, clientId, oauth, bot = botCall, sessionPat
   server.maxConnections = 256;
   server.on('close', () => {
     clearInterval(cleanup);clearInterval(monitoring);
-    storage?.close(); sessions.close();
+    live.close(); storage?.close(); sessions.close();
   });
   return server;
 }
@@ -290,7 +311,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
   startEnkaSync();
   const oauth = discordAuth({ origin, clientId, secret });
-  const server = createPanel({ origin, clientId, oauth, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
+  const server = createPanel({ origin, clientId, oauth, liveOptions:{path:'live.sqlite',gid:process.env.MALINA_LIVE_GID}, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
     console.log('Malina panel ready', server.address().port)
   );

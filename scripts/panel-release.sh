@@ -14,11 +14,12 @@ dest=$base/$sha
 unit=malina-dashboard.service
 override=/etc/systemd/system/$unit.d/40-preview.conf
 node=/usr/local/lib/malina/node
-list=(web src/natural-config.js package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json)
+list=(web src/live/engine.js src/live/room.js src/live/store.js src/live/refresh.js src/live/http.js src/live/tiktok.js src/live/youtube.js src/live/provider src/natural-config.js package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}" | tar -xf - -C "$tmp/site"
 test ! -e "$tmp/site/src/index.js"
+(cd "$tmp/site/src/live/provider"; npm ci --no-fund --no-audit --ignore-scripts; "$node" --input-type=module -e "import './tiktok.js'")
 (cd "$tmp/site"; "$node" --input-type=module <<'JS'
 import {createPanel} from './src/dashboard.js';
 import {once} from 'node:events';
@@ -27,7 +28,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/live','/listen','/overlay','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/adventure.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }
@@ -43,7 +44,7 @@ bot=$(systemctl show discord-bot -p MainPID --value)
 test "$bot" -gt 0
 systemctl is-active --quiet "$unit"
 getent group malina-natural >/dev/null
-printf '[Service]\nSupplementaryGroups=malina-natural\nExecStart=\nExecStart=%s %s/src/dashboard.js\n' "$node" "$dest" >"$tmp/preview.conf"
+printf '[Service]\nSupplementaryGroups=malina-natural\nRuntimeDirectory=malina-live\nRuntimeDirectoryMode=0711\nEnvironment=MALINA_LIVE_GID=%s\nExecStart=\nExecStart=%s %s/src/dashboard.js\n' "$(getent group malina-natural | cut -d: -f3)" "$node" "$dest" >"$tmp/preview.conf"
 if [[ -f $override ]];then
  grep -Eq '^ExecStart=/usr/local/lib/malina/node /opt/malina-panel/releases/[a-f0-9]{40}/src/dashboard.js$' "$override"
  cp "$override" "$tmp/prev"
@@ -65,9 +66,15 @@ sudo -n install -o root -g root -m 644 "$tmp/preview.conf" "$override"
 sudo -n systemctl daemon-reload
 sudo -n systemctl restart "$unit"
 sleep 1
+for i in {1..15};do
+ if [[ -S /run/malina-live/panel.sock ]];then break;fi
+ sleep 1
+done
+test -S /run/malina-live/panel.sock
+test "$(stat -c '%a:%G' /run/malina-live/panel.sock)" = "660:malina-natural"
 url="https://$host"
 curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/api/session" | grep -Fx '{"loggedIn":false,"oauth":true}'
-for file in app.js natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js brain-conversation.js brain-knowledge.js brain-game-data.js brain-game-facts.js brain-topics.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
+for file in app.js live.js live-language.js live-player.js live.css natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js brain-conversation.js brain-knowledge.js brain-game-data.js brain-game-facts.js brain-topics.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
  curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
 done
 test "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$url/auth/discord")" = 303

@@ -1,0 +1,222 @@
+import http from 'node:http';
+import { PermissionFlagsBits as P } from 'discord.js';
+import { slashRegistry } from '../slash-registry.js';
+import { parse } from './room.js';
+const definition = {
+  name: 'malina-live',
+  description: 'Malina LIVE • YouTube',
+  options: ['request', 'queue', 'now', 'room', 'skip', 'vote', 'pause', 'play'].map((name) => ({
+    name,
+    type: 1,
+    description: 'Malina LIVE • ' + name,
+    ...(name === 'request'
+      ? {
+          options: [
+            {
+              type: 3,
+              name: 'song',
+              description: 'YouTube URL or title / Link lub tytuł',
+              required: true,
+              max_length: 256,
+            },
+          ],
+        }
+      : {}),
+  })),
+};
+export function localCall(guild, b) {
+  return new Promise((ok, fail) => {
+    const req = http.request(
+      {
+        socketPath: '/run/malina-live/panel.sock',
+        method: 'POST',
+        path: '/discord',
+        agent: false,
+        headers: { 'Content-Type': 'application/json' },
+      },
+      (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (x) => (data += x));
+        res.on('error', fail);
+        res.on('end', () => {
+          try {
+            ok(JSON.parse(data));
+          } catch (e) {
+            fail(e);
+          }
+        });
+      }
+    );
+    req.setTimeout(18000, () => req.destroy(Error('timeout')));
+    req.on('error', fail);
+    req.end(JSON.stringify({ guild, b }));
+  });
+}
+export function reply(result, op, lang) {
+  const t = (pl, en) => (lang === 'pl' ? pl : en);
+  const title = (s) => s?.title.replace(/[*_~\x60@<>\\]/g, '').slice(0, 125) || t('Cisza', 'Idle');
+  const msg = { allowedMentions: { parse: [] }, components: [] };
+  if (result.error) {
+    const reason = {
+      blocked: t('Zablokowany utwór lub użytkownik.', 'Blocked track or user.'),
+      duplicate: t('Utwór już jest w kolejce.', 'Already queued.'),
+      cooldown: t('Odczekaj przed kolejnym zamówieniem.', 'Please wait before the next request.'),
+      limit: t('Masz już maksymalną liczbę piosenek.', 'You reached your song limit.'),
+      full: t('Kolejka jest pełna.', 'Queue is full.'),
+      long: t('Ten utwór jest za długi.', 'Track is too long.'),
+      url: t('Wklej link z YouTube.', 'Use a YouTube URL.'),
+      unavailable: t('Nie można odtworzyć tego nagrania.', 'Video unavailable.'),
+      stale: t('Utwór się zmienił.', 'The track changed.'),
+      voted: t('Twój głos już jest policzony.', 'Your vote already counts.'),
+      denied: t('Brak uprawnień.', 'Access denied.'),
+      key: t('Brak klucza YouTube w studiu.', 'YouTube key missing in the studio.'),
+    };
+    return {
+      ...msg,
+      content:
+        reason[result.error] || t('Nie udało się. Spróbuj później.', 'Request failed. Please try later.'),
+    };
+  }
+  const { now, queue, link, mod, voting } = result;
+  const line = t('Teraz', 'Now') + ' • ' + title(now);
+  msg.content =
+    op === 'room'
+      ? link ||
+        t(
+          'Prywatny pokój. Poproś streamera o zaproszenie.',
+          'Private room. Ask the streamer for an invitation.'
+        )
+      : op === 'request'
+        ? (result.pending ? t('Do zatwierdzenia', 'Awaiting approval') : t('Dodano', 'Added')) +
+          ' • ' +
+          title(result.song)
+        : op === 'queue'
+          ? [line, ...queue.map((x, i) => i + 1 + '. ' + title(x))].join('\n')
+          : line;
+  if (result.votes && voting) msg.content += ' · ' + result.votes + '/' + result.threshold;
+  const btn = (label, action, id, style = 2) => ({
+    type: 2,
+    style,
+    label,
+    custom_id: 'ml:' + action + ':' + (id || ''),
+  });
+  const buttons = [btn(t('Kolejka', 'Queue'), 'queue'), btn(t('Pokój', 'Room'), 'room')];
+  if (now && (mod || voting))
+    buttons.push(btn(mod ? t('Pomiń', 'Skip') : t('Głos', 'Vote'), mod ? 'skip' : 'vote', now.id, 4));
+  if (now && mod)
+    buttons.push(btn(t('Pauza', 'Pause'), 'pause', now.id), btn(t('Wznów', 'Resume'), 'play', now.id, 1));
+  msg.components.push({ type: 1, components: buttons });
+  if (mod && queue.length)
+    msg.components.push({
+      type: 1,
+      components: [btn(t('Usuń pierwszy', 'Remove first'), 'remove', queue[0].id)],
+    });
+  return msg;
+}
+const allowed = (ch) =>
+  ch?.type === 0 &&
+  ch.permissionsFor(ch.guild.members.me)?.has([P.ViewChannel, P.SendMessages, P.ReadMessageHistory]);
+export function discordLive(client, call = localCall) {
+  const registry = slashRegistry(definition, definition.description),
+    registered = new Set(),
+    notices = new Set();
+  let map = new Map(),
+    busy = false,
+    closed = false,
+    timer;
+  async function sync() {
+    if (busy || closed) return;
+    busy = true;
+    const next = new Map();
+    try {
+      for (const guild of client.guilds.cache.values()) {
+        if (!guild.available) continue;
+        const rooms = await call(guild.id, { op: 'config' });
+        if (!Array.isArray(rooms) || closed) continue;
+        if (rooms.length && !registered.has(guild.id)) {
+          try {
+            await registry.register(guild, await guild.commands.fetch());
+            registered.add(guild.id);
+          } catch {
+            console.warn('Malina LIVE slash registration unavailable');
+          }
+        }
+        for (const c of rooms) {
+          const ch = guild.channels.cache.get(c.channel);
+          if (!allowed(ch)) continue;
+          next.set(c.channel, { ...c, guild: guild.id });
+          if (c.notice && !notices.has(c.room + c.notice.at)) {
+            notices.add(c.room + c.notice.at);
+            await ch.send({
+              content: '🔴 TikTok LIVE · https://www.tiktok.com/@' + c.notice.profile + '/live',
+              allowedMentions: { parse: [] },
+            });
+            await call(guild.id, { op: 'ack', room: c.room, channel: c.channel, at: c.notice.at });
+          }
+        }
+      }
+    } catch {
+      console.warn('Malina LIVE bridge unavailable');
+    } finally {
+      map = next;
+      busy = false;
+    }
+  }
+  async function deliver(c, member, user, b, send) {
+    const result = await call(c.guild, {
+      ...b,
+      room: c.room,
+      channel: c.channel,
+      user: user.id,
+      name: user.username,
+      admin: !!member?.permissions.has(P.Administrator),
+    });
+    if (result.error === 'disabled') return;
+    await send(reply(result, b.op, c.lang));
+  }
+  return {
+    start() {
+      sync();
+      timer = setInterval(sync, 10000);
+      timer.unref();
+    },
+    sync,
+    close() {
+      closed = true;
+      clearInterval(timer);
+      map.clear();
+    },
+    async message(m) {
+      const c = map.get(m.channelId);
+      if (!c || m.guildId !== c.guild || m.author.bot || m.webhookId || !allowed(m.channel)) return false;
+      const b = parse(m.content, c, true);
+      if (!b) return false;
+      await deliver(c, m.member, m.author, b, (data) =>
+        m.reply({ ...data, allowedMentions: { parse: [], repliedUser: false } })
+      );
+      return true;
+    },
+    async interaction(i) {
+      const c = map.get(i.channelId);
+      if (
+        !c ||
+        c.guild !== i.guildId ||
+        i.applicationId !== client.user.id ||
+        !i.inCachedGuild() ||
+        !allowed(i.channel)
+      )
+        return false;
+      let b;
+      if (i.isButton() && i.customId.startsWith('ml:') && i.message.author.id === client.user.id) {
+        const [, op, id] = i.customId.split(':');
+        b = { op, id };
+      } else if (i.isChatInputCommand() && registry.accepts(i))
+        b = { op: i.options.getSubcommand(), q: i.options.getString('song') };
+      else return false;
+      await i.deferReply({ flags: 64 });
+      await deliver(c, i.member, i.user, b, (data) => i.editReply(data));
+      return true;
+    },
+  };
+}

@@ -1803,3 +1803,10 @@
     position: relative;
   }
 }
+
+.workbench .live-link {
+  align-items: center;
+  text-decoration: none;
+  color: #ff9aab;
+}
+.workbench .live-link:hover { background: #34232d; }

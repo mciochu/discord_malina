@@ -1,0 +1,509 @@
+import { refreshTracks, updateTracks } from './refresh.js';
+import { communityGuild } from '../../web/genshin-channels.js';
+import { Expiring, random } from '../policy.js';
+import { check, youtube } from './youtube.js';
+import {
+  init,
+  settings,
+  enqueue,
+  control,
+  tick,
+  playlistAction,
+  permit,
+  parse,
+  source,
+  advance,
+} from './room.js';
+import { store, password } from './store.js';
+import { watch } from './tiktok.js';
+const clean = (t) => {
+  if (!t) return null;
+  const { owner, ...data } = t;
+  return data;
+};
+function runtime() {
+  return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: 0, waiting: 0 };
+}
+export function engine({ path, provider = watch, catalog = youtube, origin, now = Date.now } = {}) {
+  const db = store(path),
+    rooms = db.rooms,
+    rt = new Map(),
+    limits = new Expiring(5000),
+    services = new Map();
+  let closed = false;
+  function log(r, code) {
+    const d = rt.get(r.id);
+    d.metrics = true;
+    if (d.diag[0]?.code === code && now() - d.diag[0].at < 10000) return;
+    d.diag.unshift({ at: now(), code });
+    d.diag.length = Math.min(24, d.diag.length);
+    console.info('Malina LIVE', r.id, code);
+  }
+  function commit(r, action) {
+    const snapshot = JSON.stringify(r);
+    try {
+      const result = action();
+      r.revision++;
+      db.save(r);
+      return result;
+    } catch (e) {
+      Object.assign(r, JSON.parse(snapshot));
+      throw e;
+    }
+  }
+  function key(g, type) {
+    return (
+      db.get(g + ':' + type) ||
+      (type === 'youtube' ? process.env.YOUTUBE_API_KEY : process.env.SIGN_API_KEY) ||
+      ''
+    );
+  }
+  function api(r) {
+    const id = r.guild + ':' + r.config.region;
+    if (services.size >= 24 && !services.has(id)) services.delete(services.keys().next().value);
+    if (!services.has(id)) services.set(id, catalog(key(r.guild, 'youtube'), r.config.region));
+    return services.get(id);
+  }
+  function room(id, guild) {
+    const r = rooms.find((x) => x.id === id && (!guild || x.guild === guild));
+    check(r, 'missing');
+    return r;
+  }
+  function create(guild, name) {
+    check(rooms.filter((r) => r.guild === guild).length < 12, 'full');
+    const r = init(guild, name);
+    if (guild === communityGuild && !list(guild).length) r.config.profile = 'dretwyandrzej';
+    db.save(r);
+    rooms.push(r);
+    rt.set(r.id, runtime());
+    return r;
+  }
+  function list(guild) {
+    return rooms
+      .filter((r) => (guild ? r.guild === guild : !r.config.private))
+      .map(({ id, name, config }) => ({
+        id,
+        name,
+        locked: !guild ? !!room(id).pass : undefined,
+        profile: config.profile,
+      }));
+  }
+  function state(r, kind) {
+    const d = rt.get(r.id),
+      c = r.config;
+    const base = {
+      name: r.name,
+      revision: r.revision,
+      current: clean(r.current),
+      playing: r.playing,
+      anchor: r.anchor,
+      offset: r.offset,
+      server: now(),
+      lang: c.lang,
+    };
+    if (kind === 'chat')
+      return { lang: c.lang, chat: d.chat.slice(-6), color: c.color, scale: c.scale, opacity: c.opacity };
+    if (kind === 'queue' || kind === 'now' || kind === 'alert')
+      return {
+        ...base,
+        queue: kind === 'queue' ? r.queue.slice(0, 5).map(clean) : [],
+        color: c.color,
+        scale: c.scale,
+        opacity: c.opacity,
+      };
+    const common = {
+      ...base,
+      queue: r.queue.map(clean),
+      votes: r.voters.length,
+      threshold: c.votes,
+      voting: c.voting,
+      web: c.web,
+      listeners: [...d.listeners].filter((l) => l.kind === 'guest').length,
+    };
+    if (kind !== 'admin') return common;
+    return {
+      ...common,
+      id: r.id,
+      version: r.version,
+      config: c,
+      invite: r.invite,
+      overlay: r.overlay,
+      locked: !!r.pass,
+      keys: { youtube: !!key(r.guild, 'youtube'), euler: !!key(r.guild, 'euler') },
+      pending: r.pending,
+      history: r.history.slice(0, 50),
+      lists: r.lists.map((l) => ({ id: l.id, name: l.name, count: l.tracks.length })),
+      stats: r.stats,
+      connection: diagnostic(d),
+      diag: d.diag,
+    };
+  }
+  function diagnostic(d) {
+    return {
+      state: d.state,
+      delay: d.delay,
+      probe: d.probe,
+      next: d.next,
+      viewers: d.viewers,
+      connectedAt: d.connectedAt,
+    };
+  }
+  function send(r, type, data) {
+    const d = rt.get(r.id),
+      frames = new Map();
+    for (const l of [...d.listeners]) {
+      if (!l.valid()) {
+        l.stop();
+        continue;
+      }
+      if (
+        (type === 'chat' && !['admin', 'chat'].includes(l.kind)) ||
+        (type === 'metrics' && l.kind !== 'admin') ||
+        (type === 'alert' && l.kind !== 'alert')
+      )
+        continue;
+      if (!frames.has(l.kind))
+        frames.set(
+          l.kind,
+          'data: ' + JSON.stringify({ type, data: type === 'state' ? state(r, l.kind) : data }) + '\n\n'
+        );
+      l.write(frames.get(l.kind));
+    }
+  }
+  function subscribe(r, l) {
+    const d = rt.get(r.id);
+    check(d.listeners.size < 100, 'full');
+    d.listeners.add(l);
+    if (l.kind === 'admin') l.write('data: ' + JSON.stringify({ type: 'backlog', data: d.chat }) + '\n\n');
+    l.write('data: ' + JSON.stringify({ type: 'state', data: state(r, l.kind) }) + '\n\n');
+    if (l.kind === 'guest') d.dirty = true;
+    return () => {
+      d.listeners.delete(l);
+      if (l.kind === 'guest') d.dirty = true;
+    };
+  }
+  function record(r, song) {
+    send(r, 'state');
+    if (song) send(r, 'alert', clean(song));
+  }
+  async function act(r, b, a, valid = () => true) {
+    const d = rt.get(r.id);
+    check(valid(), 'denied');
+    if (b.op === 'request') {
+      permit(r, a, now());
+      limits.hit('req:' + r.id + ':' + a.source + ':' + a.id, 8);
+      limits.hit('api:' + r.guild, 50);
+      check(d.waiting < 6, 'busy');
+      const v = r.version;
+      d.waiting++;
+      let track;
+      try {
+        track = await api(r).lookup(b.q);
+      } finally {
+        d.waiting--;
+      }
+      check(!closed && valid() && v === r.version, 'stale');
+      const result = commit(r, () => enqueue(r, track, a, now()));
+      record(r, result.pending ? null : result.song);
+      return result;
+    }
+    if (['createList', 'saveList', 'import', 'deleteList', 'append', 'drop', 'enqueueList'].includes(b.op)) {
+      check(a.admin, 'denied');
+      const v = r.version;
+      const data =
+        b.op === 'import'
+          ? await api(r).playlist(b.q)
+          : b.op === 'append'
+            ? { tracks: [await api(r).lookup(b.q)] }
+            : {};
+      check(!closed && valid() && v === r.version, 'stale');
+      const result = commit(r, () => {
+        r.version++;
+        return playlistAction(r, b, data.tracks);
+      });
+      record(r);
+      return result || { added: data.tracks?.length, skipped: data.skipped, truncated: data.truncated };
+    }
+    const song = commit(r, () => control(r, b, a, now()));
+    record(r, song);
+    return { votes: r.voters.length };
+  }
+  function ingest(r, e) {
+    const d = rt.get(r.id);
+    if (closed) return;
+    if (e.type === 'roomUser') {
+      d.viewers = e.viewers;
+      d.metrics = true;
+      return;
+    }
+    const id = e.type + ':' + e.eventId;
+    if (d.seen.has(id) || r.recent.includes(id)) return;
+    d.seen.add(id);
+    if (d.seen.size > 3000) d.seen.delete(d.seen.values().next().value);
+    if (Object.hasOwn(r.stats, e.type)) r.stats[e.type]++;
+    d.flush = true;
+    d.metrics = true;
+    if (e.type !== 'chat') return;
+    d.delay = e.delay;
+    const row = { text: e.text, name: e.name, at: e.at, mod: e.mod };
+    d.chat.push(row);
+    if (d.chat.length > 80) d.chat.shift();
+    d.batch ??= [];
+    if (d.batch.length < 80) d.batch.push(row);
+    if (!d.timer)
+      d.timer = setTimeout(() => {
+        d.timer = null;
+        send(r, 'chat', d.batch);
+        d.batch = [];
+      }, 100);
+    if (!r.config.tiktok || !e.id || !e.text || e.delay > 120000) return;
+    const b = parse(e.text, r.config);
+    if (!b) return;
+    const a = { source: 'tiktok', id: e.id, name: e.name, mod: e.mod && r.config.modSkip };
+    try {
+      source(r, a);
+      if (b.op === 'skip' && !a.mod) b.op = 'vote';
+      if (b.op === 'request') a.mod = false;
+      b.id = r.current?.id || '';
+      r.recent.unshift(id);
+      if (r.recent.length > 100) r.recent.pop();
+      act(r, b, a).catch((err) => {
+        if (!closed) log(r, err.live || 'busy');
+      });
+    } catch {}
+  }
+  function connect(r) {
+    const d = rt.get(r.id);
+    d.stop?.();
+    Object.assign(d, { state: 'off', next: 0, delay: null, viewers: 0, connectedAt: 0, probe: null });
+    if (!r.config.monitor) return;
+    d.stop = provider({
+      profile: r.config.profile,
+      key: key(r.guild, 'euler'),
+      receive: (e) => ingest(r, e),
+      status: (s) => {
+        if (closed) return;
+        Object.assign(d, { next: 0 }, s);
+        log(r, s.state);
+        if (s.state === 'connected' && s.broadcast && r.lastBroadcast !== s.broadcast) {
+          commit(r, () => {
+            r.lastBroadcast = s.broadcast;
+          });
+          if (r.config.discord && r.config.notice) d.announce = now();
+        }
+        send(r, 'state');
+      },
+    });
+  }
+  async function admin(guild, b, a, channels, valid) {
+    check(a.admin && valid(), 'denied');
+    if (b.op === 'init') {
+      if (!list(guild).length) create(guild, 'Malina LIVE');
+      return { rooms: list(guild), channels };
+    }
+    if (b.op === 'new') {
+      return { id: create(guild, b.name).id, rooms: list(guild) };
+    }
+    const r = room(b.room, guild),
+      d = rt.get(r.id);
+    if (b.op === 'lists') return { lists: r.lists, version: r.version };
+    if (b.op === 'retry') {
+      limits.hit('retry:' + r.id, 2);
+      connect(r);
+      return {};
+    }
+    if (b.op === 'keys') {
+      limits.hit('keys:' + guild, 10);
+      for (const k of ['youtube', 'euler'])
+        if (b[k] !== undefined) {
+          check(typeof b[k] === 'string' && (!b[k] || /^[\x21-\x7e]{12,256}$/.test(b[k])));
+          if (k === 'youtube' && b[k])
+            await catalog(b[k], r.config.region)
+              .lookup('M7lc1UVf-VE')
+              .catch((e) => {
+                if (e.live !== 'unavailable') throw e;
+              });
+          check(valid(), 'denied');
+          db.set(guild + ':' + k, b[k]);
+        }
+      services.clear();
+      for (const other of rooms.filter((x) => x.guild === guild)) {
+        if (b.euler !== undefined) connect(other);
+        send(other, 'state');
+      }
+      return {};
+    }
+    if (b.op === 'settings') {
+      const c = settings(r, b.config, channels, rooms);
+      const pass = b.code === undefined ? r.pass : b.code === '' ? '' : await password(b.code);
+      check(valid() && r.version === b.version, 'stale');
+      settings(r, c, channels, rooms);
+      const reset = c.profile !== r.config.profile,
+        reconnect = reset || c.monitor !== r.config.monitor;
+      commit(r, () => {
+        if (reset) {
+          r.lastBroadcast = '';
+          r.recent = [];
+        }
+        if (b.rotate || (!r.config.private && c.private)) r.invite = random();
+        if (b.rotateOverlay) r.overlay = random();
+        if (c.private !== r.config.private || pass !== r.pass || b.rotate) d.epoch = (d.epoch || 0) + 1;
+        if (b.name !== undefined) {
+          check(typeof b.name === 'string' && b.name.trim() && b.name.length <= 54);
+          r.name = b.name.trim();
+        }
+        r.config = c;
+        r.pass = pass;
+        r.version++;
+        if (!r.current && c.fallback && c.autoplay) advance(r);
+      });
+      if (reset) {
+        d.chat = [];
+        d.batch = [];
+        d.seen.clear();
+        send(r, 'chat', []);
+      }
+      if (!c.discord || !c.notice || reset) d.announce = 0;
+      if (reconnect) connect(r);
+      record(r);
+      return { rooms: list(guild) };
+    }
+    return act(r, b, a, valid);
+  }
+  async function refresh(r, d) {
+    const stale = refreshTracks(r, now());
+    if (!stale.length) return;
+    const updates = new Map(),
+      ids = [...new Set(stale.map((t) => t.video))],
+      region = r.config.region;
+    try {
+      while (ids.length && !closed) {
+        const batch = ids.splice(0, 50);
+        const result = await api(r).videos(batch);
+        for (const id of batch) updates.set(id, result.find((x) => x.video === id) || null);
+      }
+    } catch {
+      if (!closed) log(r, 'youtube');
+    }
+    if (closed || r.config.region !== region) return;
+    if (updates.size || stale.some((t) => now() - t.checked >= 29 * 86400000)) {
+      commit(r, () => {
+        const had = !!r.current;
+        updateTracks(r, now(), updates);
+        if (had && !r.current) advance(r, now());
+        r.version++;
+      });
+      d.dirty = true;
+    }
+  }
+  function pulse() {
+    for (const r of rooms) {
+      const d = rt.get(r.id);
+      if (!d.refreshAt || d.refreshAt <= now()) {
+        d.refreshAt = now() + 21600000;
+        refresh(r, d).catch(() => console.error('Malina LIVE refresh failed'));
+      }
+      if (r.playing && r.anchor + (r.current.duration - r.offset) * 1000 <= now()) {
+        commit(r, () => tick(r, now()));
+        d.dirty = true;
+      }
+      if (d.dirty) {
+        send(r, 'state');
+        d.dirty = false;
+      }
+      if (d.metrics && now() - (d.last || 0) > 2000) {
+        send(r, 'metrics', { connection: diagnostic(d), stats: r.stats, diag: d.diag });
+        d.metrics = false;
+        d.last = now();
+      }
+      if (d.flush && now() - (d.saved || 0) > 30000) {
+        db.save(r);
+        d.flush = false;
+        d.saved = now();
+      }
+    }
+  }
+  for (const r of rooms) {
+    rt.set(r.id, runtime());
+    connect(r);
+  }
+  pulse();
+  const timer = setInterval(() => {
+    try {
+      pulse();
+    } catch {
+      console.error('Malina LIVE storage error');
+    }
+  }, 250);
+  timer.unref();
+  function discordConfig(guild) {
+    return rooms
+      .filter((r) => r.guild === guild && r.config.discord)
+      .map((r) => {
+        const d = rt.get(r.id),
+          c = r.config;
+        return {
+          channel: c.channel,
+          room: r.id,
+          lang: c.lang,
+          commands: c.commands,
+          plain: c.plain,
+          links: c.links,
+          notice: d.announce && now() - d.announce < 90000 ? { at: d.announce, profile: c.profile } : null,
+        };
+      });
+  }
+  async function discord(guild, b) {
+    const r = room(b.room, guild),
+      c = r.config;
+    check(c.discord && b.channel === c.channel, 'disabled');
+    if (b.op === 'ack') {
+      const d = rt.get(r.id);
+      if (d.announce === b.at) d.announce = 0;
+      return {};
+    }
+    const a = { id: b.user, name: b.name, source: 'discord', mod: b.admin || c.moderators.includes(b.user) };
+    source(r, a);
+    if (b.op === 'skip' && !a.mod) b.op = 'vote';
+    if (['skip', 'vote', 'pause', 'play'].includes(b.op)) b.id = b.id ?? r.current?.id ?? '';
+    check(['request', 'queue', 'now', 'room', 'vote', 'skip', 'play', 'pause', 'remove'].includes(b.op));
+    const result = ['queue', 'now', 'room'].includes(b.op)
+      ? {}
+      : await act(r, b, a, () => r.config.discord && r.config.channel === b.channel);
+    return {
+      ...result,
+      now: clean(r.current),
+      queue: r.queue.slice(0, 8).map(clean),
+      voting: c.voting,
+      threshold: c.votes,
+      mod: a.mod,
+      link: c.private ? null : origin + '/listen?id=' + r.id,
+    };
+  }
+  return {
+    room,
+    list,
+    create,
+    admin,
+    state,
+    act,
+    subscribe,
+    pulse,
+    ingest,
+    discord,
+    discordConfig,
+    epoch: (r) => rt.get(r.id).epoch || 0,
+    close() {
+      closed = true;
+      clearInterval(timer);
+      for (const r of rooms) {
+        const d = rt.get(r.id);
+        clearTimeout(d.timer);
+        d.stop?.();
+        for (const l of [...d.listeners]) l.stop();
+        if (d.flush) db.save(r);
+      }
+      db.close();
+    },
+  };
+}

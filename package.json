@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node --env-file=.env src/index.js",
     "dev": "node --watch --env-file=.env src/index.js",
-    "check": "bash -ec 'for f in src/*.js src/modules/*.js web/*.js test/*.js; do node --check \"$f\"; done; bash -n scripts/deploy.sh'",
+    "check": "bash -ec 'for f in src/*.js src/modules/*.js src/live/*.js src/live/provider/*.js web/*.js test/*.js; do node --check \"$f\"; done; bash -n scripts/deploy.sh && bash -n scripts/panel-release.sh && bash -n scripts/commands-release.sh'",
     "test": "node --test",
     "verify": "npm run check && npm test"
   },

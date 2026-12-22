@@ -96,7 +96,7 @@ const navGroups = [
   ['Administracja', ['Historia', 'Bezpieczeństwo','Moderacja','AutoMod','Archiwum','Migracja']],
   ['Społeczność',['Powitania','Aktywność','Społeczność','Wydarzenia','Muzyka']],
   ['Rozrywka',['Tawerna','Skarbiec','Przygody','Gaming']],
-  ['Studio twórcy',['Interakcje','Genshin','TikTok LIVE']],
+  ['Studio twórcy',['Malina LIVE','Interakcje','Genshin','TikTok LIVE']],
 ];
 
 const moduleCast = {
@@ -370,6 +370,11 @@ function draw({ preserveScroll = false } = {}) {
     }
   };
   const navButton = (t) => {
+    if(t==='Malina LIVE'){
+      const a=el('a','nav live-link',icon('Muzyka'),t);
+      a.href='/live?guild='+server.id;
+      return a;
+    }
     const b = button(t, () => navigate(t), 'nav' + (tab === t ? ' selected' : ''), t);
     if (t === tab) b.setAttribute('aria-current', 'page');
     return b;

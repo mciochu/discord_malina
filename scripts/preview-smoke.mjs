@@ -283,6 +283,7 @@ try {
           ').click()'
       );
     assert.ok(nav.length >= 25, 'Missing navigation ' + errors.join(' '));
+    assert.equal(await run('document.querySelector("nav a.live-link")?.getAttribute("href")'), '/live?guild='+id);
     for (const name of nav) {
       await pick('nav button', name);
       await sleep(20);

@@ -1,0 +1,367 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventEmitter, once } from 'node:events';
+import { request } from 'node:http';
+import { engine } from '../src/live/engine.js';
+import { youtube, metadata, identify } from '../src/live/youtube.js';
+import { position, parse } from '../src/live/room.js';
+import { normalize, watch } from '../src/live/tiktok.js';
+import { discordLive } from '../src/live/discord.js';
+import { createPanel } from '../src/dashboard.js';
+import { password } from '../src/live/store.js';
+
+const guild = '123456789012345678',
+  channel = '234567890123456789',
+  user = '345678901234567890';
+const one = 'M7lc1UVf-VE',
+  two = 'dQw4w9WgXcQ',
+  three = 'abcdefghijkl'.slice(0, 11);
+const actor = { source: 'web', id: user, name: 'Guest' },
+  admin = { ...actor, id: 'owner', admin: true };
+const song = (video) => ({
+  video,
+  artist: 'Group',
+  channel: 'UCChannel',
+  title: 'Title ' + video,
+  duration: 90,
+  checked: Date.now(),
+});
+const catalog = () => ({
+  lookup: async (q) => song(q),
+  playlist: async () => ({ tracks: [song(one), song(two)] }),
+});
+const valid = () => true;
+const opts = { catalog, origin: 'https://test.invalid', provider: () => () => {} };
+function fixture(t, overrides = {}) {
+  const service = engine({ ...opts, ...overrides }),
+    r = service.create(guild, 'Studio');
+  const run = (op, args = {}) =>
+    service.admin(guild, { op, room: r.id, ...args }, admin, [{ id: channel }], valid);
+  const save = (config) => run('settings', { version: r.version, config });
+  t.after(() => service.close());
+  return { service, r, run, save };
+}
+const message = (content, id) =>
+  normalize('chat', {
+    content,
+    user: { displayId: 'Viewer', id: '50' },
+    common: { msgId: id, createTime: String(Date.now() - 120) },
+    userIdentity: { isModeratorOfAnchor: true },
+  });
+test('YouTube only • direct ID saves search, strict hosts and embed/region checks', async () => {
+  const sample = {
+    id: one,
+    status: { embeddable: true, uploadStatus: 'processed', privacyStatus: 'public' },
+    snippet: { title: 'Title', channelTitle: 'Music', channelId: 'a' },
+    contentDetails: { duration: 'PT1H2M3S' },
+  };
+  const calls = [];
+  const yt = youtube('secret', 'PL', async (url, o) => {
+    assert.ok(!url.includes('secret'));
+    assert.equal(o.headers['X-Goog-Api-Key'], 'secret');
+    calls.push(url);
+    return {
+      ok: true,
+      json: async () => ({ items: url.includes('/search?') ? [{ id: { videoId: one } }] : [sample] }),
+    };
+  });
+  assert.equal(identify('https://youtu.be/' + one + '?t=50'), one);
+  assert.equal(identify('https://music.youtube.com/watch?v=' + one), one);
+  for (const x of [
+    'http://localhost/watch?v=' + one,
+    'https://youtube.com.evil.com/watch?v=' + one,
+    'https://youtube.com/watch?v=abc',
+    'spotify:track:x',
+    'https://youtube.com@evil.com/watch?v=' + one,
+  ])
+    assert.throws(() => identify(x));
+  assert.equal((await yt.lookup(one)).duration, 3723);
+  await yt.lookup(one);
+  assert.equal(calls.length, 1);
+  await Promise.all([yt.lookup('Linkin Park Numb'), yt.lookup('Linkin Park Numb')]);
+  assert.equal(calls.length, 2);
+  for (const status of [{ madeForKids: true }, { embeddable: false }, { privacyStatus: 'private' }])
+    assert.equal(metadata({ ...sample, status: { ...sample.status, ...status } }, 'PL'), undefined);
+  for (const rr of [{ allowed: [] }, { blocked: ['PL'] }])
+    assert.equal(
+      metadata({ ...sample, contentDetails: { ...sample.contentDetails, regionRestriction: rr } }, 'PL'),
+      undefined
+    );
+  await assert.rejects(youtube('').lookup(one), /key/);
+  await assert.rejects(
+    youtube('k', 'PL', async () => ({ ok: true, json: async () => ({ items: [] }) })).lookup(one),
+    /unavailable/
+  );
+});
+test('Discord OFF, chat simulation, Discord adapter and web in one ordered room, no replay', async (t) => {
+  const { service, r, run, save } = fixture(t);
+  assert.deepEqual(service.discordConfig(guild), []);
+  await assert.rejects(service.discord(guild, { room: r.id, op: 'now', channel }), /disabled/);
+  await save({ discord: true, channel, tiktok: true, commands: ['!sr', '!play'] });
+  const event = message('!sr ' + one, '1');
+  assert.ok(event.mod && event.delay >= 120);
+  service.ingest(r, event);
+  service.ingest(r, event);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(r.current.video, one);
+  assert.equal(r.stats.chat, 1);
+  const g = {
+    id: guild,
+    available: true,
+    channels: { cache: new Map() },
+    members: { me: {} },
+    commands: { fetch: async () => [] },
+  };
+  const ch = { type: 0, guild: g, permissionsFor: () => ({ has: () => true }) };
+  g.channels.cache.set(channel, ch);
+  const client = { guilds: { cache: new Map([[guild, g]]) } };
+  const bridge = discordLive(client, async (id, b) =>
+    b.op === 'config' ? service.discordConfig(id) : service.discord(id, b)
+  );
+  await bridge.sync();
+  let response;
+  assert.equal(
+    await bridge.message({
+      guildId: guild,
+      channelId: channel,
+      author: { id: user, username: 'Alice' },
+      content: two,
+      channel: ch,
+      reply: async (value) => (response = value),
+    }),
+    true
+  );
+  assert.ok(response.content.includes(two) && response.components.length);
+  await run('request', { q: three });
+  assert.deepEqual(
+    r.queue.map((x) => x.source),
+    ['discord', 'web']
+  );
+  assert.equal(parse('!play song', r.config).q, 'song');
+  assert.equal(parse('a title', r.config), undefined);
+  await save({ discord: false });
+  await assert.rejects(service.discord(guild, { room: r.id, op: 'skip', channel }), /disabled/);
+  bridge.close();
+});
+test('Permission isolation, private links, moderator review, voting, cooldown and duplicates', async (t) => {
+  const { service, r, save, run } = fixture(t);
+  assert.throws(() => service.room(r.id, channel));
+  assert.equal(service.list().length, 0);
+  const view = service.state(r, 'guest');
+  for (const k of ['config', 'invite', 'pending', 'overlay', 'keys', 'pass']) assert.ok(!(k in view));
+  await save({ approval: true, voting: true, votes: 2, maxSeconds: 100, blockSongs: [two] });
+  const add = (q) => service.act(r, { op: 'request', q }, actor);
+  await assert.rejects(add(two), /blocked/);
+  await add(one);
+  assert.equal(r.pending.length, 1);
+  await assert.rejects(add(one), /cooldown/);
+  await run('approve', { id: r.pending[0].id });
+  await assert.rejects(run('request', { q: one }), /duplicate/);
+  const id = r.current.id;
+  await assert.rejects(service.act(r, { op: 'skip', id }, actor), /denied/);
+  await service.act(r, { op: 'vote', id }, actor);
+  await assert.rejects(service.act(r, { op: 'vote', id }, actor), /voted/);
+  await service.act(r, { op: 'vote', id }, { ...actor, id: 'guest2' });
+  assert.equal(r.current, null);
+  await assert.rejects(run('skip', { id }), /stale/);
+  await assert.rejects(run('settings', { version: 0, config: { private: false } }), /stale/);
+  await save({ private: false });
+  assert.equal(service.list().length, 1);
+  const hash = await password('3817');
+  assert.equal(await password('3817', hash), hash);
+  await assert.rejects(password('3818', hash), /code/);
+});
+test('Concurrent additions recheck limits after async lookup', async (t) => {
+  const { service, r, run, save } = fixture(t);
+  await save({ maxQueue: 1 });
+  await run('request', { q: one });
+  const results = await Promise.allSettled(
+    [two, three].map((q) => service.act(r, { op: 'request', q }, actor))
+  );
+  assert.equal(results.filter((x) => x.status === 'fulfilled').length, 1);
+  assert.equal(r.queue.length, 1);
+});
+test('Persistent clock, pause, seek, order, skip, catch-up, encrypted keys and replay after restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'live-')),
+    path = join(dir, 'live.sqlite');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let ms = Date.now(),
+    s = engine({ ...opts, path, now: () => ms }),
+    r = s.create(guild, 'One');
+  const id = r.id,
+    run = (op, args = {}) => s.admin(guild, { op, room: id, ...args }, admin, [], valid);
+  await run('keys', { youtube: 'do-not-log-this-key' });
+  for (const q of [one, two, three]) await run('request', { q });
+  await run('move', { id: r.queue[1].id, index: 0 });
+  ms += 3200;
+  assert.equal(position(r, ms), 3.2);
+  await run('pause', { id: r.current.id });
+  ms += 5000;
+  assert.equal(position(r, ms), 3.2);
+  await run('seek', { id: r.current.id, seconds: 80 });
+  await run('play', { id: r.current.id });
+  s.close();
+  ms += 15000;
+  assert.ok(!readFileSync(path).includes('do-not-log-this-key'));
+  s = engine({ ...opts, path, now: () => ms });
+  t.after(() => s.close());
+  r = s.room(id);
+  assert.equal(r.current.video, three);
+  assert.equal(position(r, ms), 5);
+  assert.equal(r.history.length, 1);
+  assert.ok(s.state(r, 'admin').keys.youtube);
+  await run('skip', { id: r.current.id });
+  assert.equal(r.current.video, two);
+});
+test('Playlist import, fallback rotation and queued requests take precedence', async (t) => {
+  const { r, run, save } = fixture(t);
+  await run('import', { name: 'Set', q: 'list' });
+  await save({ fallback: r.lists[0].id });
+  assert.equal(r.current.video, one);
+  await run('request', { q: three });
+  await run('skip', { id: r.current.id });
+  assert.equal(r.current.video, three);
+  await run('skip', { id: r.current.id });
+  assert.equal(r.current.video, two);
+  await run('saveList', { name: 'Copy' });
+  assert.equal(r.lists[1].tracks[0].video, two);
+  await run('deleteList', { id: r.lists[0].id });
+  assert.equal(r.config.fallback, '');
+});
+test('Connector lifecycle • live, comments, stream end, offline, retry and stop', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let online = true,
+    client,
+    events = [],
+    states = [];
+  const makeConnection = () =>
+    (client = Object.assign(new EventEmitter(), {
+      fetchIsLive: async () => online,
+      connect: async () => ({ roomId: '1' }),
+      disconnect: () => {},
+    }));
+  const wait = () => new Promise((r) => setImmediate(r));
+  const stop = watch({
+    profile: 'demo',
+    receive: (e) => events.push(e),
+    status: (s) => states.push(s.state),
+    load: async () => ({ makeConnection }),
+  });
+  await wait();
+  assert.equal(states.at(-1), 'connected');
+  client.emit('chat', { content: 'hello' });
+  assert.equal(events[0].text, 'hello');
+  client.emit('disconnected');
+  assert.equal(states.at(-1), 'retry');
+  t.mock.timers.tick(5000);
+  await wait();
+  assert.equal(states.at(-1), 'connected');
+  client.emit('streamEnd');
+  online = false;
+  t.mock.timers.tick(60001);
+  await wait();
+  assert.equal(states.at(-1), 'offline');
+  stop();
+  t.mock.timers.tick(60001);
+  await wait();
+  assert.equal(states.at(-1), 'offline');
+});
+test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest and revocation', async (t) => {
+  const origin = 'https://test.invalid',
+    clientId = user;
+  let grant = true;
+  const server = createPanel({
+    origin,
+    clientId,
+    liveOptions: opts,
+    oauth: {
+      ready: () => true,
+      authorize: (s) => s,
+      exchange: async () => ({ actor: user, access: 'a', username: 'Guest', ttl: 300 }),
+      guilds: async () => (grant ? [{ id: guild }] : []),
+    },
+    bot: async ({ op }) =>
+      op === 'guilds' ? { clientId, ids: [guild] } : { id: guild, inventory: { channels: [] } },
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  let cookie = '',
+    csrf = '';
+  const call = (path, body, headers = {}) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: server.address().port,
+          path,
+          method: body ? 'POST' : 'GET',
+          headers: {
+            host: 'test.invalid',
+            origin,
+            cookie,
+            'content-type': 'application/json',
+            'x-csrf-token': csrf,
+            ...headers,
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (x) => {
+            data += x;
+            if (data.includes('"type":"state"')) {
+              resolve(JSON.parse(data.split('data: ').at(-1).split('\n')[0]).data);
+              res.destroy();
+            }
+          });
+          res.on('end', () =>
+            resolve({ status: res.statusCode, headers: res.headers, body: data ? JSON.parse(data) : {} })
+          );
+        }
+      );
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  const auth = '/api/live/admin',
+    guest = '/api/live/guest';
+  assert.equal((await call(auth, { op: 'init', guild })).status, 401);
+  const login = await call('/auth/discord');
+  cookie = login.headers['set-cookie'][0].split(';')[0];
+  const done = await call('/auth/callback?state=' + login.headers.location + '&code=test');
+  cookie = done.headers['set-cookie'].at(-1).split(';')[0];
+  assert.equal((await call(auth, { op: 'init', guild })).status, 403);
+  csrf = (await call('/api/session')).body.csrf;
+  const room = (await call(auth, { op: 'init', guild })).body.rooms[0].id;
+  const stream = await call(auth, { op: 'stream', guild, room });
+  assert.equal((await call(guest, { op: 'join', room })).status, 400);
+  assert.equal(
+    (await call(auth, { op: 'settings', room, guild, version: 0, config: {}, code: '1111' })).status,
+    200
+  );
+  const join = { op: 'join', room, invite: stream.invite, code: '1111' };
+  assert.equal((await call(guest, { ...join, code: '1112' })).body.error, 'code');
+  const { token } = (await call(guest, join)).body;
+  assert.ok(token);
+  assert.equal((await call(guest, { op: 'skip', room, token })).body.error, 'denied');
+  assert.equal(
+    (await call('/api/live/overlay', { op: 'stream', kind: 'admin', room, token: stream.overlay })).status,
+    400
+  );
+  assert.equal(
+    (await call(guest, { op: 'request', room, token, q: one }, { origin: 'https://other.invalid' })).status,
+    403
+  );
+  assert.equal(
+    (await call(auth, { op: 'settings', room, guild, version: 1, config: {}, rotate: true })).status,
+    200
+  );
+  assert.equal((await call(guest, { op: 'request', room, token, q: one })).body.error, 'join');
+  grant = false;
+  assert.equal((await call(auth, { op: 'init', guild })).status, 403);
+});

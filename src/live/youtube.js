@@ -1,0 +1,170 @@
+const video = /^[A-Za-z0-9_-]{11}$/;
+const domains = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+  'www.youtube-nocookie.com',
+]);
+export function check(value, code = 'invalid') {
+  if (!value) throw Object.assign(Error(code), { live: code });
+}
+export function identify(value, playlist = false) {
+  check(typeof value === 'string' && value.trim().length && value.length <= 256);
+  const q = value.trim();
+  const re = playlist ? /^[\w-]{12,90}$/ : video;
+  if (re.test(q)) return q;
+  if (!/^(?:https?:|www\.|(?:m\.|music\.)?youtube\.com\/|youtu\.be\/)/i.test(q)) {
+    check(!playlist && !/(?:\w+:|\/\/|[\w-]+\.[a-z]{2,}\/)/i.test(q), 'url');
+    return null;
+  }
+  let u;
+  try {
+    u = new URL(/^https?:/i.test(q) ? q : 'https://' + q);
+  } catch {
+    check(false, 'url');
+  }
+  check(domains.has(u.hostname) && !u.username && !u.password && !u.port, 'url');
+  const path = u.pathname.split('/');
+  const id = playlist
+    ? u.searchParams.get('list')
+    : u.hostname === 'youtu.be'
+      ? path[1]
+      : path[1] === 'watch'
+        ? u.searchParams.get('v')
+        : ['shorts', 'embed', 'live'].includes(path[1])
+          ? path[2]
+          : '';
+  check(typeof id === 'string' && re.test(id), 'url');
+  return id;
+}
+export function metadata(v, region) {
+  const { snippet: s, status: b, contentDetails: c } = v;
+  const rr = c?.regionRestriction;
+  const m = /^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(c?.duration);
+  if (
+    !m ||
+    !video.test(v.id) ||
+    !s?.title ||
+    !b?.embeddable ||
+    b.privacyStatus === 'private' ||
+    b.uploadStatus !== 'processed' ||
+    b.madeForKids ||
+    s.liveBroadcastContent === 'live' ||
+    c.contentRating?.ytRating === 'ytAgeRestricted' ||
+    rr?.blocked?.includes(region) ||
+    (rr?.allowed && !rr.allowed.includes(region))
+  )
+    return;
+  const duration =
+    Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3] || 0) * 60 + Number(m[4] || 0);
+  if (duration > 0)
+    return {
+      video: v.id,
+      title: s.title.slice(0, 150),
+      artist: s.channelTitle.slice(0, 100),
+      channel: s.channelId,
+      duration,
+      checked: Date.now(),
+    };
+}
+export function youtube(key, region = 'PL', request = fetch) {
+  const cache = new Map();
+  async function api(endpoint, params) {
+    check(key, 'key');
+    const url = 'https://www.googleapis.com/youtube/v3/' + endpoint + '?' + new URLSearchParams(params);
+    const old = cache.get(url);
+    if (old?.until > Date.now()) return old.pending;
+    const pending = (async () => {
+      const res = await request(url, {
+        headers: { 'X-Goog-Api-Key': key },
+        redirect: 'error',
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) {
+        const reason = (await res.json().catch(() => ({})))?.error?.errors?.[0]?.reason || '';
+        check(
+          false,
+          res.status === 429 || /quota|limit/i.test(reason)
+            ? 'quota'
+            : res.status === 404
+              ? 'unavailable'
+              : 'youtube'
+        );
+      }
+      const data = await res.json();
+      check(Array.isArray(data.items), 'youtube');
+      return data;
+    })();
+    cache.set(url, { pending, until: Date.now() + 900000 });
+    if (cache.size > 240) cache.delete(cache.keys().next().value);
+    try {
+      return await pending;
+    } catch (e) {
+      cache.delete(url);
+      check(false, e.live || 'youtube');
+    }
+  }
+  async function videos(ids) {
+    const items = (
+      await api('videos', {
+        part: 'snippet,status,contentDetails',
+        id: [...new Set(ids)].join(','),
+        fields:
+          'items(id,snippet(title,channelTitle,channelId,liveBroadcastContent),status(privacyStatus,uploadStatus,embeddable,madeForKids),contentDetails(duration,regionRestriction,contentRating))',
+      })
+    ).items;
+    const available = new Map(items.map((v) => [v.id, metadata(v, region)]));
+    return ids.map((id) => available.get(id)).filter(Boolean);
+  }
+  return {
+    videos,
+    async lookup(input) {
+      const id = identify(input);
+      const ids = id
+        ? [id]
+        : (
+            await api('search', {
+              part: 'snippet',
+              type: 'video',
+              videoEmbeddable: 'true',
+              videoSyndicated: 'true',
+              q: input.trim(),
+              regionCode: region,
+              maxResults: 5,
+              fields: 'items(id/videoId)',
+            })
+          ).items
+            .map((i) => i.id.videoId)
+            .filter((x) => video.test(x));
+      check(ids.length, 'unavailable');
+      const [item] = await videos(ids);
+      check(item, 'unavailable');
+      return item;
+    },
+    async playlist(input) {
+      const playlistId = identify(input, true);
+      let token = '',
+        tracks = [],
+        seen = 0,
+        pages = 0;
+      do {
+        pages++;
+        const data = await api('playlistItems', {
+          playlistId,
+          part: 'contentDetails',
+          maxResults: 50,
+          fields: 'nextPageToken,items(contentDetails/videoId)',
+          ...(token ? { pageToken: token } : {}),
+        });
+        const ids = data.items.map((x) => x.contentDetails.videoId).filter((v) => video.test(v));
+        if (ids.length) tracks.push(...(await videos(ids)));
+        seen += data.items.length;
+        token = data.nextPageToken;
+      } while (token && pages < 4);
+      check(tracks.length, 'unavailable');
+      return { tracks, skipped: seen - tracks.length, truncated: !!token };
+    },
+  };
+}

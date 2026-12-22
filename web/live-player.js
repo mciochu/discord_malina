@@ -1,0 +1,323 @@
+import { t, label as L, clock } from './live-language.js';
+export function player({ node: n, button: btn, act, admin, get, notify }) {
+  let yt,
+    ready = false,
+    started = false,
+    loaded = '',
+    waiting = false,
+    blocked = false,
+    error = false,
+    lastSeek = 0,
+    offset = 0,
+    best = Infinity,
+    dragging = false,
+    manual = false,
+    previous = false;
+  const profile = admin ? 'streamer' : 'listener',
+    key = 'malina-volume-' + profile;
+  const stage = n('div', 'stage'),
+    mount = n('div'),
+    empty = n('div', 'cover', 'YouTube');
+  stage.append(mount, empty);
+  const title = n('h2', 'track'),
+    artist = n('p', 'muted'),
+    sync = n('span', 'sync'),
+    elapsed = n('time'),
+    length = n('time');
+  const bar = n('input', 'timeline'),
+    vol = n('input', 'volume');
+  bar.type = vol.type = 'range';
+  bar.disabled = !admin;
+  bar.step = '0.1';
+  bar.setAttribute('aria-label', t('Przewiń', 'Seek'));
+  vol.setAttribute('aria-label', L('volume'));
+  vol.value = localStorage.getItem(key) ?? (admin ? 70 : 60);
+  function volume() {
+    if (!ready) return;
+    yt.setVolume(+vol.value);
+    +vol.value ? yt.unMute() : yt.mute();
+  }
+  vol.oninput = () => {
+    localStorage.setItem(key, vol.value);
+    volume();
+  };
+  const mute = btn(
+    '◖))',
+    () => {
+      if (!ready) return;
+      yt.isMuted() ? yt.unMute() : yt.mute();
+      mute.textContent = yt.isMuted() ? '×))' : '◖))';
+    },
+    'icon',
+    L('mute')
+  );
+  const pos = () => {
+    const r = get();
+    return Math.max(
+      0,
+      Math.min(
+        r.current?.duration || 0,
+        r.offset + (r.playing ? Math.max(0, Date.now() + offset - r.anchor) / 1000 : 0)
+      )
+    );
+  };
+  async function measure() {
+    try {
+      const before = Date.now(),
+        response = await fetch('/api/live/time', { cache: 'no-store' }),
+        { server } = await response.json(),
+        after = Date.now();
+      if (after - before < best + 30) {
+        offset = server - (before + after) / 2;
+        best = after - before;
+      } else best += 20;
+    } catch {}
+  }
+  function correct(force = false) {
+    const r = get();
+    if (!ready || !r || !started) return;
+    if (!r.current) {
+      if (loaded) {
+        yt.destroy();
+        stage.replaceChildren(mount, empty);
+        loaded = '';
+        ready = started = blocked = error = false;
+        listen.hidden = false;
+      }
+      sync.textContent = L('idle');
+      return;
+    }
+    const id = r.current.id,
+      at = pos();
+    if (loaded !== id) {
+      loaded = id;
+      error = blocked = false;
+      waiting = true;
+      manual = false;
+      lastSeek = Date.now();
+      yt[r.playing ? 'loadVideoById' : 'cueVideoById']({ videoId: r.current.video, startSeconds: at });
+      previous = r.playing;
+      volume();
+      return;
+    }
+    if (error || blocked) return;
+    const state = yt.getPlayerState();
+    if (r.playing !== previous || force) {
+      previous = r.playing;
+      if (r.playing) {
+        manual = false;
+        yt.playVideo();
+      } else yt.pauseVideo();
+    }
+    if (state === 3 || state === -1 || (waiting && !force)) {
+      if (Date.now() - lastSeek > 14000) {
+        listen.hidden = false;
+        sync.textContent = t('Sprawdź odtwarzacz YouTube', 'Check the YouTube player');
+      } else sync.textContent = t('Buforowanie…', 'Buffering…');
+      return;
+    }
+    if (state === 0) {
+      sync.textContent = t('Koniec nagrania', 'Video ended');
+      return;
+    }
+    if (state === 2 && r.playing && !force) {
+      manual = true;
+      listen.hidden = false;
+      sync.textContent = t('Pauza lokalna', 'Locally paused');
+      return;
+    }
+    if (state === 1 && !r.playing) yt.pauseVideo();
+    if (yt.getVideoData?.()?.video_id && yt.getVideoData().video_id !== r.current.video) return;
+    // Seek only in the requested content when its duration agrees with Data API.
+    if (yt.getDuration?.() > 0 && Math.abs(yt.getDuration() - r.current.duration) > 3) {
+      sync.textContent = t('Oczekiwanie na utwór', 'Waiting for track');
+      return;
+    }
+    const drift = Math.abs((yt.getCurrentTime() || 0) - at);
+    sync.textContent = (drift < 0.8 ? '● ' : '↔ ') + drift.toFixed(2) + ' s';
+    if (state === 5 && !r.playing && drift > 0.75 && Date.now() - lastSeek > 3500) {
+      lastSeek = Date.now();
+      yt.cueVideoById({ videoId: r.current.video, startSeconds: at });
+      return;
+    }
+    if ((force || (drift > 0.75 && Date.now() - lastSeek > 3500)) && !manual && state !== 5) {
+      yt.seekTo(at, true);
+      lastSeek = Date.now();
+      if (!r.playing) yt.pauseVideo();
+    }
+  }
+  function load() {
+    if (!get()?.current) {
+      started = false;
+      listen.hidden = false;
+      return;
+    }
+    if (!window.YT?.Player) return;
+    yt = new window.YT.Player(mount, {
+      videoId: get().current.video,
+      width: '100%',
+      height: '100%',
+      host: 'https://www.youtube-nocookie.com',
+      playerVars: {
+        start: Math.floor(pos()),
+        origin: location.origin,
+        playsinline: 1,
+        controls: 1,
+        autoplay: 0,
+      },
+      events: {
+        onReady() {
+          ready = true;
+          mute.disabled = false;
+          volume();
+          correct();
+        },
+        onStateChange(e) {
+          waiting = e.data === 3 || e.data === -1;
+          if (e.data === 1) {
+            blocked = manual = false;
+            listen.hidden = true;
+          }
+        },
+        onAutoplayBlocked() {
+          blocked = true;
+          listen.hidden = false;
+          sync.textContent = t('Kliknij, aby słuchać', 'Click to listen');
+        },
+        onError(e) {
+          error = true;
+          listen.hidden = false;
+          sync.textContent = 'YouTube ' + e.data + ' · ' + L('unavailable');
+        },
+      },
+    });
+  }
+  function start() {
+    if (!get()?.current || (started && !ready)) return;
+    listen.hidden = true;
+    empty.hidden = true;
+    started = true;
+    if (ready) {
+      if (error) loaded = '';
+      error = blocked = manual = false;
+      correct(true);
+      return;
+    }
+    if (window.YT?.Player) return load();
+    window.onYouTubeIframeAPIReady = load;
+    const script = n('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.onerror = () => {
+      started = false;
+      listen.hidden = false;
+      notify(L('unavailable'));
+    };
+    document.head.append(script);
+  }
+  const listen = btn(L('listen'), start, 'primary'),
+    play = btn(
+      '▶',
+      () => {
+        if (!started && get().current && !get().playing) start();
+        return act(get().playing ? 'pause' : 'play', { id: get().current?.id || '' });
+      },
+      'round',
+      L('play')
+    );
+  const skip = btn('▷❙', () => act('skip', { id: get().current.id }), 'icon', L('skip'));
+  const vote = btn('', () => act('vote', { id: get().current.id }), 'secondary');
+  const controls = n('div', 'row controls', ...(admin ? [play, skip] : []), listen, vote);
+  const resync = btn(
+    L('sync'),
+    () => {
+      measure();
+      start();
+    },
+    'ghost'
+  );
+  const mix = n('div', 'row mix', mute, vol, resync, sync);
+  const box = n(
+    'section',
+    'box deck',
+    n('div', 'eyebrow', 'YouTube  /  ' + L('now')),
+    stage,
+    title,
+    artist,
+    n('div', 'row progress', elapsed, bar, length),
+    controls,
+    mix
+  );
+  bar.oninput = () => {
+    dragging = true;
+    elapsed.textContent = clock(+bar.value);
+  };
+  bar.onchange = () => {
+    dragging = false;
+    if (get().current) act('seek', { id: get().current.id, seconds: +bar.value });
+  };
+  bar.onpointercancel = () => (dragging = false);
+  let old, job;
+  function update() {
+    const s = get(),
+      song = s.current;
+    if (!song) {
+      empty.textContent = 'YouTube';
+      empty.hidden = false;
+      stage.classList.remove('loaded');
+    } else if (!started && old !== song.id) {
+      const img = n('img');
+      img.src = 'https://i.ytimg.com/vi/' + song.video + '/hqdefault.jpg';
+      img.alt = '';
+      empty.replaceChildren(img);
+      empty.hidden = false;
+    } else if (started) empty.hidden = true;
+    old = song?.id;
+    title.textContent = song?.title || L('idle');
+    artist.textContent = song
+      ? [song.artist, song.name].join(' · ')
+      : t('Dodaj link lub tytuł z YouTube', 'Add a YouTube link or title');
+    bar.max = Math.max(0, (song?.duration || 0) - 0.1);
+    bar.disabled = !admin || !song;
+    length.textContent = clock(song?.duration);
+    play.textContent = s.playing ? 'Ⅱ' : '▶';
+    play.setAttribute('aria-label', L(s.playing ? 'pause' : 'play'));
+    play.disabled = !song && !s.queue.length && !s.config?.fallback;
+    skip.disabled = !song;
+    resync.disabled = !song;
+    mute.disabled = !started;
+    listen.disabled = !song;
+    vote.hidden = !s.voting || !song;
+    vote.textContent = L('vote') + ' ' + s.votes + '/' + s.threshold;
+    if (!started) sync.textContent = L('local');
+    correct();
+  }
+  measure();
+  job = setInterval(() => {
+    if (!dragging && get()) {
+      elapsed.textContent = clock(pos());
+      bar.value = pos();
+      const left = Math.max(0, (get().current?.duration || 0) - pos());
+      for (const item of document.querySelectorAll('[data-eta]'))
+        item.textContent = '~' + clock(left + Number(item.dataset.eta));
+    }
+  }, 200);
+  const align = setInterval(() => correct(), 850),
+    timer = setInterval(measure, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      measure();
+      correct();
+    }
+  });
+  return {
+    box,
+    update,
+    pos,
+    destroy() {
+      clearInterval(job);
+      clearInterval(align);
+      clearInterval(timer);
+      yt?.destroy();
+    },
+  };
+}

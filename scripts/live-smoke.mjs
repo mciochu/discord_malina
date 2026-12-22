@@ -1,0 +1,240 @@
+// Optional browser integration test. Isolated localhost OAuth, fake catalog & deterministic IFrame API.
+import { createPanel } from '../src/dashboard.js';
+import { once } from 'node:events';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+const { default: puppeteer } = await import(process.env.MALINA_PUPPETEER || 'puppeteer-core');
+const guild = '123456789012345678',
+  clientId = '123456789012345679',
+  actor = '123456789012345680',
+  origin = 'https://test.invalid';
+const catalog = () => ({
+  lookup: async (q) => ({
+    video: q,
+    title: 'Demo ' + q,
+    artist: 'Malina',
+    channel: 'abc',
+    duration: 180,
+    checked: Date.now(),
+  }),
+});
+const app = createPanel({
+  origin,
+  clientId,
+  liveOptions: { catalog },
+  oauth: {
+    ready: () => true,
+    authorize: (state) => '/auth/callback?state=' + state + '&code=mock',
+    exchange: async () => ({ username: 'Test', actor, access: 'demo', ttl: 320 }),
+    guilds: async () => [{ id: guild, name: 'Test Discord' }],
+  },
+  bot: async ({ op }) =>
+    op === 'guilds' ? { clientId, ids: [guild] } : { id: guild, inventory: { channels: [] } },
+});
+app.listen(0, '127.0.0.1');
+await once(app, 'listening');
+const proxy = http.createServer((req, res) => {
+  const remote = http.request(
+    {
+      hostname: '127.0.0.1',
+      port: app.address().port,
+      path: req.url,
+      method: req.method,
+      headers: { ...req.headers, host: 'test.invalid', origin },
+    },
+    (up) => {
+      res.writeHead(up.statusCode, up.headers);
+      up.pipe(res);
+    }
+  );
+  res.on('close', () => remote.destroy());
+  remote.on('error', () => res.end());
+  req.pipe(remote);
+});
+proxy.listen(0, '127.0.0.1');
+await once(proxy, 'listening');
+const base = 'http://127.0.0.1:' + proxy.address().port;
+let browser;
+try {
+  browser = await puppeteer.launch({
+    env: { ...process.env, LD_LIBRARY_PATH: process.env.MALINA_TEST_BROWSER_LIBS || '' },
+    executablePath: process.env.MALINA_TEST_CHROME,
+    headless: true,
+    args: ['--disable-dev-shm-usage', '--disable-gpu', '--disable-background-timer-throttling'],
+  });
+  const errors = [];
+  const real = process.env.MALINA_TEST_REAL_IFRAME === '1';
+  async function tab(width) {
+    const p = await (await browser.createBrowserContext()).newPage();
+    p.setDefaultTimeout(7500);
+    p.on('pageerror', (err) => errors.push(err.message));
+    p.on('console', (m) => {
+      if (m.type() === 'error') console.log(m.text().slice(0, 125));
+    });
+    await p.setViewport({ width, height: 890 });
+    if (real) {
+      p.on('response', (res) => {
+        if (res.status() >= 400) {
+          const u = new URL(res.url());
+          console.log('HTTP', u.hostname, u.pathname.slice(0, 55), res.status());
+        }
+      });
+      return p;
+    }
+    await p.setRequestInterception(true);
+    p.on('request', (req) =>
+      req.url().startsWith(base)
+        ? req.continue()
+        : req.respond({ status: 200, contentType: 'image/png', body: '' })
+    );
+    await p.evaluateOnNewDocument(() => {
+      window.YT = {
+        Player: class {
+          constructor(el, { events }) {
+            this.events = events;
+            this.state = -1;
+            queueMicrotask(() => events.onReady());
+          }
+          loadVideoById({ videoId, startSeconds }) {
+            window.fixturePlayer = this;
+            this.vid = videoId;
+            this.seekTo(startSeconds);
+            this.playVideo();
+          }
+          cueVideoById(data) {
+            this.loadVideoById(data);
+            this.pauseVideo();
+          }
+          getVideoData() {
+            return { video_id: this.vid };
+          }
+          playVideo() {
+            this.s = this.getCurrentTime();
+            this.begin = Date.now();
+            this.state = 1;
+            this.events.onStateChange({ data: 1 });
+          }
+          pauseVideo() {
+            this.s = this.getCurrentTime();
+            this.state = 2;
+            this.events.onStateChange({ data: 2 });
+          }
+          getCurrentTime() {
+            return (this.s || 0) + (this.state === 1 ? (Date.now() - this.begin) / 1000 : 0);
+          }
+          getPlayerState() {
+            return this.state;
+          }
+          seekTo(s) {
+            this.s = s;
+            this.begin = Date.now();
+          }
+          setVolume() {}
+          unMute() {}
+          mute() {}
+          stopVideo() {}
+          destroy() {}
+        },
+      };
+    });
+    return p;
+  }
+  const a = await tab(1280);
+  await a.goto(base + '/auth/discord');
+  await a.goto(base + '/live');
+  await a.waitForSelector('.deck');
+  if (process.env.MALINA_SHOTS) await a.screenshot({ path: process.env.MALINA_SHOTS + '/live-studio.png' });
+  async function layouts(p) {
+    for (let i = 0; i < 9; i++) {
+      await p.evaluate((i) => document.querySelectorAll('nav button')[i].click(), i);
+      const info = await p.evaluate(() => [
+        location.search,
+        document.documentElement.scrollWidth,
+        innerWidth,
+      ]);
+      assert.ok(info[1] <= info[2] + 1, JSON.stringify(info));
+    }
+  }
+  await layouts(a);
+  await a.setViewport({ width: 375, height: 812 });
+  await layouts(a);
+  await a.setViewport({ width: 1280, height: 890 });
+  await a.evaluate(() => document.querySelectorAll('nav button')[3].click());
+  const invite = await a.$eval('.copy input', (e) => e.value);
+  const add = async (p, q) => {
+    await p.type('#request input', q);
+    await p.click('#request button');
+    await p.waitForFunction(() => !document.querySelector('#request input').value);
+  };
+  await add(a, 'M7lc1UVf-VE');
+  await a.click('.controls .primary');
+  if (real) {
+    await new Promise((r) => setTimeout(r, 20000));
+    const result = await a.evaluate(() => ({
+      frame: document.querySelector('.stage iframe')?.src?.split('?')[0],
+      sync: document.querySelector('.sync')?.textContent,
+      play: document.querySelector('.controls .primary')?.hidden,
+    }));
+    console.log('Real iframe probe (fixture metadata only)', result, errors);
+    const frame = a.frames().find((f) => f.url().startsWith('https://www.youtube-nocookie.com/embed/'));
+    if (frame)
+      console.log('Player status', await frame.evaluate(() => document.body.innerText.slice(0, 320)));
+    assert.ok(result.frame?.startsWith('https://www.youtube-nocookie.com/'));
+  } else {
+    await new Promise((r) => setTimeout(r, 1400));
+    const b = await tab(390);
+    await b.goto(invite);
+    await b.click('.gate .primary');
+    await b.waitForSelector('.deck');
+    await b.click('.controls .primary');
+    await add(b, 'dQw4w9WgXcQ');
+    const timeline = async (p) => p.$eval('.timeline', (el) => Number(el.value));
+    await new Promise((r) => setTimeout(r, 550));
+    const times = await Promise.all([timeline(a), timeline(b)]);
+    assert.ok(times[0] > 1 && Math.abs(times[0] - times[1]) < 1);
+    const clocks = await Promise.all(
+      [a, b].map((p) => p.evaluate(() => window.fixturePlayer.getCurrentTime()))
+    );
+    assert.ok(Math.abs(clocks[0] - clocks[1]) < 1);
+    console.log('Late join · timeline seconds', times, 'simulated clocks', clocks);
+    await a.$eval('.timeline', (el) => {
+      el.value = 81;
+      el.dispatchEvent(new Event('change'));
+    });
+    await b.waitForFunction(() => +document.querySelector('.timeline').value >= 81);
+    await a.click('.round');
+    await b.waitForFunction(() => document.querySelector('.timeline').value >= 81);
+    await new Promise((r) => setTimeout(r, 700));
+    const paused = await timeline(b);
+    await new Promise((r) => setTimeout(r, 450));
+    assert.equal(paused, await timeline(b));
+    await a.click('.round');
+    await a.click('.controls .icon');
+    await b.waitForFunction(() => document.querySelector('.track').textContent.includes('dQw4'));
+    await b.setOfflineMode(true);
+    await new Promise((r) => setTimeout(r, 1200));
+    await b.setOfflineMode(false);
+    await a.$eval('.timeline', (el) => {
+      el.value = 47;
+      el.dispatchEvent(new Event('change'));
+    });
+    await b.waitForFunction(() => +document.querySelector('.timeline').value >= 47);
+    await a.evaluate(() => document.querySelectorAll('nav button')[6].click());
+    const src = await a.$eval('.copy input', (e) => e.value);
+    const overlay = await tab(640);
+    await overlay.goto(src);
+    await overlay.waitForSelector('.overlaybox');
+    await a.click('header .ghost');
+    await a.waitForFunction(() => document.documentElement.lang === 'en');
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS 9 pages x 2 widths, EN, PL, private guest, requests, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+    );
+  }
+} finally {
+  await browser?.close();
+  proxy.closeAllConnections();
+  proxy.close();
+  app.closeAllConnections();
+  app.close();
+}

@@ -1,3 +1,4 @@
+import {discordLive} from './live/discord.js';
 // Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
 // role changes, generic message logging, schedulers or administration IPC.
 import { Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits as P } from 'discord.js';
@@ -28,6 +29,7 @@ const client = new Client({
 
   allowedMentions: { parse: [] },
 });
+const live=discordLive(client);
 let mapping, control;
 const natural = createNatural({ store, guild: target, config: () => mapping });
 const host = {
@@ -47,6 +49,7 @@ async function stop(code) {
   if (stopping) return;
   stopping = true;
   ready = false;
+  live.close();
   natural.close();
   control?.close();
   await client.destroy();
@@ -99,6 +102,7 @@ async function register() {
         .join(', ')
     );
     ready = true;
+    live.start();
     console.log('COMMAND ONLY READY — no unsolicited channel posts');
   } catch (e) {
     console.error('Command registration failed:', e.code ?? e.message);
@@ -114,6 +118,7 @@ client.on(Events.GuildDelete, (g) => {
   }
 });
 client.on(Events.InteractionCreate, async (i) => {
+  if(ready&&!stopping&&await live.interaction(i).catch(()=>true))return;
   if (!ready || stopping || i.applicationId !== client.user.id || i.guildId !== target || !i.inCachedGuild())
     return;
   if (i.isButton() || i.isModalSubmit() || i.isStringSelectMenu()) {
@@ -126,7 +131,7 @@ client.on(Events.InteractionCreate, async (i) => {
   if (i.commandName === 'stream') await handleStream(i, host, store);
 });
 client.on(Events.MessageCreate, (m) => {
-  if (ready && !stopping) natural.message(m).catch(() => console.error('Natural response unavailable'));
+  if (ready && !stopping) live.message(m).then(handled=>handled||natural.message(m)).catch(() => console.error('Natural response unavailable'));
 });
 client.on(Events.MessageReactionAdd, (r, user) => {
   if (ready && !stopping) natural.reaction(r, user).catch(() => {});
