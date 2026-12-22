@@ -1,4 +1,4 @@
-import { songRequestPanel } from '../song-request.js';
+import { songRequestPanel, replySongRequest, songRequestError } from '../song-request.js';
 import { songRequestQuestion } from '../../web/natural.js';
 import { address } from '../../web/brain.js';
 import { communityGuild } from '../../web/genshin-channels.js';
@@ -217,6 +217,40 @@ export function discordLive(client, call = localCall) {
       return true;
     },
     async interaction(i) {
+      // The legacy viewer shortcut needs no configured room or queue IPC.
+      // All other LIVE commands remain bound to their configured channel.
+      if (
+        i.guildId === communityGuild &&
+        i.applicationId === client.user?.id &&
+        i.isChatInputCommand() &&
+        i.commandName === definition.name &&
+        i.options.getSubcommand(false) === 'song-request'
+      ) {
+        if (i.user?.bot || i.member?.isCommunicationDisabled?.()) {
+          await i.reply({ content: 'Nie można teraz użyć tej komendy.', flags: 64 });
+          return true;
+        }
+        try {
+          panelLimits.hit('u:' + i.user.id, 3, 30000);
+          panelLimits.hit('c:' + i.channelId, 8, 30000);
+        } catch {
+          await i.reply({ content: 'Panel był niedawno wyświetlany. Spróbuj za chwilę.', flags: 64 });
+          return true;
+        }
+        try {
+          await replySongRequest(
+            i,
+            (ch) =>
+              registry.accepts(i) &&
+              map.has(i.channelId) &&
+              allowed(ch) &&
+              ch.permissionsFor(ch.guild.members.me)?.has(P.EmbedLinks)
+          );
+        } catch (e) {
+          songRequestError(e);
+        }
+        return true;
+      }
       const c = map.get(i.channelId);
       if (
         !c ||

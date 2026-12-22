@@ -98,9 +98,13 @@ test('guild slash and exact text command send a public link panel without submit
     user: { id: user },
     reply: async (p) => outputs.push(p),
   };
-  assert.equal(await service.interaction({ ...base, commandId: 'unknown' }), false);
+  assert.equal(await service.interaction({ ...base, commandId: 'unknown' }), true);
+  assert.match(outputs.pop().content, /Odśwież/);
   assert.equal(await service.interaction({ ...base, guildId: other }), false);
-  assert.equal(await service.interaction({ ...base, channel: { permitted: false } }), false);
+  assert.equal(await service.interaction({ ...base, channel: { permitted: false } }), true);
+  const fallback = outputs.pop();
+  assert.equal(fallback.flags, 64);
+  assert.match(fallback.content, /song-request/);
   assert.equal(await service.interaction(base), true);
   assertPanel(outputs[0]);
   const msg = { ...base, id: 'm1', author: { id: other }, content: '!songrequest' };
@@ -111,7 +115,8 @@ test('guild slash and exact text command send a public link panel without submit
   assert.equal(outputs.length, 2);
   assertPanel(outputs[1]);
   service.forget();
-  assert.equal(await service.interaction(base), false);
+  assert.equal(await service.interaction(base), true);
+  assert.match(outputs.at(-1).content, /Odśwież/);
 });
 test('Brain returns the same link panel for everyone on its configured channel, with contextual continuity', async () => {
   const config = defaults();
@@ -203,4 +208,74 @@ test('Song Request channel intercepts a viewer question before plain-title searc
   assert.equal(calls.length, 1);
   assertPanel(outputs[0]);
   bridge.close();
+});
+
+test('slash is acknowledged even without a cached channel; a rejected embed falls back privately', async () => {
+  const { replySongRequest } = await import('../src/song-request.js');
+  const sent = [];
+  const i = {
+    reply: async (p) => {
+      sent.push(p);
+    },
+  };
+  await replySongRequest(i, () => {
+    throw Error('cache miss');
+  });
+  assert.equal(sent[0].flags, 64);
+  assert.match(sent[0].content, /song-request/);
+  assert.equal(sent[0].embeds, undefined);
+  let attempts = 0;
+  const rejected = {
+    reply: async (p) => {
+      if (++attempts === 1) throw Object.assign(Error('Missing permissions'), { code: 50013 });
+      sent.push(p);
+    },
+  };
+  await replySongRequest(rejected, () => true);
+  assert.equal(attempts, 2);
+  assert.equal(sent.at(-1).flags, 64);
+  await assert.rejects(
+    replySongRequest(
+      {
+        reply: async () => {
+          throw Object.assign(Error('expired'), { code: 10062 });
+        },
+      },
+      () => true
+    ),
+    /expired/
+  );
+});
+test('legacy viewer slash responds privately outside the configured channel without contacting queue', async () => {
+  const sent = [];
+  const bridge = discordLive({ user: { id: bot }, guilds: { cache: new Map() } }, async () => {
+    throw Error('no IPC expected');
+  });
+  assert.equal(
+    await bridge.interaction({
+      guildId: guild,
+      applicationId: bot,
+      channelId: channel,
+      user: { id: user },
+      isChatInputCommand: () => true,
+      commandName: 'malina-live',
+      options: { getSubcommand: () => 'song-request' },
+      reply: async (p) => sent.push(p),
+    }),
+    true
+  );
+  assert.equal(sent[0].flags, 64);
+  assert.match(sent[0].content, /song-request/);
+  bridge.close();
+});
+test('real discord.js message serialization produces valid link button and embed', async () => {
+  const { Client, MessagePayload, ChatInputCommandInteraction } = await import('discord.js');
+  const client = new Client({ intents: [] });
+  // Serialize through the library itself; no login, REST or gateway traffic.
+  const target = { client };
+  const payload = MessagePayload.create(target, songRequestPanel()).resolveBody().body;
+  assert.equal(payload.components[0].components[0].style, 5);
+  assert.equal(payload.components[0].components[0].url, url);
+  assert.equal(payload.embeds[0].title, '🎵 Malina LIVE • Song Request');
+  await client.destroy();
 });

@@ -34,6 +34,34 @@ export function songRequestPanel() {
     ],
   };
 }
+// Slash responses are not ordinary channel messages. Even if a public
+// embed is unavailable, acknowledge the user's request privately. Never
+// change channel permissions or send a message elsewhere.
+export async function replySongRequest(i, allowed) {
+  let publicCard = false;
+  try {
+    publicCard = !!allowed(i.channel);
+  } catch {}
+  const privateLink = {
+    content: 'Song Request: ' + songRequestUrl,
+    flags: 64,
+    allowedMentions: { parse: [] },
+    components: songRequestPanel().components,
+  };
+  try {
+    await i.reply(publicCard ? songRequestPanel() : privateLink);
+  } catch (e) {
+    // Do not retry expired or already acknowledged interactions. Retry only
+    // definite rejection before acknowledgement, without embeds.
+    if (publicCard && !i.replied && !i.deferred && [50001, 50013, 50035].includes(Number(e?.code))) {
+      await i.reply(privateLink);
+    } else throw e;
+  }
+}
+export function songRequestError(e) {
+  const code = Number(e?.code);
+  console.warn('Song Request interaction failed:', Number.isInteger(code) ? code : 'internal');
+}
 // One explicitly requested, read-only guild command. No permissions changes,
 // no access to the studio, no requests submitted on behalf of the viewer.
 export function songRequestGateway({ guild, allowed }) {
@@ -55,22 +83,41 @@ export function songRequestGateway({ guild, allowed }) {
       registry.forget(guild);
     },
     async interaction(i) {
+      const application = i.client?.user?.id ?? i.guild?.client?.user?.id;
       if (
-        !permitted(i) ||
-        !i.inCachedGuild() ||
+        guild !== communityGuild ||
+        i.guildId !== guild ||
+        !application ||
+        i.applicationId !== application ||
         !i.isChatInputCommand() ||
-        !registry.accepts(i) ||
-        i.user.bot ||
-        i.member?.isCommunicationDisabled?.()
+        i.commandName !== songRequestCommand.name
       )
         return false;
+      // This is our own explicit viewer command. All branches acknowledge it,
+      // including a stale registration or an uncached channel.
+      if (!registry.accepts(i) && i.inCachedGuild()) {
+        await i.reply({
+          content: 'Odśwież listę komend i wybierz /songrequest ponownie. Strona: ' + songRequestUrl,
+          flags: 64,
+          allowedMentions: { parse: [] },
+        });
+        return true;
+      }
+      if (i.user?.bot || i.member?.isCommunicationDisabled?.()) {
+        await i.reply({ content: 'Nie można teraz użyć tej komendy.', flags: 64 });
+        return true;
+      }
       try {
         limit(i.user.id, i.channelId);
       } catch {
-        await i.reply({ content: 'Panel był niedawno wyświetlany. Spróbuj za chwilę.', flags: 64 });
+        await i.reply({
+          content: 'Panel był niedawno wyświetlany. Strona: ' + songRequestUrl,
+          flags: 64,
+          allowedMentions: { parse: [] },
+        });
         return true;
       }
-      await i.reply(songRequestPanel());
+      await replySongRequest(i, allowed);
       return true;
     },
     async message(m) {

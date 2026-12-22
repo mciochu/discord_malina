@@ -1,4 +1,4 @@
-import { songRequestGateway, songRequestCommand } from './song-request.js';
+import { songRequestGateway, songRequestCommand, songRequestError } from './song-request.js';
 import { communityGuild } from '../web/genshin-channels.js';
 import { discordLive } from './live/discord.js';
 // Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
@@ -135,7 +135,15 @@ client.on(Events.GuildDelete, (g) => {
   }
 });
 client.on(Events.InteractionCreate, async (i) => {
-  if (ready && !stopping && (await songRequest.interaction(i).catch(() => true))) return;
+  if (
+    ready &&
+    !stopping &&
+    (await songRequest.interaction(i).catch((e) => {
+      songRequestError(e);
+      return true;
+    }))
+  )
+    return;
   if (ready && !stopping && (await live.interaction(i).catch(() => true))) return;
   if (!ready || stopping || i.applicationId !== client.user.id || i.guildId !== target || !i.inCachedGuild())
     return;
