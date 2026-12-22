@@ -269,6 +269,29 @@ function metrics() {
     list.replaceChildren(
       ...Object.entries(state.stats).map(([k, v]) => node('div', 'statline', L(k), node('b', '', v)))
     );
+  const euler = document.querySelector('#euler');
+  if (euler && c.euler) {
+    const periods = [
+      t('Ostatnia minuta', 'Last minute'),
+      t('Ostatnia godzina', 'Last hour'),
+      t('Ostatnie 24 godziny', 'Last 24 hours'),
+    ];
+    euler.replaceChildren(
+      ...periods.map((title, i) =>
+        node('div', 'statline', title, node('b', '', c.euler.usage[i] + ' / ' + c.euler.caps[i]))
+      )
+    );
+    if (c.euler.next > Date.now())
+      euler.append(
+        p(
+          t('Nowe połączenia od ', 'New connections from ') +
+            new Date(c.euler.next).toLocaleString(language === 'en' ? 'en-GB' : 'pl-PL')
+        )
+      );
+  }
+  const retry = document.querySelector('#tiktok-retry');
+  if (retry)
+    retry.disabled = ['connected', 'checking', 'connecting'].includes(c.state) || c.euler?.next > Date.now();
   const logs = document.querySelector('#logs');
   if (logs) logs.replaceChildren(...state.diag.map((d) => node('div', 'statline', L(d.code), moment(d.at))));
 }
@@ -338,7 +361,12 @@ function chatBox(compact) {
       compact ? button(t('Otwórz', 'Open'), () => navigate('chat'), 'ghost') : slot('health', 'row')
     ),
     slot('chat', 'messages' + (compact ? ' compact' : '')),
-    !compact && state.config.monitor && button(t('Połącz ponownie', 'Reconnect'), () => act('retry'))
+    !compact &&
+      state.config.monitor &&
+      Object.assign(
+        button(t('Połącz ponownie', 'Reconnect'), () => act('retry')),
+        { id: 'tiktok-retry' }
+      )
   );
 }
 function chatRows() {
@@ -769,6 +797,16 @@ function stats() {
     'div',
     'stack',
     slot('metrics', 'metrics'),
+    box(
+      title('Euler Stream'),
+      slot('euler'),
+      p(
+        t(
+          'Próby połączenia z tego VPS na wspólnym kluczu i limity ochronne Maliny. Komentarze i zamówienia nie zwiększają licznika. Dostawca może uwzględniać też inne aplikacje.',
+          'Connection attempts from this VPS using the same key and local safeguards. Comments and requests do not increase the count. The provider may also count other apps.'
+        )
+      )
+    ),
     box(title(L('stats')), slot('stats')),
     box(title(t('Diagnostyka', 'Diagnostics')), slot('logs'))
   );

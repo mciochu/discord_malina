@@ -153,6 +153,7 @@ try {
         innerWidth,
       ]);
       assert.ok(info[1] <= info[2] + 1, JSON.stringify(info));
+      if (i===7) assert.deepEqual(await p.$$eval('#euler b',els=>els.map(el=>el.textContent)),['0 / 3','0 / 12','0 / 48']);
     }
   }
   await layouts(a);

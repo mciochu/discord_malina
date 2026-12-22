@@ -1,3 +1,4 @@
+import { quotaStore } from './quota.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createCipheriv, createDecipheriv, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
@@ -31,6 +32,7 @@ export function store(path = ':memory:') {
   const get = db.prepare('SELECT data FROM vault WHERE id=?');
   const put = db.prepare('INSERT OR REPLACE INTO vault VALUES(?,?)');
   return {
+    quota: quotaStore(db, key),
     rooms: db
       .prepare('SELECT body FROM rooms')
       .all()

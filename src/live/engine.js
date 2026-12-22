@@ -61,7 +61,11 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
   function api(r) {
     const id = r.guild + ':' + r.config.region;
     if (services.size >= 24 && !services.has(id)) services.delete(services.keys().next().value);
-    if (!services.has(id)) services.set(id, catalog(key(r.guild, 'youtube'), r.config.region));
+    if (!services.has(id))
+      services.set(
+        id,
+        catalog(key(r.guild, 'youtube'), r.config.region, fetch, db.quota.searches(r.guild, r.config.region))
+      );
     return services.get(id);
   }
   function room(id, guild) {
@@ -134,12 +138,13 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
       history: r.history.slice(0, 50),
       lists: r.lists.map((l) => ({ id: l.id, name: l.name, count: l.tracks.length })),
       stats: r.stats,
-      connection: diagnostic(d),
+      connection: diagnostic(d, r),
       diag: d.diag,
     };
   }
-  function diagnostic(d) {
+  function diagnostic(d, r) {
     return {
+      euler: db.quota.euler(key(r.guild, 'euler'), now).snapshot(),
       state: d.state,
       delay: d.delay,
       probe: d.probe,
@@ -277,9 +282,11 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
     d.stop?.();
     Object.assign(d, { state: 'off', next: 0, delay: null, viewers: 0, connectedAt: 0, probe: null });
     if (!r.config.monitor) return;
+    const credential = key(r.guild, 'euler');
     d.stop = provider({
       profile: r.config.profile,
-      key: key(r.guild, 'euler'),
+      key: credential,
+      budget: db.quota.euler(credential, now),
       receive: (e) => ingest(r, e),
       status: (s) => {
         if (closed) return;
@@ -308,12 +315,14 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
       d = rt.get(r.id);
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
     if (b.op === 'retry') {
+      if (['checking', 'connecting', 'connected'].includes(d.state)) return {};
       limits.hit('retry:' + r.id, 2);
       connect(r);
       return {};
     }
     if (b.op === 'keys') {
       limits.hit('keys:' + guild, 10);
+      const previousEuler = key(guild, 'euler');
       for (const k of ['youtube', 'euler'])
         if (b[k] !== undefined) {
           check(typeof b[k] === 'string' && (!b[k] || /^[\x21-\x7e]{12,256}$/.test(b[k])));
@@ -328,7 +337,7 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
         }
       services.clear();
       for (const other of rooms.filter((x) => x.guild === guild)) {
-        if (b.euler !== undefined) connect(other);
+        if (b.euler !== undefined && key(guild, 'euler') !== previousEuler) connect(other);
         send(other, 'state');
       }
       return {};
@@ -411,8 +420,12 @@ export function engine({ path, provider = watch, catalog = youtube, origin, now 
         send(r, 'state');
         d.dirty = false;
       }
+      if (d.listeners.size && now() - (d.lastUsage || 0) > 60000) {
+        d.lastUsage = now();
+        d.metrics = true;
+      }
       if (d.metrics && now() - (d.last || 0) > 2000) {
-        send(r, 'metrics', { connection: diagnostic(d), stats: r.stats, diag: d.diag });
+        send(r, 'metrics', { connection: diagnostic(d, r), stats: r.stats, diag: d.diag });
         d.metrics = false;
         d.last = now();
       }

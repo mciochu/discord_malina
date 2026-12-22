@@ -69,13 +69,15 @@ export function metadata(v, region) {
       checked: Date.now(),
     };
 }
-export function youtube(key, region = 'PL', request = fetch) {
+export function youtube(key, region = 'PL', request = fetch, searches) {
   const cache = new Map();
+  let searchPauseUntil = 0;
   async function api(endpoint, params) {
     check(key, 'key');
     const url = 'https://www.googleapis.com/youtube/v3/' + endpoint + '?' + new URLSearchParams(params);
     const old = cache.get(url);
     if (old?.until > Date.now()) return old.pending;
+    if (endpoint === 'search') check(Date.now() >= searchPauseUntil, 'quota');
     const pending = (async () => {
       const res = await request(url, {
         headers: { 'X-Goog-Api-Key': key },
@@ -84,6 +86,9 @@ export function youtube(key, region = 'PL', request = fetch) {
       });
       if (!res.ok) {
         const reason = (await res.json().catch(() => ({})))?.error?.errors?.[0]?.reason || '';
+        if (endpoint === 'search' && (res.status === 429 || /quota|limit/i.test(reason))) {
+          searchPauseUntil = Date.now() + (/quota|dailyLimit/i.test(reason) ? 900000 : 60000);
+        }
         check(
           false,
           res.status === 429 || /quota|limit/i.test(reason)
@@ -122,22 +127,25 @@ export function youtube(key, region = 'PL', request = fetch) {
     videos,
     async lookup(input) {
       const id = identify(input);
-      const ids = id
-        ? [id]
-        : (
-            await api('search', {
-              part: 'snippet',
-              type: 'video',
-              videoEmbeddable: 'true',
-              videoSyndicated: 'true',
-              q: input.trim(),
-              regionCode: region,
-              maxResults: 5,
-              fields: 'items(id/videoId)',
-            })
-          ).items
-            .map((i) => i.id.videoId)
-            .filter((x) => video.test(x));
+      const query = id ? null : input.trim().replace(/\s+/gu, ' ').normalize('NFC').toLowerCase();
+      let ids = id ? [id] : searches?.get(query);
+      if (!ids) {
+        ids = (
+          await api('search', {
+            part: 'snippet',
+            type: 'video',
+            videoEmbeddable: 'true',
+            videoSyndicated: 'true',
+            q: query,
+            regionCode: region,
+            maxResults: 5,
+            fields: 'items(id/videoId)',
+          })
+        ).items
+          .map((i) => i.id.videoId)
+          .filter((x) => video.test(x));
+        searches?.set(query, ids);
+      }
       check(ids.length, 'unavailable');
       const [item] = await videos(ids);
       check(item, 'unavailable');
