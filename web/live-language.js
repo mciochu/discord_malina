@@ -23,7 +23,7 @@ export function label(k) {
     links: ['Przyjmuj same linki', 'Accept direct links'],
     plain: ['Przyjmuj same tytuły', 'Accept plain titles'],
     commands: ['Komendy', 'Commands'],
-    maxSeconds: ['Limit czasu (sekundy)', 'Max duration (seconds)'],
+    maxSeconds: ['Limit długości dla widzów (sekundy)', 'Viewer duration limit (seconds)'],
     maxQueue: ['Długość kolejki', 'Queue limit'],
     maxUser: ['Oczekujące utwory na osobę', 'Waiting songs per person'],
     cooldown: ['Odstęp (sekundy)', 'Cooldown (seconds)'],

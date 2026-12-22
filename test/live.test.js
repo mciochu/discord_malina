@@ -707,7 +707,11 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
         searchOnly: false,
       };
     },
-    liveOptions: { ...opts, publicGuild: guild },
+    liveOptions: {
+      ...opts,
+      publicGuild: guild,
+      catalog: () => ({ lookup: async (q) => ({ ...song(q), duration: q === 'longSong001' ? 3600 : 90 }) }),
+    },
     oauth: {
       ready: () => true,
       authorize: (s) => s,
@@ -731,6 +735,7 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
     },
     bot: async ({ op, actor }) => {
       if (op === 'guilds') return { ids: [guild], clientId };
+      if (!members || actor === identities.viewer) throw Error('denied');
       assert.ok(
         [identities.owner, identities.host, identities.admin].includes(actor),
         'moderator must not call privileged bot view'
@@ -867,6 +872,28 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal((await run(mod, 'clearQueue', { ids })).body.cleared, 1);
   assert.equal((await state(owner)).body.current.id, queued.current.id);
   assert.equal((await state(owner)).body.queue.length, 0);
+  // The viewer API derives the duration privilege from fresh guild authorization,
+  // not from supplied actor, guild, admin, or longTracks fields.
+  const pub = '/api/live/public',
+    q = 'longSong001';
+  const attempt = {
+    op: 'request',
+    q,
+    admin: true,
+    longTracks: true,
+    actor: identities.admin,
+    guild: '000000000000000000',
+  };
+  assert.equal((await call(pub, attempt, viewer)).body.error, 'long');
+  assert.equal((await call(pub, { op: 'request', q }, admin)).body.position, 1);
+  assert.equal((await run(admin, 'init')).status, 403);
+  const longQueued = (await state(owner)).body.queue;
+  assert.equal(longQueued.at(-1).duration, 3600);
+  assert.equal((await run(owner, 'skip', { id: queued.current.id })).status, 200);
+  assert.equal((await state(owner)).body.current.video, q);
+  members = false;
+  assert.equal((await call(pub, { op: 'request', q }, admin)).body.error, 'long');
+  members = true;
   const current = (await state(owner)).body;
   assert.equal(
     (await run(owner, 'settings', { version: current.version, config: { moderators: [] } })).status,

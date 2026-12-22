@@ -328,7 +328,11 @@ function refresh() {
       : !publicPage
         ? ''
         : [
-            t('Długość do ', 'Duration up to ') + clock(state.maxSeconds),
+            t('Limit widzów: ', 'Viewer limit: ') + clock(state.maxSeconds),
+            t(
+              'Administratorzy Discorda bez limitu długości',
+              'Discord administrators exempt from duration limit'
+            ),
             t('Limit na osobę ', 'Per person ') + state.maxUser,
             state.cooldown && t('Odstęp ', 'Cooldown ') + state.cooldown + ' s',
             state.approval && L('pending'),

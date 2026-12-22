@@ -75,7 +75,15 @@ function redirect(res, url) {
 export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = botCall, sessionPath = ':memory:', preview=true, mapping=requestMapping, members=requestMembers, lookup=profileLookup, draftPath=':memory:', relayKey=process.env.MALINA_STREAM_KEY, relayGuild=process.env.MALINA_STREAM_GUILD }) {
   requireThat(new URL(origin).origin === origin && origin.startsWith('https://') && snowflake(clientId));
   const host = new URL(origin).host;
-  const live=liveService({origin,...liveOptions,members});
+  // A read-only view is already guarded by a fresh Discord administrator check
+  // in the bot process. Do not grant studio access, broaden OAuth scopes, or return
+  // this view to listeners; only use its success to authorize the duration exception.
+  const canRequestLong=async(guild,actor)=>{
+    requireThat(snowflake(guild)&&snowflake(actor),403);
+    const view=await bot({op:'view',guild,actor});
+    return view?.id===guild;
+  };
+  const live=liveService({origin,...liveOptions,members,canRequestLong});
   const storage=preview?drafts(draftPath):null;
   const samples=[];
   const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};

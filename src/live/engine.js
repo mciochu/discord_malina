@@ -29,7 +29,7 @@ import { watch } from './tiktok.js';
 import { chatArchive } from './chat-log.js';
 const clean = (t) => {
   if (!t) return null;
-  const { owner, ...data } = t;
+  const { owner, durationExempt, ...data } = t;
   return data;
 };
 // Public viewers see only the saved display name, never the account key or private playlist name.
@@ -68,6 +68,7 @@ export function engine({
   publicGuild = communityGuild,
   now = Date.now,
   chatLogDir,
+  canRequestLong = async () => false,
 } = {}) {
   const db = store(path),
     rooms = db.rooms,
@@ -374,6 +375,17 @@ export function engine({
       let track;
       try {
         track = await api(r).lookup(b.q);
+        // Public OAuth sessions only identify a Discord account. Check the actual guild
+        // administrator permission through the trusted bot IPC, only for over-limit songs.
+        if (
+          track.duration > r.config.maxSeconds &&
+          a.source === 'web' &&
+          a.admin !== true &&
+          a.longTracks !== true
+        ) {
+          const verified = await canRequestLong(r.guild, a.id).catch(() => false);
+          a = { ...a, longTracks: verified === true };
+        }
       } finally {
         d.waiting--;
       }
@@ -845,6 +857,7 @@ export function engine({
       id: b.user,
       name: b.name,
       source: 'discord',
+      longTracks: b.admin === true || b.owner === true,
       mod: b.owner === true || c.hosts.includes(b.user) || c.moderators.includes(b.user),
     };
     source(r, a);

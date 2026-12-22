@@ -176,8 +176,11 @@ export const position = (r, now = Date.now()) =>
   r.current
     ? Math.min(r.current.duration, r.offset + (r.playing ? Math.max(0, now - r.anchor) / 1000 : 0))
     : 0;
-export function allowedSong(c, t) {
-  check(t.duration <= c.maxSeconds, 'long');
+export function allowedSong(c, t, durationExempt = false) {
+  check(
+    Number.isFinite(t.duration) && t.duration > 0 && (durationExempt || t.duration <= c.maxSeconds),
+    'long'
+  );
   check(
     !c.blockSongs.includes(t.video.toLowerCase()) &&
       !c.blockChannels.some((k) => k === t.channel.toLowerCase() || k === t.artist.toLowerCase()),
@@ -240,12 +243,13 @@ export function permit(r, a, now) {
 export function enqueue(r, track, a, now = Date.now()) {
   permit(r, a, now);
   const c = r.config;
-  allowedSong(c, track);
+  const durationExempt = track.duration > c.maxSeconds && (a.admin === true || a.longTracks === true);
+  allowedSong(c, track, durationExempt);
   // A repeat of the current track is a new entry. Only the host can stack identical requests.
   if (c.duplicates && !staffRequest(a))
     check(![...r.queue, ...r.pending].some((t) => t.video === track.video), 'duplicate');
   const owner = a.source + ':' + a.id;
-  const song = { ...track, id: randomUUID(), name: a.name, owner, source: a.source };
+  const song = { ...track, id: randomUUID(), name: a.name, owner, source: a.source, durationExempt };
   const pending = c.approval && !staffRequest(a);
   r[pending ? 'pending' : 'queue'].push(song);
   r.stats[a.source]++;
@@ -258,7 +262,7 @@ function select(r) {
   while (r.queue.length) {
     const t = r.queue.shift();
     try {
-      allowedSong(r.config, t);
+      allowedSong(r.config, t, t.durationExempt === true);
       if (!blockedUser(r.config, t.owner, t.name)) return t;
     } catch {}
   }
@@ -340,7 +344,7 @@ export function control(r, b, a, now = Date.now()) {
       break;
     case 'approve': {
       const t = take(r.pending, id);
-      allowedSong(r.config, t);
+      allowedSong(r.config, t, t.durationExempt === true);
       check(!blockedUser(r.config, t.owner, t.name), 'blocked');
       r.queue.push(t);
       if (!r.current) advance(r, now);

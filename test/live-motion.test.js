@@ -386,3 +386,46 @@ test('public current and queue show saved requester display names but no account
   });
   assert.equal(s.state(r, 'public').queue.at(-1).name, '');
 });
+
+test('Discord administrator duration exception survives approval, next track and restart without granting controls', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malina-long-')),
+    path = join(dir, 'live.sqlite');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const s = engine({ path, catalog, provider: () => () => {} });
+  let closed = false;
+  t.after(() => {
+    if (!closed) s.close();
+  });
+  const r = s.create(guild, 'Studio');
+  const configure = (cfg) =>
+    s.admin(
+      guild,
+      { op: 'settings', room: r.id, version: r.version, config: cfg },
+      owner,
+      [{ id: channel }],
+      () => true
+    );
+  await configure({ maxSeconds: 60, discord: true, channel, tiktok: true, cooldown: 0, approval: true });
+  await assert.rejects(s.act(r, { op: 'request', q: 'spoof', admin: true, longTracks: true }, web), /long/);
+  await assert.rejects(s.act(r, { op: 'request', q: 'tiktok' }, { ...tiktok, mod: true }), /long/);
+  const b = { room: r.id, channel, user: web.id, name: 'Viewer', op: 'request', q: 'dc' };
+  await assert.rejects(s.discord(guild, b), /long/);
+  const host = await s.act(r, { op: 'request', q: 'host' }, owner);
+  assert.equal(r.current.id, host.song.id);
+  const allowed = await s.discord(guild, { ...b, admin: true });
+  assert.equal(allowed.pending, true);
+  await s.act(r, { op: 'approve', id: allowed.song.id }, owner);
+  assert.equal(r.queue[0].durationExempt, true);
+  await assert.rejects(s.discord(guild, { ...b, admin: true, op: 'pause', id: r.current.id }), /denied/);
+  assert.equal(s.state(r, 'public').queue[0].durationExempt, undefined);
+  assert.equal(s.state(r, 'queue').queue[0].durationExempt, undefined);
+  await configure({ blockSongs: ['blocked'] });
+  await assert.rejects(s.discord(guild, { ...b, admin: true, q: 'blocked' }), /blocked/);
+  s.close();
+  closed = true;
+  const restarted = engine({ path, catalog, provider: () => () => {} });
+  t.after(() => restarted.close());
+  const restored = restarted.room(r.id, guild);
+  await restarted.act(restored, { op: 'skip', id: restored.current.id }, owner);
+  assert.equal(restored.current.id, allowed.song.id);
+});
