@@ -16,15 +16,12 @@
     query.id = path[4];
     query.token = path[5];
     if (/green/.test(path[6])) query.bg = 'green';
-    if (/test/.test(path[6])) query.test = '1';
   }
   var compat = path[2] === 'tiktok' || query.mode === 'tiktok';
   var kind = ['now', 'queue', 'alert', 'chat'].indexOf(query.kind) >= 0 ? query.kind : 'now';
   var room = query.id || '',
     token = query.token || location.hash.slice(1);
-  var test = query.test === '1',
-    root = document.getElementById('root'),
-    status = document.getElementById('status');
+  var root = document.getElementById('root');
   var state = null,
     transport = '',
     message = '',
@@ -34,17 +31,6 @@
     alertTimer,
     stopped = false,
     retryAt = 0;
-  var demo = { title: 'Malina LIVE • Test Overlay', artist: 'Demo', name: 'Malina', duration: 180 };
-  var clearDemo,
-    start = Date.now(),
-    heartbeat;
-  function progress() {
-    var bar = document.getElementById('progress');
-    if (!bar) return;
-    var sec = (Date.now() - start) / 1000;
-    bar.style.width = (100 * ((sec + 42) % 180)) / 180 + '%';
-    document.getElementById('elapsed').textContent = clock((sec + 42) % 180) + ' / 3:00';
-  }
   var payload = { room: room, token: token, kind: kind, op: 'snapshot' };
   if (query.bg === 'green') document.body.className = 'green';
   if (compat) document.body.className += ' compat';
@@ -52,7 +38,7 @@
     var box = root.firstChild;
     if (!box) return;
     var width = window.innerWidth,
-      height = window.innerHeight - (test ? status.offsetHeight + 6 : 0);
+      height = window.innerHeight;
     box.style.width = Math.max(360, width) + 'px';
     box.style.transform =
       'scale(' + Math.min(1, width / box.offsetWidth, Math.max(12, height) / box.offsetHeight) + ')';
@@ -66,21 +52,6 @@
   function report(msg) {
     message = msg;
     root.setAttribute('data-connection', msg === 'Connected' ? transport : msg);
-    status.hidden = !test;
-    if (test)
-      status.textContent =
-        'TEST • Malina LIVE | ' +
-        (compat ? 'TikTok' : 'OBS') +
-        ' | ' +
-        kind +
-        ' | ' +
-        msg +
-        ' | ' +
-        (transport || 'no transport') +
-        ' | ' +
-        window.innerWidth +
-        ' × ' +
-        window.innerHeight;
     fit();
   }
   window.addEventListener('resize', function () {
@@ -92,7 +63,6 @@
   }
   function draw() {
     clearTimeout(alertTimer);
-    clearInterval(heartbeat);
     var s = state || {},
       pl = s.lang === 'pl';
     var labels = pl
@@ -110,7 +80,6 @@
             : s.current
               ? [s.current]
               : [];
-    if (test) items = kind === 'chat' ? [{ name: 'Viewer', text: 'Overlay is visible!' }] : [demo];
     root.textContent = '';
     if (!items.length && compat && kind !== 'alert' && state) {
       items = [
@@ -160,28 +129,13 @@
         details.appendChild(el('span', '', (item.artist || '') + (item.name ? ' · ' + item.name : '')));
         row.appendChild(details);
         var duration = el('span', 'duration', clock(item.duration));
-        var simulate = (s.demo || test) && kind === 'now';
-        if (simulate) duration.id = 'elapsed';
         row.appendChild(duration);
         box.appendChild(row);
-        if (simulate) {
-          var track = el('div', 'track'),
-            bar = el('div', 'bar');
-          bar.id = 'progress';
-          bar.style.backgroundColor = color;
-          track.appendChild(bar);
-          box.appendChild(track);
-        }
       }
     });
     root.appendChild(box);
-    clearInterval(heartbeat);
-    if (document.getElementById('progress')) {
-      progress();
-      heartbeat = setInterval(progress, 500);
-    }
     fit();
-    if (kind === 'alert' && !test && !s.demo && s.alert) {
+    if (kind === 'alert' && s.alert) {
       alertTimer = setTimeout(
         function () {
           root.textContent = '';
@@ -191,28 +145,16 @@
     }
   }
   function receive(event) {
-    if (event.type === 'alert' && state && kind === 'alert' && !state.demo) {
+    if (event.type === 'alert' && state && kind === 'alert') {
       state.server = Date.now();
       state.alert = { song: event.data, at: state.server };
       draw();
     }
     if (event.type === 'state') {
-      clearTimeout(clearDemo);
       state = event.data;
-      if (state.demo && !test) {
-        clearDemo = setTimeout(
-          function () {
-            if (state && state.demo) {
-              state = null;
-              draw();
-            }
-          },
-          Math.max(0, state.demoUntil - state.server) + 250
-        );
-      }
       draw();
       report('Connected');
-    } else if (event.type === 'chat' && state && kind === 'chat' && !state.demo) {
+    } else if (event.type === 'chat' && state && kind === 'chat') {
       state.chat = event.data.length ? (state.chat || []).concat(event.data).slice(-6) : [];
       draw();
     }
@@ -303,9 +245,7 @@
     }
   }
   if (!/^[\w-]{36}$/.test(room) || !/^[\w-]{43}$/.test(token)) {
-    test = true;
-    draw();
-    report(!room && !token ? 'Demo only – no live connection' : 'Missing link');
+    root.textContent = '';
     return;
   }
   draw();
@@ -314,8 +254,6 @@
     stopped = true;
     clearTimeout(retry);
     clearTimeout(pollTimer);
-    clearTimeout(clearDemo);
-    clearInterval(heartbeat);
     clearTimeout(alertTimer);
     if (socket) socket.close();
   });

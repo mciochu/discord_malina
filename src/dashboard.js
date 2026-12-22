@@ -129,6 +129,8 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
         limits.hit((asset ? 'asset:' : 'ip:') + ip, 140);
         if ((get || head) && (path === '/song-request/' || (path === '/listen' && !url.searchParams.get('id'))))
           return redirect(res, '/song-request');
+        if (path === '/overlay' || path.startsWith('/overlay/'))
+          requireThat(liveAsset(path) && !url.searchParams.has('test'), 404);
         if ((get || head) && liveAsset(path)) return await serve(req,res,path,headers);
         requireThat(get || post || (head && assets.has(path)), 405);
         if ((get || head) && assets.has(path)) {

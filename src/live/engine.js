@@ -144,22 +144,6 @@ export function engine({
       server: now(),
       lang: c.lang,
     };
-    if (d.testUntil > now() && ['chat', 'now', 'queue', 'alert'].includes(kind)) {
-      const song = { title: 'Malina LIVE • Test Overlay', artist: 'Demo', name: 'Malina', duration: 180 };
-      return {
-        lang: c.lang,
-        color: c.color,
-        scale: c.scale,
-        opacity: c.opacity,
-        server: now(),
-        demo: true,
-        demoUntil: d.testUntil,
-        current: song,
-        queue: [song],
-        alert: { song, at: now() },
-        chat: [{ name: 'Malina', text: 'Test Overlay • OK' }],
-      };
-    }
     if (kind === 'chat')
       return { lang: c.lang, chat: d.chat.slice(-6), color: c.color, scale: c.scale, opacity: c.opacity };
     if (kind === 'queue' || kind === 'now' || kind === 'alert')
@@ -219,6 +203,8 @@ export function engine({
     return {
       euler: db.quota.euler(key(r.guild, 'euler'), now).snapshot(),
       state: d.state,
+      live: d.live ?? null,
+      checkedAt: d.checkedAt || 0,
       delay: d.delay,
       probe: d.probe,
       next: d.next,
@@ -351,20 +337,49 @@ export function engine({
       });
     } catch {}
   }
+  function disconnect(r) {
+    const d = rt.get(r.id);
+    const stop = d.stop;
+    d.session = null;
+    d.stop = null;
+    Object.assign(d, {
+      state: 'off',
+      live: null,
+      checkedAt: 0,
+      next: 0,
+      delay: null,
+      viewers: 0,
+      connectedAt: 0,
+      probe: null,
+      announce: 0,
+    });
+    stop?.();
+  }
   function connect(r) {
     const d = rt.get(r.id);
-    d.stop?.();
-    Object.assign(d, { state: 'off', next: 0, delay: null, viewers: 0, connectedAt: 0, probe: null });
-    if (!r.config.monitor) return;
+    disconnect(r);
+    const session = (d.session = {});
+    const active = () => !closed && d.session === session;
     const credential = key(r.guild, 'euler');
     d.stop = provider({
       profile: r.config.profile,
       key: credential,
       budget: db.quota.euler(credential, now),
-      receive: (e) => ingest(r, e),
+      receive: (e) => {
+        if (active() && d.state === 'connected') ingest(r, e);
+      },
       status: (s) => {
-        if (closed) return;
+        if (!active()) return;
         Object.assign(d, { next: 0 }, s);
+        if (s.state !== 'checking') d.checkedAt = now();
+        if (!['checking', 'connecting', 'connected'].includes(s.state)) {
+          d.session = null;
+          d.viewers = 0;
+          d.delay = null;
+          d.connectedAt = 0;
+          d.announce = 0;
+          if (s.state === 'lost') d.live = null;
+        }
         log(r, s.state);
         if (s.state === 'connected' && s.broadcast && r.lastBroadcast !== s.broadcast) {
           commit(r, () => {
@@ -384,15 +399,23 @@ export function engine({
     check(b.op !== 'new', 'denied');
     const r = room(b.room, guild),
       d = rt.get(r.id);
-    if (b.op === 'testOverlay') {
-      d.testUntil = now() + 12000;
-      send(r, 'state');
-      return { ok: true };
-    }
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
-    if (b.op === 'retry') {
-      if (['checking', 'connecting', 'connected'].includes(d.state)) return {};
-      limits.hit('retry:' + r.id, 2);
+    if (b.op === 'disconnectChat') {
+      disconnect(r);
+      send(r, 'state');
+      return {};
+    }
+    if (b.op === 'connectChat') {
+      if (d.session) return {};
+      check(r.config.profile, 'invalid');
+      check(
+        !rooms.some(
+          (x) =>
+            x !== r && x.guild === r.guild && x.config.profile === r.config.profile && rt.get(x.id).session
+        ),
+        'conflict'
+      );
+      limits.hit('connectChat:' + r.id, 4);
       connect(r);
       return {};
     }
@@ -413,7 +436,7 @@ export function engine({
         }
       services.clear();
       for (const other of rooms.filter((x) => x.guild === guild)) {
-        if (b.euler !== undefined && key(guild, 'euler') !== previousEuler) connect(other);
+        if (b.euler !== undefined && key(guild, 'euler') !== previousEuler) disconnect(other);
         send(other, 'state');
       }
       return {};
@@ -423,8 +446,7 @@ export function engine({
       const pass = b.code === undefined ? r.pass : b.code === '' ? '' : await password(b.code);
       check(valid() && r.version === b.version, 'stale');
       settings(r, c, channels, rooms);
-      const reset = c.profile !== r.config.profile,
-        reconnect = reset || c.monitor !== r.config.monitor;
+      const reset = c.profile !== r.config.profile;
       commit(r, () => {
         if (reset) {
           r.lastBroadcast = '';
@@ -449,7 +471,7 @@ export function engine({
         send(r, 'chat', []);
       }
       if (!c.discord || !c.notice || reset) d.announce = 0;
-      if (reconnect) connect(r);
+      if (reset) disconnect(r);
       record(r);
       return {};
     }
@@ -492,10 +514,6 @@ export function engine({
         commit(r, () => tick(r, now()));
         d.dirty = true;
       }
-      if (d.testUntil && d.testUntil <= now()) {
-        d.testUntil = 0;
-        d.dirty = true;
-      }
       if (d.dirty) {
         send(r, 'state');
         d.dirty = false;
@@ -522,8 +540,9 @@ export function engine({
     }
   }
   for (const r of rooms) {
+    // Old saved monitoring preferences never start TikTok after a restart.
+    delete r.config.monitor;
     rt.set(r.id, runtime());
-    connect(r);
   }
   pulse();
   const timer = setInterval(() => {

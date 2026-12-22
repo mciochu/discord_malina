@@ -93,7 +93,7 @@ try {
   for (const mode of ['obs', 'tiktok']) {
     for (const [kind, [width, height]] of Object.entries(sizes)) {
       assert.ok(/^[\w-]{43}$/.test(tokens[kind]));
-      for (const suffix of ['', '/test', '/green', '/green-test']) {
+      for (const suffix of ['', '/green']) {
         at = mode + ' ' + kind + ' ' + (suffix || 'normal');
         await page.setViewport({ width, height });
         const resp = await page.goto(
@@ -121,30 +121,23 @@ try {
             const card = document.querySelector('.overlaybox'),
               status = document.querySelector('#status');
             const rect = card?.getBoundingClientRect();
-            const bottom = status.hidden ? innerHeight : status.getBoundingClientRect().top;
+            const bottom = innerHeight;
             return {
               visible: !!(rect && rect.width > 0 && rect.height > 0),
               fits: !rect || (rect.bottom <= bottom + 1 && rect.right <= innerWidth + 1),
               bg: getComputedStyle(document.body).backgroundColor,
-              diagnostic:
-                !status.hidden &&
-                status.textContent.includes('Connected') &&
-                status.textContent.includes(innerWidth + ' × ' + innerHeight),
+              hasStatus: !!status,
               violations: window.violations,
             };
           });
           assert.equal(result.violations, 0);
           assert.equal(result.bg, suffix.includes('green') ? 'rgb(0, 255, 0)' : 'rgba(0, 0, 0, 0)');
-          assert.equal(result.diagnostic, suffix.includes('test'));
+          assert.equal(result.hasStatus, false);
           assert.ok(result.fits);
-          if (
-            result.diagnostic ||
-            (mode === 'tiktok' && kind !== 'alert') ||
-            (!live && ['now', 'queue'].includes(kind))
-          )
+          if ((mode === 'tiktok' && kind !== 'alert') || (!live && ['now', 'queue'].includes(kind)))
             assert.ok(result.visible);
         }
-        if (!live && process.env.MALINA_SHOTS && mode === 'tiktok' && suffix === '/test') {
+        if (!live && process.env.MALINA_SHOTS && mode === 'tiktok' && suffix === '') {
           await page.setViewport({ width, height });
           await page.screenshot({
             path: join(process.env.MALINA_SHOTS, 'overlay-' + kind + '.png'),
@@ -153,12 +146,12 @@ try {
         }
         count++;
       }
-      console.log(mode, kind, width, height, 'PASS x4');
+      console.log(mode, kind, width, height, 'PASS x2');
     }
   }
   if (live) {
     at = 'reconnect';
-    await page.goto(origin + '/overlay/tiktok/now/' + room + '/' + tokens.now + '/test');
+    await page.goto(origin + '/overlay/tiktok/now/' + room + '/' + tokens.now);
     const connected = (t) =>
       page.waitForFunction(
         (value) => document.getElementById('root').getAttribute('data-connection') === value,

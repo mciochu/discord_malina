@@ -28,107 +28,84 @@ export function watch({
   budget,
   load = () => import('./provider/tiktok.js'),
 }) {
+  // Each invocation is one deliberate attempt. Only the connection deadline uses a timer.
   let timer,
     client,
     stopped = false,
-    attempt = 0,
-    generation = 0;
-  function clear() {
+    connected = false;
+  function stop() {
+    if (stopped) return;
+    stopped = true;
     clearTimeout(timer);
-    generation++;
     const prev = client;
     client = null;
     try {
       Promise.resolve(prev?.disconnect()).catch(() => {});
     } catch {}
   }
-  function schedule(state, wait) {
-    clear();
+  function finish(state, details = {}) {
     if (stopped) return;
-    status({ state, next: Date.now() + wait });
-    timer = setTimeout(run, Math.min(wait, 2147483647));
-    timer.unref();
+    stop();
+    status({ state, ...details });
   }
   async function run() {
-    const gen = ++generation;
-    const quota = budget?.snapshot();
-    if (quota?.next > Date.now())
-      return schedule(quota.blocked ? 'limited' : 'saving', Math.max(1000, quota.next - Date.now() + 500));
-    const active = () => !stopped && gen === generation;
-    const retry = () =>
-      schedule(
-        'retry',
-        Math.min(300000, 3000 * 2 ** Math.min(7, attempt++)) + Math.floor(Math.random() * 1500)
-      );
     try {
       status({ state: 'checking' });
+      timer = setTimeout(() => finish('failed'), 35000);
+      timer.unref();
       const { makeConnection } = await load();
-      if (!active()) return;
-      const conn = (client = makeConnection(profile, key, () => active() && (!budget || budget.reserve())));
-      let connected = false,
-        startedAt = 0;
+      if (stopped) return;
+      const conn = (client = makeConnection(profile, key, () => !stopped && (!budget || budget.reserve())));
+      // The connector also emits nonfatal parsing errors; only a closed transport ends the session.
       conn.on('error', () => {});
-      conn.on('streamEnd', () => {
-        if (active()) schedule('ended', 60000);
-      });
+      conn.on('streamEnd', () => finish('ended', { live: false }));
       conn.on('disconnected', () => {
-        if (active() && connected) {
-          if (Date.now() - startedAt > 120000) attempt = 0;
-          retry();
-        }
+        if (connected) finish('lost');
       });
       for (const type of ['chat', 'gift', 'like', 'follow', 'share', 'member', 'roomUser', 'subscribe'])
         conn.on(type, (e) => {
-          if (active() && connected) receive(normalize(type, e));
+          if (!stopped && connected) receive(normalize(type, e));
         });
-      timer = setTimeout(() => {
-        if (active()) retry();
-      }, 35000);
-      timer.unref();
       const start = Date.now();
       const live = await conn.fetchIsLive();
-      if (!active()) return;
-      status({ state: live ? 'connecting' : 'offline', probe: Date.now() - start });
-      if (!live) {
-        attempt = 0;
-        return schedule('offline', 60000);
-      }
+      if (stopped) return;
+      const probe = Date.now() - start;
+      if (!live) return finish('offline', { probe, live: false });
+      const quota = budget?.snapshot();
+      if (quota?.next > Date.now())
+        return finish(quota.blocked ? 'limited' : 'saving', { next: quota.next, probe, live: true });
+      status({ state: 'connecting', probe, live: true });
       const info = await conn.connect();
-      if (!active()) {
+      if (stopped) {
         await conn.disconnect();
         return;
       }
       clearTimeout(timer);
-      startedAt = Date.now();
       connected = true;
       status({
         state: 'connected',
+        live: true,
         broadcast: String(info.roomId || conn.roomId || ''),
         connectedAt: Date.now(),
       });
     } catch (e) {
-      if (!active()) return;
-      const kind = e.constructor.name;
-      if (kind === 'UserOfflineError') return schedule('offline', 60000);
-      if (/RateLimit/.test(kind) || /rate.limit/i.test(e.message)) {
-        // Connector 2.6 exposes retryAfter in ms and resetTime as epoch ms.
+      if (stopped) return;
+      const kind = e?.constructor?.name || '';
+      if (kind === 'UserOfflineError') return finish('offline', { live: false });
+      if (/RateLimit/.test(kind) || /rate.limit/i.test(e?.message)) {
         const at = Date.now();
         const delay = Number.isFinite(e.retryAfter) && e.retryAfter > 0 ? e.retryAfter : 0;
         const reset = Number.isFinite(e.resetTime) && e.resetTime > at ? e.resetTime - at : 0;
         const wait = Math.max(30000, delay, reset) + 1000;
         const until = at + (delay || reset ? wait : /day/i.test(e.message) ? 3600000 : 300000);
         budget?.block(until);
-        return schedule('limited', until - at);
+        return finish('limited', { next: until });
       }
       const limit = budget?.snapshot();
-      if (limit?.next > Date.now())
-        return schedule(limit.blocked ? 'limited' : 'saving', Math.max(1000, limit.next - Date.now() + 500));
-      retry();
+      if (limit?.next > Date.now()) return finish(limit.blocked ? 'limited' : 'saving', { next: limit.next });
+      finish('failed');
     }
   }
   run();
-  return () => {
-    stopped = true;
-    clear();
-  };
+  return stop;
 }

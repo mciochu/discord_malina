@@ -11,8 +11,7 @@ import { check } from './youtube.js';
 import { password } from './store.js';
 const documents = ['/live', '/listen', '/overlay', '/song-request'];
 const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css', 'overlay.js', 'overlay.css'];
-const sourcePath =
-  /^\/overlay\/(tiktok|obs)\/(now|queue|chat|alert)\/[\w-]{36}\/[\w-]{43}(?:\/(?:green|test|green-test))?\/?$/;
+const sourcePath = /^\/overlay\/(tiktok|obs)\/(now|queue|chat|alert)\/[\w-]{36}\/[\w-]{43}(?:\/green)?\/?$/;
 export const liveAsset = (path) =>
   sourcePath.test(path) || documents.includes(path) || resources.includes(path.slice(1));
 export async function serve(req, res, path, headers) {

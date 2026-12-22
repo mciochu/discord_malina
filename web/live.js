@@ -4,13 +4,11 @@ const root = document.querySelector('#root'),
   toast = document.querySelector('#toast');
 const params = new URLSearchParams(location.search),
   admin = location.pathname === '/live',
-  overlay = location.pathname === '/overlay',
-  publicPage = location.pathname === '/song-request',
-  kind = params.get('kind');
+  publicPage = location.pathname === '/song-request';
 const fragment = location.hash.slice(1);
 let guild = params.get('guild'),
   room = params.get('id'),
-  token = overlay ? fragment : sessionStorage.getItem('ticket:' + room),
+  token = sessionStorage.getItem('ticket:' + room),
   tab = params.get('page') || 'overview';
 let state,
   csrf,
@@ -127,12 +125,12 @@ function copy(value) {
     })
   );
 }
-const endpoint = '/api/live/' + (admin ? 'admin' : overlay ? 'overlay' : publicPage ? 'public' : 'guest');
+const endpoint = '/api/live/' + (admin ? 'admin' : publicPage ? 'public' : 'guest');
 async function api(op, args = {}, signal) {
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
-    body: JSON.stringify(publicPage ? { op, ...args } : { guild, room, op, token, kind, ...args }),
+    body: JSON.stringify(publicPage ? { op, ...args } : { guild, room, op, token, ...args }),
     signal,
   });
   if (!res.ok) {
@@ -374,12 +372,35 @@ function metrics() {
       }).map(([k, v]) => node('div', 'metric', small(k), node('strong', '', v)))
     );
   const health = document.querySelector('#health');
-  if (health)
-    health.replaceChildren(
-      badge(L(c.state)),
-      c.probe ? p('TikTok · ' + c.probe + ' ms') : nullNode(),
-      c.next ? p(t('Kolejna próba ', 'Retry at ') + moment(c.next)) : nullNode()
-    );
+  if (health) {
+    const on = c.state === 'connected';
+    const pending = ['checking', 'connecting'].includes(c.state);
+    const status = badge(L(c.state));
+    if (on) status.classList.add('chat-online');
+    const line = row(status);
+    if (c.live === true)
+      line.prepend(badge(on ? t('LIVE trwa', 'Live now') : t('Wykryto LIVE', 'Live detected')));
+    if (c.checkedAt && !on && !pending)
+      line.append(p(t('Sprawdzono o ', 'Checked at ') + moment(c.checkedAt)));
+    if (c.next > Date.now()) line.append(p(t('Możesz spróbować po ', 'Try again after ') + moment(c.next)));
+    if (!on && !pending && c.state !== 'off') line.append(p(t('Czat rozłączony', 'Chat disconnected')));
+    health.replaceChildren(line);
+    const controls = document.querySelector('#chat-controls');
+    const action = !state.config.profile ? 'profile' : on ? 'stop' : pending ? 'cancel' : 'start';
+    if (controls.dataset.action !== action) {
+      controls.dataset.action = action;
+      const btn =
+        action === 'profile'
+          ? button(t('Ustaw profil TikTok', 'Set TikTok profile'), () => navigate('settings'), 'primary')
+          : action === 'start'
+            ? button(t('Połącz z czatem', 'Connect to chat'), () => act('connectChat'), 'primary')
+            : button(on ? t('Rozłącz czat', 'Disconnect chat') : t('Anuluj', 'Cancel'), () =>
+                act('disconnectChat')
+              );
+      btn.id = 'chat-action';
+      controls.replaceChildren(btn);
+    }
+  }
   const list = document.querySelector('#stats');
   if (list)
     list.replaceChildren(
@@ -405,14 +426,8 @@ function metrics() {
         )
       );
   }
-  const retry = document.querySelector('#tiktok-retry');
-  if (retry)
-    retry.disabled = ['connected', 'checking', 'connecting'].includes(c.state) || c.euler?.next > Date.now();
   const logs = document.querySelector('#logs');
   if (logs) logs.replaceChildren(...state.diag.map((d) => node('div', 'statline', L(d.code), moment(d.at))));
-}
-function nullNode() {
-  return document.createTextNode('');
 }
 function slot(id, cls = '') {
   const e = node('div', cls);
@@ -429,14 +444,15 @@ function overview() {
       'hero',
       small('TikTok LIVE'),
       node('h1', '', c.profile ? '@' + c.profile : state.name),
-      slot('health', 'row'),
+      slot('health', 'stack'),
+      slot('chat-controls', 'row'),
       row(
         button(L('player'), () => navigate('player'), 'primary'),
         button(L('settings'), () => navigate('settings'))
       )
     ),
     slot('metrics', 'metrics'),
-    !state.keys.youtube || !c.monitor
+    !state.keys.youtube
       ? box(
           title(t('Uruchom studio', 'Set up your studio')),
           !state.keys.youtube &&
@@ -444,13 +460,6 @@ function overview() {
               t(
                 'Dodaj klucz YouTube Data API v3 w ustawieniach, aby przyjmować utwory.',
                 'Add your YouTube Data API v3 key in Settings to accept tracks.'
-              )
-            ),
-          !c.monitor &&
-            p(
-              t(
-                'Włącz monitorowanie wybranego profilu TikTok w ustawieniach.',
-                'Enable monitoring for your TikTok account in Settings.'
               )
             ),
           button(L('settings'), () => navigate('settings'))
@@ -474,15 +483,13 @@ function chatBox(compact) {
   return box(
     row(
       title(L('chat')),
-      compact ? button(t('Otwórz', 'Open'), () => navigate('chat'), 'ghost') : slot('health', 'row')
+      compact
+        ? button(t('Otwórz', 'Open'), () => navigate('chat'), 'ghost')
+        : small('@' + (state.config.profile || 'TikTok'))
     ),
-    slot('chat', 'messages' + (compact ? ' compact' : '')),
-    !compact &&
-      state.config.monitor &&
-      Object.assign(
-        button(t('Połącz ponownie', 'Reconnect'), () => act('retry')),
-        { id: 'tiktok-retry' }
-      )
+    !compact && slot('health', 'stack'),
+    !compact && slot('chat-controls', 'row'),
+    slot('chat', 'messages' + (compact ? ' compact' : ''))
   );
 }
 function chatRows() {
@@ -632,7 +639,6 @@ function save(read, extra = () => ({})) {
 function settings() {
   const f = form([
     'profile',
-    'monitor',
     'tiktok',
     'web',
     'commands',
@@ -865,15 +871,6 @@ async function loadLists(last = false) {
 function overlays() {
   const f = form(['color', 'opacity', 'scale']);
   const sources = node('div', 'stack');
-  const help = {
-    now: t('Bieżący utwór i wykonawca.', 'Current song and artist.'),
-    queue: t('Do pięciu kolejnych utworów.', 'Up to five upcoming songs.'),
-    alert: t(
-      'Alert pojawia się na 6,5 s po przyjęciu utworu.',
-      'Appears for 6.5 s after a track is accepted.'
-    ),
-    chat: t('Sześć ostatnich wiadomości z transmisji TikTok.', 'The last six TikTok LIVE messages.'),
-  };
   const mode = select(
     [
       { id: 'tiktok', name: 'TikTok LIVE Studio' },
@@ -897,19 +894,7 @@ function overlays() {
           const base =
             location.origin + '/overlay/' + mode.value + '/' + k + '/' + room + '/' + state.overlayTokens[k];
           const live = base + (bg.value ? '/green' : '');
-          const test = base + (bg.value ? '/green-test' : '/test');
-          return box(
-            row(title(L(k)), badge(size)),
-            p(help[k]),
-            p(
-              (mode.value === 'tiktok' ? 'TikTok LIVE Studio → Link' : 'OBS → Browser Source') +
-                t(' • Wklej URL i wpisz wymiary ręcznie. ', ' • Paste URL and set size manually. ') +
-                size
-            ),
-            copy(live),
-            row(link(t('Podgląd', 'Preview'), live, true), link(t('Diagnostyka', 'Diagnostics'), test, true)),
-            node('details', '', node('summary', '', t('Adres diagnostyczny', 'Diagnostic URL')), copy(test))
-          );
+          return box(row(title(L(k)), badge(size)), copy(live));
         }
       )
     );
@@ -920,30 +905,13 @@ function overlays() {
     'stack',
     box(
       title('OBS • TikTok LIVE Studio'),
-      row(field(t('Źródło', 'Source'), mode), field(t('Tło', 'Background'), bg)),
-      p(
-        t(
-          'Umieść źródło nad grą i wklej pełny, prywatny link HTTPS. Przy zielonym tle włącz filtr Chroma Key. Jeśli nic nie widać, wklej adres diagnostyczny do tego samego źródła. Po teście przywróć zwykły adres.',
-          'Place the source above the game and paste the full private HTTPS URL. Use Chroma Key for green. For troubleshooting, use the diagnostic URL in the same source, then restore the normal one.'
-        )
-      ),
-      button(
-        'Test Overlay',
-        async () => {
-          if (await act('testOverlay'))
-            notify(t('Test wszystkich nakładek przez 12 s', 'Testing all overlays for 12 s'));
-        },
-        'primary'
-      ),
-      p(
-        t(
-          'Test pokazuje przykładową piosenkę i czat na wszystkich źródłach przez 12 s. Widzowie też to zobaczą. Muzyka i kolejka pozostaną bez zmian.',
-          'Test overlays show a sample song and chat for 12 s on all sources, visible to viewers. Playback and queue are unaffected.'
-        )
-      )
+      row(field(t('Źródło', 'Source'), mode), field(t('Tło', 'Background'), bg))
     ),
     sources,
-    box(
+    node(
+      'details',
+      'box',
+      node('summary', '', t('Wygląd i ustawienia', 'Appearance and settings')),
       f.grid,
       row(
         save(f.read),
@@ -956,12 +924,14 @@ function overlays() {
         })
       )
     ),
-    box(
-      title(t('Dźwięk streamera', 'Streamer audio')),
+    node(
+      'details',
+      'box',
+      node('summary', '', t('Dźwięk streamera', 'Streamer audio')),
       p(
         t(
-          'Użyj jednej karty Maliny w osobnej przeglądarce. Przechwytuj dźwięk tej aplikacji w OBS lub LIVE Studio i wyłącz dodatkowe przechwytywanie pulpitu. Głośność studia jest zapisywana osobno.',
-          'Use one Malina tab in a separate browser. Capture that application in OBS or LIVE Studio and disable duplicate desktop audio capture. Studio volume is stored separately.'
+          'Nakładki są bezgłośne. Dźwięk przechwyć z jednej karty przeglądarki.',
+          'Overlays are silent. Capture audio from one browser tab.'
         )
       ),
       link(t('Otwórz osobny odsłuch', 'Open separate player'), address(), true)
@@ -987,47 +957,6 @@ function stats() {
     box(title(t('Diagnostyka', 'Diagnostics')), slot('logs'))
   );
 }
-let alertTimer;
-function displayOverlay(song) {
-  document.body.className = 'overlay';
-  setLanguage(state.lang);
-  root.style.setProperty('--red', state.color);
-  root.style.setProperty('--alpha', state.opacity / 100);
-  root.style.fontSize = state.scale + '%';
-  if (kind === 'alert' && !song) return;
-  const items =
-    kind === 'queue'
-      ? state.queue
-      : kind === 'chat'
-        ? rows.slice(-6)
-        : [song || state.current].filter(Boolean);
-  if (!items.length) {
-    root.replaceChildren();
-    return;
-  }
-  root.replaceChildren(
-    node(
-      'section',
-      'overlaybox ' + kind,
-      small(L(kind)),
-      ...items.map((x) =>
-        kind === 'chat'
-          ? node('div', 'comment', node('b', '', x.name), x.text)
-          : node(
-              'div',
-              'song',
-              thumb(x),
-              node('div', 'details', node('strong', '', x.title), p(x.artist, ' · ', x.name)),
-              clock(x.duration)
-            )
-      )
-    )
-  );
-  if (kind === 'alert') {
-    clearTimeout(alertTimer);
-    alertTimer = setTimeout(() => root.replaceChildren(), 6500);
-  }
-}
 function event({ type, data }) {
   if (type === 'backlog') rows = data;
   if (type === 'metrics' && state) {
@@ -1036,22 +965,17 @@ function event({ type, data }) {
   }
   if (type === 'chat') {
     rows = data.length ? [...rows, ...data].slice(-80) : [];
-    if (overlay && state) displayOverlay();
-    else chatRows();
+    chatRows();
   }
-  if (type === 'alert' && state) displayOverlay(data);
   if (type !== 'state') return;
   state = data;
-  if (!admin && !overlay && (!session.loggedIn || !state.web)) state.voting = false;
-  if (overlay) {
-    if (kind === 'chat') rows = data.chat;
-    displayOverlay();
-    return;
-  }
+  if (!admin && (!session.loggedIn || !state.web)) state.voting = false;
   if (!drawn) mount();
   else refresh();
-  network.textContent = '● ' + t('Połączono', 'Connected');
-  network.classList.add('online');
+  network.textContent = admin
+    ? '● TikTok · ' + L(state.connection.state)
+    : '● ' + t('Połączono', 'Connected');
+  network.classList.toggle('online', !admin || state.connection.state === 'connected');
 }
 async function stream() {
   let wait = 750;
@@ -1073,20 +997,27 @@ async function stream() {
           }
       }
     } catch (e) {
-      if (!admin && !overlay && !publicPage && ['join', 'missing', 'denied'].includes(e.message)) {
+      if (!admin && !publicPage && ['join', 'missing', 'denied'].includes(e.message)) {
         sessionStorage.removeItem('ticket:' + room);
         token = null;
         if (drawn) return location.reload();
         return joinView();
       }
       if (['login', 'denied', 'missing'].includes(e.message)) {
-        if (!overlay) gate(e.message);
+        gate(e.message);
         return;
       }
-      if (!overlay && !drawn) fail(e);
+      if (!drawn) fail(e);
     }
     if (network) {
-      network.textContent = '○ ' + L('retry');
+      network.textContent = '○ ' + t('Łączenie z panelem…', 'Reconnecting to panel…');
+      const health = document.querySelector('#health');
+      if (health) {
+        health.replaceChildren(badge(t('Status czatu niedostępny', 'Chat status unavailable')));
+        const controls = document.querySelector('#chat-controls');
+        controls.replaceChildren();
+        delete controls.dataset.action;
+      }
       network.classList.remove('online');
     }
     await new Promise((resolve) => setTimeout(resolve, wait));
@@ -1146,12 +1077,6 @@ function joinView() {
 }
 async function start() {
   setLanguage(language);
-  if (overlay) {
-    document.body.className = 'overlay';
-    root.replaceChildren();
-    if (room && token) return stream();
-    return;
-  }
   if (admin) {
     session = await (await fetch('/api/session')).json();
     if (!session.loggedIn) return gate('login');

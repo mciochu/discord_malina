@@ -824,3 +824,21 @@ header > a {
     transition: none !important;
   }
 }
+
+#health .chat-online {
+  color: #85ebc2;
+  background: #0e392d;
+}
+#chat-controls button {
+  min-width: 154px;
+}
+header .network {
+  white-space: normal;
+}
+details.box > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+details.box[open] > summary {
+  margin-bottom: 12px;
+}

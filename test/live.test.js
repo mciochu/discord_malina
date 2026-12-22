@@ -14,7 +14,7 @@ import { normalize, watch } from '../src/live/tiktok.js';
 import { discordLive } from '../src/live/discord.js';
 import { discordAuth } from '../src/oauth.js';
 import { createPanel } from '../src/dashboard.js';
-import { password } from '../src/live/store.js';
+import { store, password } from '../src/live/store.js';
 
 const guild = '123456789012345678',
   channel = '234567890123456789',
@@ -301,7 +301,7 @@ test('Song Request OAuth can use identify alone and cannot weaken studio validat
   assert.equal((await oauth.refresh('x', true)).access, 'a');
   await assert.rejects(oauth.refresh('x'));
 });
-test('Connector lifecycle • live, comments, stream end, offline, retry and stop', async (t) => {
+test('Connector lifecycle • stream end, offline and lost connections wait for a new click', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let online = true,
     client,
@@ -314,30 +314,129 @@ test('Connector lifecycle • live, comments, stream end, offline, retry and sto
       disconnect: () => {},
     }));
   const wait = () => new Promise((r) => setImmediate(r));
-  const stop = watch({
-    profile: 'demo',
-    receive: (e) => events.push(e),
-    status: (s) => states.push(s.state),
-    load: async () => ({ makeConnection }),
-  });
+  const start = () =>
+    watch({
+      profile: 'demo',
+      receive: (e) => events.push(e),
+      status: (s) => states.push(s.state),
+      load: async () => ({ makeConnection }),
+    });
+  let stop = start();
   await wait();
   assert.equal(states.at(-1), 'connected');
   client.emit('chat', { content: 'hello' });
   assert.equal(events[0].text, 'hello');
   client.emit('disconnected');
-  assert.equal(states.at(-1), 'retry');
-  t.mock.timers.tick(5000);
+  assert.equal(states.at(-1), 'lost');
+  const first = client;
+  t.mock.timers.tick(3600000);
+  await wait();
+  assert.equal(client, first);
+  stop();
+  stop = start();
   await wait();
   assert.equal(states.at(-1), 'connected');
   client.emit('streamEnd');
   online = false;
-  t.mock.timers.tick(60001);
+  t.mock.timers.tick(3600000);
+  await wait();
+  assert.equal(states.at(-1), 'ended');
+  stop();
+  stop = start();
   await wait();
   assert.equal(states.at(-1), 'offline');
   stop();
-  t.mock.timers.tick(60001);
-  await wait();
-  assert.equal(states.at(-1), 'offline');
+});
+test('Manual chat only, even after restart with a legacy monitoring flag, profile and key changes', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'manual-chat-'));
+  const path = join(dir, 'live.sqlite');
+  const original = engine({ ...opts, path });
+  const old = original.create(guild, 'Studio');
+  original.close();
+  const db = store(path);
+  old.config.monitor = true;
+  old.config.profile = 'test123';
+  db.save(old);
+  db.close();
+  let stops = 0;
+  const attempts = [];
+  const service = engine({
+    ...opts,
+    path,
+    provider: (options) => {
+      attempts.push(options);
+      options.status({ state: 'checking' });
+      return () => {
+        stops++;
+      };
+    },
+  });
+  t.after(() => {
+    service.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const r = service.room(old.id);
+  const run = (op, args = {}) => service.admin(guild, { op, room: r.id, ...args }, admin, [], valid);
+  const status = () => service.state(r, 'admin').connection.state;
+  await run('init');
+  service.pulse();
+  await run('keys', { euler: 'example-0000000' });
+  assert.equal(attempts.length, 0);
+  assert.equal(status(), 'off');
+  assert.ok(!('monitor' in r.config));
+  await assert.rejects(run('retry'));
+  await assert.rejects(run('testOverlay'));
+  await assert.rejects(service.act(r, { op: 'connectChat' }, actor));
+  assert.equal(attempts.length, 0);
+  await Promise.all([run('connectChat'), run('connectChat')]);
+  assert.equal(attempts.length, 1);
+  assert.equal(status(), 'checking');
+  await run('disconnectChat');
+  assert.equal(stops, 1);
+  attempts[0].status({ state: 'connected' });
+  assert.equal(status(), 'off');
+  await run('connectChat');
+  attempts[1].status({ state: 'connected', live: true });
+  await run('init');
+  await run('settings', { version: r.version, config: { web: true } });
+  assert.equal(status(), 'connected');
+  assert.equal(attempts.length, 2);
+  await run('settings', { version: r.version, config: { profile: 'other123' } });
+  assert.equal(status(), 'off');
+  assert.equal(stops, 2);
+  assert.equal(attempts.length, 2);
+  await run('connectChat');
+  attempts[2].status({ state: 'offline', live: false });
+  assert.equal(status(), 'offline');
+  assert.equal(attempts.length, 3);
+});
+test('Manual cancellation during the live probe prevents a late connection', async () => {
+  let resolveProbe,
+    connections = 0;
+  const probe = new Promise((resolve) => {
+    resolveProbe = resolve;
+  });
+  const stop = watch({
+    profile: 'test',
+    receive: () => {},
+    status: () => {},
+    load: async () => ({
+      makeConnection: () =>
+        Object.assign(new EventEmitter(), {
+          fetchIsLive: () => probe,
+          connect: () => {
+            connections++;
+            return {};
+          },
+          disconnect: () => {},
+        }),
+    }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  stop();
+  resolveProbe(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(connections, 0);
 });
 test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest and revocation', async (t) => {
   const origin = 'https://test.invalid',
@@ -463,12 +562,15 @@ test('HTTP session, origin, CSRF, private PIN, overlay isolation, scoped guest a
     );
   }
   const overlay = { op: 'snapshot', room, kind: 'now', token: stream.overlay };
+  const source = '/overlay/tiktok/now/' + room + '/' + stream.overlayTokens.now;
+  for (const retired of ['/overlay?test=1', source + '/test', source + '/green-test'])
+    assert.equal((await call(retired, undefined, { cookie: '' })).status, 404);
   const page = await new Promise((resolve, reject) => {
     request(
       {
         host: '127.0.0.1',
         port: server.address().port,
-        path: '/overlay?test=1',
+        path: source,
         headers: { host: 'test.invalid' },
       },
       (res) => {

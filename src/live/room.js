@@ -13,7 +13,6 @@ const limits = {
 const lists = ['blockSongs', 'blockUsers', 'blockChannels', 'moderators', 'commands'];
 export const defaults = () => ({
   profile: '',
-  monitor: false,
   tiktok: false,
   discord: false,
   channel: '',
@@ -103,7 +102,7 @@ export function settings(r, input, channels, all) {
     }
   }
   c.profile = c.profile.trim().replace(/^@/, '').toLowerCase();
-  check((!c.profile && !c.monitor) || /^[\w.]{2,24}$/.test(c.profile));
+  check(!c.profile || /^[\w.]{2,24}$/.test(c.profile));
   check(
     c.commands.length && c.commands.every((s) => /^[^\s/]{1,20}$/u.test(s)) && c.moderators.every(snowflake)
   );
@@ -120,11 +119,6 @@ export function settings(r, input, channels, all) {
       'conflict'
     );
   }
-  if (c.monitor)
-    check(
-      !all.some((x) => x !== r && x.guild === r.guild && x.config.monitor && x.config.profile === c.profile),
-      'conflict'
-    );
   return c;
 }
 export function parse(text, c, discord = false) {

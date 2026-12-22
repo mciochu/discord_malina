@@ -4,7 +4,10 @@ import { once } from 'node:events';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 const { default: puppeteer } = await import(process.env.MALINA_PUPPETEER || 'puppeteer-core');
-const guild = '123456789012345678',
+import { communityGuild } from '../web/genshin-channels.js';
+let attempts = 0,
+  disconnects = 0;
+const guild = communityGuild,
   clientId = '123456789012345679',
   actor = '123456789012345680',
   origin = 'https://test.invalid';
@@ -21,7 +24,23 @@ const catalog = () => ({
 const app = createPanel({
   origin,
   clientId,
-  liveOptions: { catalog, publicGuild: guild },
+  mapping: async () => null,
+  liveOptions: {
+    catalog,
+    publicGuild: guild,
+    provider: ({ status }) => {
+      attempts++;
+      status({ state: 'checking' });
+      status(
+        attempts === 1
+          ? { state: 'offline', live: false }
+          : { state: 'connected', live: true, connectedAt: Date.now() }
+      );
+      return () => {
+        disconnects++;
+      };
+    },
+  },
   oauth: {
     ready: () => true,
     authorize: (state) => '/auth/callback?state=' + state + '&code=mock',
@@ -180,6 +199,21 @@ try {
         ]);
     }
   }
+  assert.equal(attempts, 0);
+  await a.click('#chat-action');
+  await a.waitForFunction(() => document.querySelector('#health').textContent.includes('Brak transmisji'));
+  assert.equal(attempts, 1);
+  await a.evaluate(() => document.querySelectorAll('nav button')[1].click());
+  await a.click('#chat-action');
+  await a.waitForFunction(() => document.querySelector('#health').textContent.includes('Czat połączony'));
+  assert.equal(attempts, 2);
+  await a.reload();
+  await a.waitForSelector('#chat-action');
+  assert.equal(attempts, 2);
+  assert.equal(await a.$eval('#chat-action', (b) => b.textContent), 'Rozłącz czat');
+  await a.click('#chat-action');
+  await a.waitForFunction(() => document.querySelector('#chat-action').textContent === 'Połącz z czatem');
+  assert.equal(disconnects, 2);
   await layouts(a);
   await a.setViewport({ width: 375, height: 812 });
   await layouts(a);
@@ -290,15 +324,13 @@ try {
     await overlay.goto(src);
     await overlay.waitForSelector('.overlaybox');
     assert.ok(src.includes('/overlay/tiktok/now/'));
-    await a.evaluate(() =>
-      Array.from(document.querySelectorAll('button'))
-        .find((b) => b.textContent === 'Test Overlay')
-        .click()
-    );
-    await overlay.waitForFunction(() => document.body.textContent.includes('Test Overlay'));
+    assert.equal(await a.$$eval('.copy input', (els) => els.length), 4);
+    assert.ok(!(await a.evaluate(() => /Test Overlay|Adres diagnostyczny/.test(document.body.innerText))));
     assert.ok(await a.$eval('.track', (e) => e.textContent.includes('dQw4')));
-    await overlay.goto(src + '/green-test');
-    await overlay.waitForFunction(() => document.querySelector('#status').textContent.includes('Connected'));
+    await overlay.goto(src + '/green');
+    await overlay.waitForSelector('.overlaybox');
+    assert.equal(await overlay.$('#status'), null);
+    assert.equal(attempts, 2);
     assert.equal(
       await overlay.evaluate(() => getComputedStyle(document.body).backgroundColor),
       'rgb(0, 255, 0)'

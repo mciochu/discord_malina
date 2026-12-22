@@ -73,19 +73,6 @@ body.green {
 .comment b {
   color: #ff8296;
 }
-#status {
-  background: #201820;
-  color: #fff;
-  border: 2px solid #ef697b;
-  border-radius: 6px;
-  font:
-    12px Arial,
-    sans-serif;
-}
-[hidden] {
-  display: none !important;
-}
-
 html,
 body {
   width: 100%;
@@ -93,14 +80,6 @@ body {
 }
 .overlaybox {
   transform-origin: top left;
-}
-#status {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  margin: 0;
-  padding: 4px;
 }
 .compat .overlaybox {
   border-radius: 0;
@@ -126,18 +105,6 @@ body {
   font-size: 1.2em;
 }
 
-.track {
-  height: 4px;
-  background: rgba(255, 255, 255, 0.16);
-  margin-top: 8px;
-}
-.bar {
-  height: 100%;
-  background: #e34b65;
-}
-.compat #elapsed {
-  width: 7em;
-}
 .thumb:empty:not(img) {
   background: linear-gradient(120deg, #602138, #321829);
 }
