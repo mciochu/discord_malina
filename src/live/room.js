@@ -9,6 +9,10 @@ const limits = {
   votes: [1, 100],
   opacity: [10, 100],
   scale: [50, 200],
+  motionSpeed: [50, 200],
+  rounding: [0, 24],
+  spacing: [0, 12],
+  alertSeconds: [4, 15],
 };
 const lists = ['blockSongs', 'blockUsers', 'blockChannels', 'moderators', 'commands'];
 export const defaults = () => ({
@@ -40,6 +44,16 @@ export const defaults = () => ({
   color: '#e23856',
   opacity: 90,
   scale: 100,
+  motion: true,
+  motionSpeed: 100,
+  font: 'classic',
+  rounding: 10,
+  spacing: 6,
+  alertSeconds: 7,
+  compact: false,
+  showProgress: true,
+  showSource: true,
+  showEta: true,
   lang: 'pl',
   region: 'PL',
 });
@@ -86,7 +100,7 @@ export function init(guild, name) {
 }
 export function settings(r, input, channels, all) {
   check(input && typeof input === 'object' && !Array.isArray(input));
-  const c = { ...r.config };
+  const c = { ...defaults(), ...r.config };
   for (const [k, v] of Object.entries(input)) {
     check(Object.hasOwn(c, k) && typeof c[k] === typeof v);
     if (lists.includes(k)) {
@@ -107,6 +121,7 @@ export function settings(r, input, channels, all) {
     c.commands.length && c.commands.every((s) => /^[^\s/]{1,20}$/u.test(s)) && c.moderators.every(snowflake)
   );
   check(/^[A-Z]{2}$/.test(c.region) && ['pl', 'en'].includes(c.lang) && /^#[0-9a-f]{6}$/i.test(c.color));
+  check(['classic', 'modern', 'mono'].includes(c.font));
   check(!c.fallback || r.lists.some((l) => l.id === c.fallback && l.tracks.length));
   check(!c.channel || snowflake(c.channel));
   if (c.discord) {
@@ -163,17 +178,33 @@ export function source(r, a) {
     'blocked'
   );
 }
+// Discord login on the website and Discord chat represent the same account.
+// Preserve stored source labels and support old keys without a database migration.
+export const accountKey = (key) => String(key ?? '').replace(/^(?:web|discord):/, 'discord:');
+export function estimate(r, id, now = Date.now()) {
+  if (r.current?.id === id) return { position: 0, waitSeconds: 0, waitingPaused: !r.playing };
+  const i = r.queue.findIndex((t) => t.id === id);
+  if (i < 0) return { position: null, waitSeconds: null, waitingPaused: false };
+  const left = r.current ? Math.max(0, r.current.duration - position(r, now)) : 0;
+  return {
+    position: i + 1,
+    waitSeconds: Math.ceil(left + r.queue.slice(0, i).reduce((sum, t) => sum + t.duration, 0)),
+    waitingPaused: !!r.current && !r.playing,
+  };
+}
 export function permit(r, a, now) {
   source(r, a);
   const c = r.config,
     items = [...r.queue, ...r.pending];
   check(items.length < c.maxQueue, 'full');
   if (!a.admin) {
-    check(items.filter((t) => t.owner === a.source + ':' + a.id).length < c.maxUser, 'limit');
-    check(
-      !r.requests[a.source + ':' + a.id] || r.requests[a.source + ':' + a.id] + c.cooldown * 1000 <= now,
-      'cooldown'
+    const key = accountKey(a.source + ':' + a.id);
+    check(items.filter((t) => accountKey(t.owner) === key).length < c.maxUser, 'limit');
+    const last = Object.entries(r.requests).reduce(
+      (n, [k, t]) => (accountKey(k) === key ? Math.max(n, t) : n),
+      -Infinity
     );
+    check(last + c.cooldown * 1000 <= now, 'cooldown');
   }
 }
 export function enqueue(r, track, a, now = Date.now()) {
@@ -191,7 +222,7 @@ export function enqueue(r, track, a, now = Date.now()) {
   r.requests[owner] = now;
   for (const [k, t] of Object.entries(r.requests)) if (now - t > 3600000) delete r.requests[k];
   if (!pending && !r.current) advance(r, now, false, c.autoplay);
-  return { song, pending, position: pending ? null : r.current?.id === song.id ? 0 : r.queue.length };
+  return { song, pending, ...estimate(r, song.id, now) };
 }
 function select(r) {
   while (r.queue.length) {
@@ -245,9 +276,11 @@ export function control(r, b, a, now = Date.now()) {
   if (op === 'vote') {
     source(r, a);
     check(r.current && r.config.voting, 'disabled');
-    const key = a.source + ':' + a.id;
-    check(!r.voters.includes(key), 'voted');
-    r.voters.push(key);
+    const key = accountKey(a.source + ':' + a.id);
+    const voters = new Set(r.voters.map(accountKey));
+    check(!voters.has(key), 'voted');
+    voters.add(key);
+    r.voters = [...voters];
     if (r.voters.length >= r.config.votes) advance(r, now, true, true);
     return;
   }

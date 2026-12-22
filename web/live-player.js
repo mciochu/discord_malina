@@ -12,7 +12,8 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     best = Infinity,
     dragging = false,
     manual = false,
-    previous = false;
+    previous = false,
+    votedId = '';
   const profile = admin ? 'streamer' : 'listener',
     key = 'malina-volume-' + profile;
   const stage = n('div', 'stage'),
@@ -225,7 +226,19 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       L('play')
     );
   const skip = btn('▷❙', () => act('skip', { id: get().current.id }), 'icon', L('skip'));
-  const vote = btn('', () => act('vote', { id: get().current.id }), 'secondary');
+  const vote = btn(
+    '',
+    async () => {
+      const id = get().current?.id;
+      if (!id || votedId === id) return;
+      const result = await act('vote', { id });
+      if (result) {
+        votedId = id;
+        update();
+      }
+    },
+    'secondary'
+  );
   const controls = n('div', 'row controls', ...(admin ? [play, skip] : []), listen, vote);
   const resync = btn(
     L('sync'),
@@ -295,7 +308,10 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     mute.disabled = !started;
     listen.disabled = !song;
     vote.hidden = !s.voting || !song;
-    vote.textContent = L('vote') + ' ' + s.votes + '/' + s.threshold;
+    vote.textContent =
+      (song?.id === votedId ? t('Głos oddany', 'Voted') : L('vote')) + ' ' + s.votes + '/' + s.threshold;
+    vote.setAttribute('aria-pressed', String(!!song && song.id === votedId));
+    vote.setAttribute('aria-disabled', String(!!song && song.id === votedId));
     if (!started) sync.textContent = L('local');
     correct();
   }
@@ -306,7 +322,8 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       bar.value = pos();
       const left = Math.max(0, (get().current?.duration || 0) - pos());
       for (const item of document.querySelectorAll('[data-eta]'))
-        item.textContent = '~' + clock(left + Number(item.dataset.eta));
+        item.textContent =
+          (get().current && !get().playing ? 'Ⅱ ~' : '~') + clock(left + Number(item.dataset.eta));
     }
   }, 200);
   const align = setInterval(() => correct(), 850),

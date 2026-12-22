@@ -8,7 +8,7 @@ import { createPanel } from '../src/dashboard.js';
 import { engine } from '../src/live/engine.js';
 import { communityGuild } from '../web/genshin-channels.js';
 const { default: puppeteer } = await import(process.env.MALINA_PUPPETEER || 'puppeteer-core');
-const sizes = { now: [640, 140], queue: [640, 420], alert: [640, 140], chat: [480, 420] };
+const sizes = { now: [640, 180], queue: [640, 420], alert: [640, 180], chat: [480, 420] };
 const live = Boolean(process.env.MALINA_OVERLAY_ORIGIN);
 let origin = process.env.MALINA_OVERLAY_ORIGIN;
 let app,
@@ -89,13 +89,14 @@ try {
         return (window.testWs = new native(url));
       };
   });
-  if (!live) await page.evaluateOnNewDocument(() => {
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (...args) {
-      window.snapshot = this;
-      return send.apply(this, args);
-    };
-  });
+  if (!live)
+    await page.evaluateOnNewDocument(() => {
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (...args) {
+        window.snapshot = this;
+        return send.apply(this, args);
+      };
+    });
   let count = 0;
   for (const mode of ['obs', 'tiktok']) {
     for (const [kind, [width, height]] of Object.entries(sizes)) {
@@ -141,26 +142,96 @@ try {
           assert.equal(result.bg, suffix.includes('green') ? 'rgb(0, 255, 0)' : 'rgba(0, 0, 0, 0)');
           assert.equal(result.hasStatus, false);
           assert.ok(result.fits);
+          if (!live && kind === 'now') {
+            await page.evaluate(() => {
+              const xhr = window.snapshot,
+                data = JSON.parse(xhr.responseText);
+              const feed = (next) => {
+                Object.defineProperty(xhr, 'responseText', {
+                  configurable: true,
+                  value: JSON.stringify(next),
+                });
+                xhr.onload();
+              };
+              const current = document.querySelector('.now .song');
+              if (!document.querySelector('.progress-fill')) throw Error('missing progress');
+              feed({ ...data, server: Date.now() });
+              if (current !== document.querySelector('.now .song')) throw Error('same state rebuilt');
+              feed({
+                ...data,
+                current: { ...data.current, id: 'next-song', title: 'Next' },
+                offset: 40,
+                playing: false,
+                server: Date.now(),
+              });
+              if (!document.querySelector('.motion-side')) throw Error('no slide');
+              if (!document.querySelector('.progress-time').textContent.includes('0:40'))
+                throw Error('bad progress');
+              delete xhr.responseText;
+              xhr.onload();
+            });
+          }
           if (kind === 'queue') {
-            assert.equal(await page.$$eval('.queue .song', rows => rows.length), 6);
+            assert.equal(await page.$$eval('.queue .song', (rows) => rows.length), 6);
             if (!live) {
               await page.evaluate(() => {
                 const xhr = window.snapshot;
                 const data = JSON.parse(xhr.responseText);
-                const titles = () => Array.from(document.querySelectorAll('.queue strong'), n => n.textContent);
-                if (!data.current || titles()[0] !== data.current.title || titles()[1] !== data.queue[0].title)
+                const titles = () =>
+                  Array.from(document.querySelectorAll('.queue strong'), (n) => n.textContent);
+                if (
+                  !data.current ||
+                  titles()[0] !== data.current.title ||
+                  titles()[1] !== data.queue[0].title
+                )
                   throw Error('queue order');
-                const layout = () => JSON.stringify(Array.from(document.querySelectorAll('.queue, .queue .song'),
-                  row => [row.getBoundingClientRect().top, row.getBoundingClientRect().height]));
+                const layout = () =>
+                  JSON.stringify(
+                    Array.from(document.querySelectorAll('.queue, .queue .song'), (row) => [
+                      row.offsetTop,
+                      row.offsetHeight,
+                    ])
+                  );
                 const before = layout();
                 for (const n of [0, 1, 5, 8, 0]) {
-                  const queue = Array.from({length: n}, (_, i) => ({title: i + 'x'.repeat(160), name: 'Test'}));
-                  Object.defineProperty(xhr, 'responseText', {configurable:true,
-                    value: JSON.stringify({...data, current: n ? data.current : null, queue})});
+                  const queue = Array.from({ length: n }, (_, i) => ({
+                    title: i + 'x'.repeat(160),
+                    name: 'Test',
+                  }));
+                  Object.defineProperty(xhr, 'responseText', {
+                    configurable: true,
+                    value: JSON.stringify({ ...data, current: n ? data.current : null, queue }),
+                  });
                   xhr.onload();
-                  if (layout() !== before || (n >= 5 && titles()[5] !== queue[4].title) ||
-                      (!n && titles()[1] !== '—')) throw Error('unstable queue');
+                  if (
+                    layout() !== before ||
+                    (n >= 5 && titles()[5] !== queue[4].title) ||
+                    (!n && titles()[1] !== '—')
+                  )
+                    throw Error('unstable queue');
                 }
+                const feed = (next) => {
+                  Object.defineProperty(xhr, 'responseText', {
+                    configurable: true,
+                    value: JSON.stringify(next),
+                  });
+                  xhr.onload();
+                };
+                feed({ ...data, current: data.current, queue: data.queue });
+                const first = document.querySelector('.queue .song');
+                feed({ ...data, server: Date.now() });
+                if (first !== document.querySelector('.queue .song')) throw Error('same queue rebuilt');
+                feed({ ...data, current: data.queue[0], queue: [data.current] });
+                if (!document.querySelector('.queue .song').style.transition.includes('transform'))
+                  throw Error('no queue movement');
+                feed({ ...data, compact: true, motion: false, showEta: false });
+                if (
+                  document.querySelectorAll('.queue .song').length !== 6 ||
+                  !document.querySelector('.queue.compact') ||
+                  document.querySelector('.queue .motion-rise') ||
+                  document.querySelector('[data-eta]')
+                )
+                  throw Error('compact/custom options');
                 delete xhr.responseText;
                 xhr.onload();
               });
@@ -168,6 +239,72 @@ try {
           }
           if ((mode === 'tiktok' && kind !== 'alert') || (!live && ['now', 'queue'].includes(kind)))
             assert.ok(result.visible);
+        }
+        if (!live && kind === 'alert') {
+          await page.evaluate(() => {
+            const xhr = window.snapshot,
+              data = JSON.parse(xhr.responseText),
+              at = Date.now();
+            const one = {
+              id: 'add:first',
+              type: 'added',
+              at,
+              song: { id: 'first', title: 'Added', duration: 90, source: 'discord' },
+              position: 2,
+              waitSeconds: 120,
+            };
+            const feed = (next) => {
+              Object.defineProperty(xhr, 'responseText', { configurable: true, value: JSON.stringify(next) });
+              xhr.onload();
+            };
+            feed({ ...data, alertSeconds: 4, alert: one, alerts: [one], server: at });
+            const box = document.querySelector('.alert');
+            if (
+              !box?.classList.contains('motion-drop') ||
+              !box.textContent.includes('#2') ||
+              !box.textContent.includes('Discord')
+            )
+              throw Error('missing alert metadata');
+            feed({ ...data, alertSeconds: 4, alert: one, alerts: [one], server: at + 10 });
+            if (box !== document.querySelector('.alert')) throw Error('duplicate alert restarted');
+            const two = {
+              id: 'skip:second',
+              type: 'skipped',
+              at,
+              song: { id: 'second', title: 'Skipped', duration: 90 },
+              byVote: true,
+            };
+            feed({ ...data, alertSeconds: 4, alert: two, alerts: [one, two], server: at + 20 });
+            if (box !== document.querySelector('.alert')) throw Error('active alert replaced');
+            delete xhr.responseText;
+          });
+        }
+        if (!live && kind === 'alert' && !suffix) {
+          await page.waitForFunction(
+            () => document.querySelector('.alert .label')?.textContent.includes('głosowaniem'),
+            { timeout: 8000 }
+          );
+          assert.ok(await page.$('.alert.motion-drop'));
+        }
+        if (!live && kind === 'chat') {
+          await page.evaluate(() => {
+            const xhr = window.snapshot,
+              data = JSON.parse(xhr.responseText);
+            const feed = (next) => {
+              Object.defineProperty(xhr, 'responseText', { configurable: true, value: JSON.stringify(next) });
+              xhr.onload();
+            };
+            const one = { id: 'chat1', name: 'Test', text: 'Hi', at: Date.now() };
+            feed({ ...data, chat: [one] });
+            const two = { id: 'chat2', name: 'Test', text: 'Next', at: Date.now() };
+            feed({ ...data, chat: [one, two] });
+            const rows = document.querySelectorAll('.comment.motion-rise');
+            if (rows.length !== 1 || !rows[0].textContent.includes('Next')) throw Error('chat animation');
+            const box = document.querySelector('.chat');
+            feed({ ...data, chat: [one, two] });
+            if (box !== document.querySelector('.chat')) throw Error('chat redraw');
+            delete xhr.responseText;
+          });
         }
         if (!live && process.env.MALINA_SHOTS && mode === 'tiktok' && suffix === '') {
           await page.setViewport({ width, height });

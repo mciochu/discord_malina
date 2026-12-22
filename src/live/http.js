@@ -160,8 +160,17 @@ export function liveService(options) {
         check(b.op === 'request' || b.op === 'vote', 'denied');
         const { actor, active } = await listener();
         limits.hit('listener:' + r.id + ':' + ip, 12);
-        const { pending, votes, position } = await core.act(r, b, actor, () => active() && valid());
-        return send(res, 200, { pending, votes, position });
+        const { pending, votes, position, waitSeconds, waitingPaused, threshold, votePassed } =
+          await core.act(r, b, actor, () => active() && valid());
+        return send(res, 200, {
+          pending,
+          votes,
+          position,
+          waitSeconds,
+          waitingPaused,
+          threshold,
+          votePassed,
+        });
       }
       if (path === '/api/live/public') {
         r = core.primary();

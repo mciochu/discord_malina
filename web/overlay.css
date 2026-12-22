@@ -126,7 +126,7 @@ body {
   border-spacing: 0;
 }
 .queue .current {
-  background: rgba(255,255,255,0.09);
+  background: rgba(255, 255, 255, 0.09);
 }
 .queue .slot,
 .queue .details,
@@ -163,4 +163,151 @@ body {
 .queue .details strong,
 .queue .details span {
   line-height: 1.25em;
+}
+
+/* Motion is confined to the inner surface; the outer frame only scales. */
+.overlayframe {
+  transform-origin: top left;
+}
+.overlaybox {
+  overflow: hidden;
+}
+.queue .song {
+  height: 3.75em;
+}
+.queue.compact .song {
+  height: 2.85em;
+}
+.queue.compact .cover {
+  width: 4.1em;
+}
+.queue.compact .thumb {
+  width: 3.6em;
+  height: 2.03em;
+}
+.queue .duration {
+  width: 4.9em;
+}
+.duration .eta {
+  display: block;
+  font-size: 0.82em;
+  color: #b6a2b3;
+  line-height: 1.15;
+}
+.subtitle .source-badge {
+  display: inline-block;
+  max-width: 6.4em;
+  vertical-align: baseline;
+  padding: 1px 5px;
+  margin-right: 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.83em;
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue .current {
+  background: rgba(255, 255, 255, 0.11);
+}
+.progress-track {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.13);
+  border-radius: 5px;
+  margin-top: 7px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+}
+.progress-time,
+.alert-meta {
+  font-size: 0.76em;
+  color: #d3c7d1;
+  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-lines {
+  height: 18em;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.chat-lines .comment {
+  flex: 0 0 auto;
+  max-height: 2.8em;
+  overflow: hidden;
+  line-height: 1.35;
+}
+.compact .chat-lines {
+  height: 14em;
+}
+.motion-drop {
+  animation: malina-drop 0.55s cubic-bezier(0.18, 0.8, 0.2, 1) both;
+}
+.motion-out {
+  animation: malina-out 0.35s ease-in both;
+}
+.motion-side {
+  animation: malina-side 0.48s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.motion-rise {
+  animation: malina-rise 0.4s ease-out both;
+}
+@keyframes malina-drop {
+  from {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes malina-out {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+}
+@keyframes malina-side {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes malina-rise {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion-drop,
+  .motion-out,
+  .motion-side,
+  .motion-rise {
+    animation: none !important;
+  }
+  .queue .song {
+    transition: none !important;
+  }
 }

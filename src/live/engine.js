@@ -19,6 +19,8 @@ import {
   parse,
   source,
   advance,
+  defaults,
+  estimate,
 } from './room.js';
 import { store, password } from './store.js';
 import { watch } from './tiktok.js';
@@ -144,8 +146,24 @@ export function engine({
       server: now(),
       lang: c.lang,
     };
-    if (kind === 'chat')
-      return { lang: c.lang, chat: d.chat.slice(-6), color: c.color, scale: c.scale, opacity: c.opacity };
+    const appearance = Object.fromEntries(
+      [
+        'color',
+        'scale',
+        'opacity',
+        'motion',
+        'motionSpeed',
+        'font',
+        'rounding',
+        'spacing',
+        'alertSeconds',
+        'compact',
+        'showProgress',
+        'showSource',
+        'showEta',
+      ].map((k) => [k, c[k]])
+    );
+    if (kind === 'chat') return { lang: c.lang, chat: d.chat.slice(-6), ...appearance };
     if (kind === 'queue' || kind === 'now' || kind === 'alert')
       return {
         lang: c.lang,
@@ -153,12 +171,17 @@ export function engine({
         ...(kind === 'now'
           ? { current: base.current, playing: base.playing, anchor: base.anchor, offset: base.offset }
           : {}),
-        ...(kind === 'queue' ? { current: base.current, playing: base.playing } : {}),
+        ...(kind === 'queue'
+          ? { current: base.current, playing: base.playing, anchor: base.anchor, offset: base.offset }
+          : {}),
         queue: kind === 'queue' ? r.queue.slice(0, 5).map(clean) : [],
-        ...(kind === 'alert' ? { alert: d.alert && now() - d.alert.at < 6500 ? d.alert : null } : {}),
-        color: c.color,
-        scale: c.scale,
-        opacity: c.opacity,
+        ...(kind === 'alert'
+          ? {
+              alert: d.alert && now() - d.alert.at < c.alertSeconds * 1000 ? d.alert : null,
+              alerts: (d.alerts || []).filter((a) => now() - a.at < 45000).slice(-8),
+            }
+          : {}),
+        ...appearance,
       };
     const common = {
       ...base,
@@ -247,9 +270,20 @@ export function engine({
       if (isAudience(l)) d.metrics = true;
     };
   }
-  function record(r, song) {
-    if (song) rt.get(r.id).alert = { at: now(), song: clean(song) };
+  function record(r, song, skipped, byVote = false) {
+    const at = now();
+    const d = rt.get(r.id);
+    const alert = skipped
+      ? { id: 'skip:' + skipped.id, type: 'skipped', at, song: clean(skipped), byVote }
+      : song
+        ? { id: 'add:' + song.id, type: 'added', at, song: clean(song), ...estimate(r, song.id, at) }
+        : null;
+    if (alert) {
+      d.alert = alert;
+      d.alerts = [...(d.alerts || []).filter((a) => at - a.at < 45000), alert].slice(-8);
+    }
     send(r, 'state');
+    // Keep the existing event for old clients; new overlays consume the stable state event.
     if (song) send(r, 'alert', clean(song));
   }
   async function act(r, b, a, valid = () => true) {
@@ -290,9 +324,11 @@ export function engine({
       record(r);
       return result || { added: data.tracks?.length, skipped: data.skipped, truncated: data.truncated };
     }
+    const before = r.current;
     const song = commit(r, () => control(r, b, a, now()));
-    record(r, song);
-    return { votes: r.voters.length };
+    const skipped = before && before.id !== r.current?.id && ['skip', 'vote'].includes(b.op) ? before : null;
+    record(r, song, skipped, b.op === 'vote');
+    return { votes: r.voters.length, threshold: r.config.votes, votePassed: !!skipped && b.op === 'vote' };
   }
   function ingest(r, e) {
     const d = rt.get(r.id);
@@ -311,7 +347,7 @@ export function engine({
     d.metrics = true;
     if (e.type !== 'chat') return;
     d.delay = e.delay;
-    const row = { text: e.text, name: e.name, at: e.at, mod: e.mod };
+    const row = { id: random(), text: e.text, name: e.name, at: e.at, mod: e.mod };
     d.chat.push(row);
     if (d.chat.length > 80) d.chat.shift();
     d.batch ??= [];
@@ -542,6 +578,7 @@ export function engine({
   }
   for (const r of rooms) {
     // Old saved monitoring preferences never start TikTok after a restart.
+    r.config = { ...defaults(), ...r.config };
     delete r.config.monitor;
     rt.set(r.id, runtime());
   }

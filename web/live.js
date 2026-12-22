@@ -148,7 +148,22 @@ async function act(op, params = {}) {
         : result.position === 0
           ? t('Dodano do odtwarzacza', 'Added to the player')
           : L('queued') + ' · ' + t('pozycja ', 'position ') + result.position;
-      notify(feedback);
+      notify(
+        feedback +
+          (!result.pending && result.position > 0 && typeof result.waitSeconds === 'number'
+            ? ' · ' +
+              (result.waitingPaused ? t('po wznowieniu ~', 'after resume ~') : '~') +
+              clock(result.waitSeconds)
+            : '')
+      );
+    } else if (op === 'vote') {
+      notify(
+        result.votePassed
+          ? t('Utwór pominięty głosowaniem', 'Track skipped by vote')
+          : t('Głos przyjęty', 'Vote counted') + ' · ' + result.votes + '/' + result.threshold
+      );
+    } else if (op === 'skip') {
+      notify(t('Pominięto utwór', 'Track skipped'));
     } else if (result.added !== undefined)
       notify(
         t('Dodano ', 'Added ') +
@@ -555,7 +570,15 @@ function songRows(items, type) {
     const sourceName = { tiktok: 'TikTok', web: 'WWW', discord: 'Discord', playlist: L('playlist') }[
       x.source
     ];
-    const sub = [x.artist, x.name, sourceName, x.ended && moment(x.ended)].filter(Boolean).join(' · ');
+    const sub = [
+      x.artist,
+      x.name,
+      sourceName,
+      x.skip && t('Pominięto', 'Skipped'),
+      x.ended && moment(x.ended),
+    ]
+      .filter(Boolean)
+      .join(' · ');
     const item = node(
       'div',
       'song',
@@ -565,7 +588,14 @@ function songRows(items, type) {
       node('div', 'duration', clock(x.duration), q && node('small', '', '~' + clock(eta))),
       actions.childElementCount > 0 && actions
     );
-    if (q) item.querySelector('small').dataset.eta = eta;
+    if (q) {
+      const wait = item.querySelector('small');
+      wait.dataset.eta = eta;
+      wait.title = t(
+        'Szacowany czas do rozpoczęcia przy obecnej kolejce',
+        'Estimated time until start with the current queue'
+      );
+    }
     if (q && admin) {
       item.draggable = true;
       item.ondragstart = (e) => e.dataTransfer.setData('text/plain', x.id);
@@ -601,11 +631,36 @@ function form(keys) {
     const v = state.config[k],
       bool = typeof v === 'boolean',
       array = Array.isArray(v);
-    const el = input(
-      array ? v.join(', ') : bool ? '' : v,
-      '',
-      bool ? 'checkbox' : typeof v === 'number' ? 'number' : k === 'color' ? 'color' : 'text'
-    );
+    const el =
+      k === 'font'
+        ? select(
+            [
+              { id: 'classic', name: t('Klasyczna', 'Classic') },
+              { id: 'modern', name: t('Nowoczesna', 'Modern') },
+              { id: 'mono', name: t('Monospace', 'Monospace') },
+            ],
+            v
+          )
+        : input(
+            array ? v.join(', ') : bool ? '' : v,
+            '',
+            bool ? 'checkbox' : typeof v === 'number' ? 'number' : k === 'color' ? 'color' : 'text'
+          );
+    const bounds = {
+      motionSpeed: [50, 200],
+      rounding: [0, 24],
+      spacing: [0, 12],
+      alertSeconds: [4, 15],
+      scale: [50, 200],
+      opacity: [10, 100],
+      maxUser: [1, 50],
+      votes: [1, 100],
+    };
+    if (bounds[k]) {
+      el.min = bounds[k][0];
+      el.max = bounds[k][1];
+      el.step = 1;
+    }
     if (bool) el.checked = v;
     if (k === 'profile') el.placeholder = '@dretwyandrzej';
     if (array) el.placeholder = t('Oddziel przecinkami', 'Comma-separated');
@@ -753,7 +808,7 @@ function moderation() {
   );
 }
 function requestsView() {
-  const controls = form(['web', 'approval', 'duplicates', 'voting']);
+  const controls = form(['web', 'approval', 'duplicates', 'voting', 'votes', 'maxUser', 'cooldown']);
   return node(
     'div',
     'stack',
@@ -778,8 +833,8 @@ function requestsView() {
       controls.grid,
       p(
         t(
-          'Słuchacz może zamówić ponownie grający utwór. Blokada dotyczy kopii, które już czekają w kolejce lub na akceptację. Prowadzący może dodać kolejne kopie.',
-          'Listeners can request the current track again. The duplicate filter covers queued and pending requests. The host can add extra copies.'
+          'Słuchacz może zamówić ponownie grający utwór. Blokada dotyczy kopii, które już czekają w kolejce lub na akceptację. Prowadzący może dodać kolejne kopie. Limit i głosy są wspólne dla tego samego konta Discord używanego na stronie i czacie.',
+          'Listeners can request the current track again. The duplicate filter covers queued and pending requests. The host can add extra copies. Limits and votes are shared for the same Discord account on the website and Discord chat.'
         )
       ),
       save(controls.read)
@@ -869,7 +924,21 @@ async function loadLists(last = false) {
   );
 }
 function overlays() {
-  const f = form(['color', 'opacity', 'scale']);
+  const f = form([
+    'color',
+    'opacity',
+    'scale',
+    'font',
+    'rounding',
+    'spacing',
+    'compact',
+    'motion',
+    'motionSpeed',
+    'alertSeconds',
+    'showProgress',
+    'showSource',
+    'showEta',
+  ]);
   const sources = node('div', 'stack');
   const mode = select(
     [
@@ -889,7 +958,7 @@ function overlays() {
   );
   function refreshLinks() {
     sources.replaceChildren(
-      ...Object.entries({ now: '640 × 140', queue: '640 × 420', alert: '640 × 140', chat: '480 × 420' }).map(
+      ...Object.entries({ now: '640 × 180', queue: '640 × 420', alert: '640 × 180', chat: '480 × 420' }).map(
         ([k, size]) => {
           const base =
             location.origin + '/overlay/' + mode.value + '/' + k + '/' + room + '/' + state.overlayTokens[k];

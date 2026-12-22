@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { engine } from '../src/live/engine.js';
+import { defaults, init, settings } from '../src/live/room.js';
+import { store } from '../src/live/store.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+const guild = '123456789012345678',
+  channel = '234567890123456789';
+const owner = { source: 'web', id: 'host', name: 'Host', admin: true };
+const web = { source: 'web', id: '345678901234567890', name: 'Viewer' };
+const discord = { ...web, source: 'discord' };
+const tiktok = { ...web, source: 'tiktok' };
+const catalog = () => ({
+  lookup: async (q) => ({
+    video: q,
+    title: 'Song ' + q,
+    artist: 'Artist',
+    channel: 'Channel',
+    duration: 100,
+    checked: Date.now(),
+  }),
+});
+const fixture = (t) => {
+  let time = Date.now();
+  const s = engine({ catalog, now: () => time, provider: () => () => {} });
+  const r = s.create(guild, 'Studio');
+  const config = (cfg) =>
+    s.admin(
+      guild,
+      { op: 'settings', room: r.id, version: r.version, config: cfg },
+      owner,
+      [{ id: channel }],
+      () => true
+    );
+  const add = (q, a = owner) => s.act(r, { op: 'request', q }, a);
+  t.after(() => s.close());
+  return {
+    s,
+    r,
+    config,
+    add,
+    advance: (n) => {
+      time += n;
+      s.pulse();
+    },
+  };
+};
+test('request metadata, live progress clock, pause and skip event are scoped to overlay', async (t) => {
+  const { s, r, config, add, advance } = fixture(t);
+  await config({ discord: true, channel, cooldown: 0, duplicates: false });
+  const first = await add('first');
+  assert.equal(first.position, 0);
+  assert.equal(first.waitSeconds, 0);
+  advance(25000);
+  const second = await add('second', discord);
+  assert.equal(second.position, 1);
+  assert.equal(second.waitSeconds, 75);
+  const third = await add('third', web);
+  assert.equal(third.position, 2);
+  assert.equal(third.waitSeconds, 175);
+  const state = s.state(r, 'alert');
+  assert.equal(state.alert.id, 'add:' + third.song.id);
+  assert.equal(state.alert.position, 2);
+  assert.equal(state.alert.song.source, 'web');
+  assert.equal(state.alerts.length, 3);
+  assert.ok(state.alerts.every((a) => !('owner' in a.song)));
+  assert.equal(s.state(r, 'now').alerts, undefined);
+  assert.equal(s.state(r, 'public').alerts, undefined);
+  await s.act(r, { op: 'pause', id: first.song.id }, owner);
+  advance(20000);
+  const fourth = await add('fourth');
+  assert.equal(fourth.waitSeconds, 275);
+  assert.equal(fourth.waitingPaused, true);
+  await s.act(r, { op: 'skip', id: first.song.id }, owner);
+  const alert = s.state(r, 'alert').alert;
+  assert.equal(alert.type, 'skipped');
+  assert.equal(alert.song.id, first.song.id);
+  assert.equal(alert.byVote, false);
+  assert.equal(r.current.id, second.song.id);
+  assert.equal(s.state(r, 'queue').offset, 0);
+});
+test('same Discord account cannot bypass queue limit, cooldown or vote using website', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({
+    discord: true,
+    tiktok: true,
+    channel,
+    cooldown: 30,
+    maxUser: 1,
+    voting: true,
+    votes: 2,
+    duplicates: false,
+  });
+  const first = await add('first', web);
+  await assert.rejects(add('second', discord), /cooldown/);
+  await config({ cooldown: 0 });
+  await add('second', discord);
+  await assert.rejects(add('third', web), /limit/);
+  // Unlinked TikTok IDs belong to a different namespace.
+  await add('third', tiktok);
+  await s.act(r, { op: 'vote', id: first.song.id }, web);
+  await assert.rejects(s.act(r, { op: 'vote', id: first.song.id }, discord), /voted/);
+  const outcome = await s.act(r, { op: 'vote', id: first.song.id }, tiktok);
+  assert.equal(outcome.votePassed, true);
+  assert.equal(s.state(r, 'alert').alert.byVote, true);
+  assert.equal(r.voters.length, 0);
+  await assert.rejects(s.act(r, { op: 'vote', id: first.song.id }, discord), /stale/);
+});
+test('appearance validation and legacy saved configuration migration', (t) => {
+  const r = init(guild, 'Legacy');
+  delete r.config.motion;
+  delete r.config.showSource;
+  delete r.config.compact;
+  const cfg = settings(
+    r,
+    {
+      motion: false,
+      compact: true,
+      showSource: false,
+      font: 'mono',
+      motionSpeed: 150,
+      rounding: 0,
+      spacing: 4,
+      alertSeconds: 10,
+    },
+    [],
+    []
+  );
+  assert.equal(cfg.color, r.config.color);
+  assert.equal(cfg.font, 'mono');
+  assert.equal(cfg.compact, true);
+  for (const input of [
+    { font: 'url(x)' },
+    { motionSpeed: 0 },
+    { alertSeconds: 99 },
+    { rounding: -1 },
+    { showSource: 'yes' },
+    { spacing: 13 },
+  ])
+    assert.throws(() => settings(r, input, [], []));
+  const dir = mkdtempSync(join(tmpdir(), 'malina-motion-')),
+    path = join(dir, 'live.sqlite');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = store(path);
+  db.save(r);
+  db.close();
+  const service = engine({ path, catalog, provider: () => () => {} });
+  t.after(() => service.close());
+  const old = service.room(r.id, guild);
+  assert.equal(old.config.motion, defaults().motion);
+  assert.equal(old.config.showSource, true);
+  assert.equal(service.state(old, 'queue').compact, false);
+  assert.equal(old.config.maxUser, r.config.maxUser);
+});
+test('pending requests do not create alerts until explicitly approved', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({ approval: true, cooldown: 0 });
+  const x = await add('first', web);
+  assert.equal(x.pending, true);
+  assert.equal(x.position, null);
+  assert.equal(x.waitSeconds, null);
+  assert.equal(s.state(r, 'alert').alert, null);
+  await s.act(r, { op: 'approve', id: x.song.id }, owner);
+  assert.equal(s.state(r, 'alert').alert.position, 0);
+});

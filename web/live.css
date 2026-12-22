@@ -842,3 +842,6 @@ details.box > summary {
 details.box[open] > summary {
   margin-bottom: 12px;
 }
+
+/* Confirmed vote stays visible without allowing another vote for this track. */
+button[aria-pressed="true"][aria-disabled="true"] { opacity: .7; cursor: default; }
