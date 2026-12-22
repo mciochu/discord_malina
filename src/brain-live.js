@@ -5,7 +5,9 @@ import { jokeFollow, jokeRequest } from '../web/brain-joke-intent.js';
 import { Expiring } from './policy.js';
 import { address, classify, planDialogue, chooseReply } from '../web/brain.js';
 import { helpPlan, helpAnswer, topicFromCard } from '../web/brain-help.js';
-import { fold } from '../web/natural.js';
+import { fold, songRequestQuestion, songRequestDescription } from '../web/natural.js';
+import { communityGuild } from '../web/genshin-channels.js';
+import { songRequestPanel } from './song-request.js';
 import { conversationCue, explicitlyDirected, contextualTurn, turnText } from '../web/brain-conversation.js';
 const quiet = { allowedMentions: { parse: [], repliedUser: false } };
 export function createBrain({
@@ -134,7 +136,16 @@ export function createBrain({
     const primaryChat = m.channelId === channelFor(c) && (!mapped || room);
     const secondaryChat = room === 'genshin' && !!c.brainChannel && c.brainChannel !== m.channelId;
     let chat = primaryChat || (secondaryChat && (a.direct || reply));
-    if (!room && !chat) return false;
+    // Only this read-only link topic is allowed on explicit address elsewhere
+    // in the target guild; all ordinary Brain chatter keeps its configured scope.
+    const srQuestion =
+      guild === communityGuild &&
+      songRequestQuestion(
+        a.text,
+        old?.lastIntent === 'song-request' && (a.direct || reply || (primaryChat && hasFloor(c, m)))
+      );
+    const srAllowed = srQuestion && (a.direct || reply || primaryChat || room === 'stream');
+    if (!room && !chat && !srAllowed) return false;
     const addressedOther =
       m.reference?.messageId &&
       m.mentions?.repliedUser?.id &&
@@ -160,6 +171,27 @@ export function createBrain({
       return true;
     }
     if (a.direct) muted.take(k);
+    if (srAllowed) {
+      if (busy.has(k)) return false;
+      seen.set(m.id, true, 120000);
+      busy.add(k);
+      try {
+        limits.hit('u:' + k, dedicated(c, m) ? 10 : 5, 60000);
+        limits.hit('c:' + m.channelId, dedicated(c, m) ? 20 : 12, 60000);
+        const sent = await m.reply(songRequestPanel());
+        remember(m, k, {
+          version: c.version,
+          lastIntent: 'song-request',
+          message: sent?.id,
+          last: songRequestDescription,
+        });
+      } catch {
+        /* Respect existing limits. Never fall through into another action. */
+      } finally {
+        busy.delete(k);
+      }
+      return true;
+    }
     const key = room === 'genshin' ? 'genshin' : 'chat';
     const turn = turnText(a.text);
     const free = !!(
@@ -349,6 +381,7 @@ export function createBrain({
       const p = barePing
         ? { intent: 'hello', next: null, reply: 'Jestem. Co tam?' }
         : candidateTurn || planDialogue(turn, old ?? {}, key, rows);
+      if (p.intent === 'song-request') return false; // Only the scoped panel branch may deliver this.
       if (p.intent === 'ack' && !a.direct && old && free) {
         remember(m, k, old);
         return true;

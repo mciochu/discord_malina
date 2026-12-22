@@ -47,6 +47,64 @@ export const fold = (value) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replaceAll('ł', 'l')
     .replace(/\s+/g, ' ');
+// Narrow read-only viewer-panel requests. Never interpret a song title,
+// a request containing a URL, or a request to change playback as a link query.
+export const songRequestUrl = 'https://vps-e9b94035.vps.ovh.net/song-request';
+export const songRequestDescription =
+  'Dodaj piosenkę z YouTube do kolejki streama. Kliknij przycisk, zaloguj się przez Discord i wklej link lub tytuł. Kolejkę możesz oglądać bez logowania.';
+export function songRequestQuestion(text, follow = false) {
+  const raw = String(text ?? '').trim();
+  if (!raw || raw.length > 240 || /[\r\n<@#]|`|https?:\/\/|^>/.test(raw)) return false;
+  const s = fold(raw)
+    .replace(/[?!.,]+$/, '')
+    .trim()
+    .replace(/^(?:(?:a|to|no|dobra|okej|ok|ej) )+/, '')
+    .replace(/ (?:prosze|pls)$/, '');
+  if (/^(?:[!/]?song[ -]?request|!sr|!song|songreq)$/.test(s)) return true;
+  if (/\b(?:nie|nigdy|usun|pomin|skip|wylacz|zatrzymaj)\b/.test(s)) return false;
+  if (
+    /^(?:gdzie|jak|w jaki sposob) (?:moge |mozna |mam |da sie |sie da )?(?:dodac|zamowic|wrzucic|zglosic|puscic) (?:swoja |jakas |wlasna )?(?:piosenke|utwor|muzyke|nutke|song|kawalek)(?: (?:do kolejki|na streamie|na streama|na live|na lajwie|na live streamie|na tiktoku|do song requesta))?$/.test(
+      s
+    )
+  )
+    return true;
+  if (
+    /^(?:daj|podaj|wyslij|podeslij|pokaz|poprosze|chce|otworz) (?:mi )?(?:(?:link|adres|strone|panel) (?:do |od |z )?)?(?:song[ -]?request(?:a|u)?|kolejk[ie] (?:piosenek|utworow|muzyki)|zamawiani[ae] (?:piosenek|utworow|muzyki))$/.test(
+      s
+    )
+  )
+    return true;
+  if (
+    /^(?:co to(?: jest)?|czym jest|jak dziala|gdzie (?:jest|znajde|mamy)|czy (?:jest|mamy|dziala)) (?:ten |nasz )?song[ -]?request(?:a|u)?$/.test(
+      s
+    )
+  )
+    return true;
+  if (
+    /^(?:jak|gdzie) (?:zamawiac|dodawac|wrzucac) (?:piosenki|utwory|muzyke)(?: (?:na streamie|do kolejki|na live))?$/.test(
+      s
+    )
+  )
+    return true;
+  if (
+    /^(?:czy moge|chcialbym|chcialabym|chce) (?:dodac|zamowic|wrzucic) (?:piosenke|utwor|muzyke|nutke|kawalek)(?: do kolejki)?$/.test(
+      s
+    )
+  )
+    return true;
+  if (
+    /^(?:link do song[ -]?request(?:a|u)?|gdzie dodac songa|gdzie zamowic muzyke|gdzie jest kolejka (?:piosenek|utworow|muzyki)|gdzie moge zamowic piosenke)$/.test(
+      s
+    )
+  )
+    return true;
+  return (
+    !!follow &&
+    /^(?:gdzie (?:link|strona)|daj link|link|pokaz link|jak to dziala|jak dodac|gdzie kliknac|jak zamowic|jak sie zalogowac|pokaz jeszcze raz)$/.test(
+      s
+    )
+  );
+}
 export const elements = {
   Water: 'Hydro',
   Wind: 'Anemo',

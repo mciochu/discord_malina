@@ -1,4 +1,6 @@
-import {discordLive} from './live/discord.js';
+import { songRequestGateway, songRequestCommand } from './song-request.js';
+import { communityGuild } from '../web/genshin-channels.js';
+import { discordLive } from './live/discord.js';
 // Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
 // role changes, generic message logging, schedulers or administration IPC.
 import { Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits as P } from 'discord.js';
@@ -29,7 +31,8 @@ const client = new Client({
 
   allowedMentions: { parse: [] },
 });
-const live=discordLive(client);
+const live = discordLive(client);
+const songRequest = songRequestGateway({ guild: target, allowed: canPost });
 let mapping, control;
 const natural = createNatural({ store, guild: target, config: () => mapping });
 const host = {
@@ -64,6 +67,7 @@ async function register() {
     const before = await guild.commands.fetch();
     await registerGenshin(guild, before);
     await registerStream(guild, before);
+    await songRequest.register(guild, before);
     const after = await guild.commands.fetch();
     for (const def of [genshinCommand, streamCommand]) {
       const { name } = def,
@@ -78,6 +82,18 @@ async function register() {
       )
         throw Error('Registration not verified: ' + name);
       console.log('Registered /' + name + ' (' + count + ' subcommands)');
+    }
+    if (target === communityGuild) {
+      const c = after.find(
+        (c) =>
+          c.name === songRequestCommand.name &&
+          c.applicationId === client.user.id &&
+          c.guildId === target &&
+          c.type === 1
+      );
+      if (c?.description !== songRequestCommand.description || c.options?.length)
+        throw Error('Registration not verified: songrequest');
+      console.log('Registered /songrequest (viewer link)');
     }
     const service = configService(
       store,
@@ -114,11 +130,13 @@ client.on(Events.GuildDelete, (g) => {
   if (g.id === target) {
     forgetGenshin(target);
     forgetStream(target);
+    songRequest.forget();
     ready = false;
   }
 });
 client.on(Events.InteractionCreate, async (i) => {
-  if(ready&&!stopping&&await live.interaction(i).catch(()=>true))return;
+  if (ready && !stopping && (await songRequest.interaction(i).catch(() => true))) return;
+  if (ready && !stopping && (await live.interaction(i).catch(() => true))) return;
   if (!ready || stopping || i.applicationId !== client.user.id || i.guildId !== target || !i.inCachedGuild())
     return;
   if (i.isButton() || i.isModalSubmit() || i.isStringSelectMenu()) {
@@ -131,7 +149,12 @@ client.on(Events.InteractionCreate, async (i) => {
   if (i.commandName === 'stream') await handleStream(i, host, store);
 });
 client.on(Events.MessageCreate, (m) => {
-  if (ready && !stopping) live.message(m).then(handled=>handled||natural.message(m)).catch(() => console.error('Natural response unavailable'));
+  if (ready && !stopping)
+    songRequest
+      .message(m)
+      .then((handled) => handled || live.message(m))
+      .then((handled) => handled || natural.message(m))
+      .catch(() => console.error('Natural response unavailable'));
 });
 client.on(Events.MessageReactionAdd, (r, user) => {
   if (ready && !stopping) natural.reaction(r, user).catch(() => {});

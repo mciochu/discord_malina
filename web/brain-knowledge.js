@@ -2,7 +2,14 @@
 // information separately. No guessed inventory, current banners or character lore.
 import { gameFactTurn } from './brain-game-facts.js';
 import { topicTurn } from './brain-topics.js';
-import { fold, character, catalogLine } from './natural.js';
+import {
+  fold,
+  character,
+  catalogLine,
+  songRequestQuestion,
+  songRequestDescription,
+  songRequestUrl,
+} from './natural.js';
 const clean = (x) =>
   fold(x)
     .replace(/[^a-z0-9 ]/g, ' ')
@@ -178,6 +185,8 @@ function talentReply(region, s, now, kind = 'talents') {
 export function knowledgeTurn(text, previous = {}, rows = [], now = Date.now()) {
   const raw = String(text ?? '').trim();
   if (!raw || raw.length > 240 || /[\r\n<@#]|https?:\/\/|^>|^`/.test(raw)) return null;
+  if (songRequestQuestion(raw, previous.lastIntent === 'song-request'))
+    return { intent: 'song-request', next: null, reply: songRequestDescription + ' ' + songRequestUrl };
   const specific = gameFactTurn(raw, previous, rows);
   if (specific) return specific;
   const topic = topicTurn(raw, previous);

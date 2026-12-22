@@ -1,3 +1,8 @@
+import { songRequestPanel } from '../song-request.js';
+import { songRequestQuestion } from '../../web/natural.js';
+import { address } from '../../web/brain.js';
+import { communityGuild } from '../../web/genshin-channels.js';
+import { Expiring } from '../policy.js';
 import http from 'node:http';
 import { PermissionFlagsBits as P } from 'discord.js';
 import { slashRegistry } from '../slash-registry.js';
@@ -117,7 +122,8 @@ const allowed = (ch) =>
 export function discordLive(client, call = localCall) {
   const registry = slashRegistry(definition, definition.description),
     registered = new Set(),
-    notices = new Set();
+    notices = new Set(),
+    panelLimits = new Expiring(2000);
   let map = new Map(),
     busy = false,
     closed = false,
@@ -187,6 +193,22 @@ export function discordLive(client, call = localCall) {
     async message(m) {
       const c = map.get(m.channelId);
       if (!c || m.guildId !== c.guild || m.author.bot || m.webhookId || !allowed(m.channel)) return false;
+      // A question about the viewer page must never become a YouTube title.
+      if (
+        c.guild === communityGuild &&
+        !m.system &&
+        !m.author.system &&
+        !m.member?.isCommunicationDisabled?.() &&
+        songRequestQuestion(address(m.content, client.user?.id).text)
+      ) {
+        try {
+          panelLimits.hit('u:' + m.author.id, 3, 30000);
+          panelLimits.hit('c:' + m.channelId, 8, 30000);
+          if (m.channel.permissionsFor(m.channel.guild.members.me)?.has(P.EmbedLinks))
+            await m.reply(songRequestPanel());
+        } catch {}
+        return true;
+      }
       const b = parse(m.content, c, true);
       if (!b) return false;
       await deliver(c, m.member, m.author, b, (data) =>
@@ -212,6 +234,19 @@ export function discordLive(client, call = localCall) {
         b = { op: i.options.getSubcommand(), q: i.options.getString('song') };
       else return false;
       if (b.op === 'song-request') b.op = 'room';
+      if (b.op === 'room' && c.guild === communityGuild) {
+        try {
+          panelLimits.hit('u:' + i.user.id, 3, 30000);
+          panelLimits.hit('c:' + i.channelId, 8, 30000);
+        } catch {
+          await i.reply({ content: 'Panel był niedawno wyświetlany. Spróbuj za chwilę.', flags: 64 });
+          return true;
+        }
+        if (i.channel.permissionsFor(i.channel.guild.members.me)?.has(P.EmbedLinks))
+          await i.reply(songRequestPanel());
+        else await i.reply({ content: 'Brak uprawnienia do osadzania linków w tym kanale.', flags: 64 });
+        return true;
+      }
       await i.deferReply({ flags: 64 });
       await deliver(c, i.member, i.user, b, (data) => i.editReply(data));
       return true;
