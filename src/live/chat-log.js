@@ -1,33 +1,21 @@
-import {
-  appendFileSync,
-  chmodSync,
-  mkdirSync,
-  readdirSync,
-  statSync,
-  statfsSync,
-  unlinkSync,
-  constants,
-} from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync, statfsSync, constants } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
-// Local-only, bounded JSON Lines archive. Never served by the HTTP router.
-// A missing disk or full archive must not interrupt the live connection.
+// Local-only, append-only JSON Lines archive. Never served by the HTTP router.
+// Never expire or delete archived files. Low disk space pauses writes, not playback.
 const ownFile = /^\d{4}-\d{2}-\d{2}__[a-z0-9_-]{1,32}__[a-f0-9]{20}__\d{4}\.jsonl$/;
 const MiB = 1024 * 1024;
 export function chatArchive(
   dir,
   {
     now = Date.now,
-    maxBytes = 256 * MiB,
     partBytes = 8 * MiB,
-    days = 90,
     reserveBytes = 512 * MiB,
     warn = () => console.warn('Malina LIVE chat archive unavailable'),
   } = {}
 ) {
   let checked = -Infinity,
-    bytes = 0,
     available = 0,
     retryAt = 0,
     lastWarning = -Infinity;
@@ -38,29 +26,19 @@ export function chatArchive(
       warn();
     }
   };
-  function files() {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((x) => x.isFile() && ownFile.test(x.name))
-      .map((x) => ({
-        name: x.name,
-        ...(() => {
-          const s = statSync(join(dir, x.name));
-          return { size: s.size, time: s.mtimeMs };
-        })(),
-      }))
-      .sort((a, b) => a.time - b.time || a.name.localeCompare(b.name));
+  function lastPart(base) {
+    const name = readdirSync(dir, { withFileTypes: true })
+      .filter((x) => x.isFile() && ownFile.test(x.name) && x.name.startsWith(base))
+      .map((x) => x.name)
+      .sort()
+      .at(-1);
+    return name
+      ? { index: Number(name.slice(-10, -6)), size: statSync(join(dir, name)).size }
+      : { index: 0, size: 0 };
   }
-  function prune(extra = 0) {
+  function checkDisk(extra = 0) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
-    const entries = files();
-    bytes = entries.reduce((n, x) => n + x.size, 0);
-    for (const entry of entries) {
-      if (now() - entry.time <= days * 86400000 && bytes + extra <= maxBytes) continue;
-      unlinkSync(join(dir, entry.name));
-      bytes -= entry.size;
-    }
-    parts.clear();
     checked = now();
     const disk = statfsSync(dir);
     available = disk.bavail * disk.bsize - reserveBytes;
@@ -92,25 +70,19 @@ export function chatArchive(
             text: String(event.logText ?? event.text ?? ''),
           }) + '\n';
         const size = Buffer.byteLength(line);
-        if (size > partBytes || size > maxBytes) {
+        if (size > partBytes) {
           report();
           return false;
         }
-        if (now() - checked >= 60000 || bytes + size > maxBytes || available < size) {
-          if (!prune(size)) {
+        if (now() - checked >= 60000 || available < size) {
+          if (!checkDisk(size)) {
             retryAt = now() + 60000;
             report();
             return false;
           }
         }
         let p = parts.get(base);
-        if (!p) {
-          const last = files()
-            .filter((x) => x.name.startsWith(base))
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .at(-1);
-          p = last ? { index: Number(last.name.slice(-10, -6)), size: last.size } : { index: 0, size: 0 };
-        }
+        if (!p) p = lastPart(base);
         if (p.size + size > partBytes) p = { index: p.index + 1, size: 0 };
         if (p.index > 9999) {
           report();
@@ -122,7 +94,6 @@ export function chatArchive(
           flag: constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW,
         });
         p.size += size;
-        bytes += size;
         available -= size;
         parts.set(base, p);
         if (parts.size > 128) parts.delete(parts.keys().next().value);
@@ -136,7 +107,7 @@ export function chatArchive(
     maintain() {
       if (!dir || now() < retryAt || now() - checked < 60000) return;
       try {
-        if (!prune()) {
+        if (!checkDisk()) {
           retryAt = now() + 60000;
           report();
         }

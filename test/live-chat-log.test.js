@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import {
+  mkdtempSync,
+  rmSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chatArchive } from '../src/live/chat-log.js';
@@ -59,15 +68,13 @@ test('all received chat, including ordinary messages and blocked requests, is ar
   assert.ok(!JSON.stringify(s.state(r, 'public')).includes(text));
   assert.ok(!JSON.stringify(s.state(r, 'admin')).includes('logText'));
 });
-test('archive rotates, retains only bounded owned files, and handles unavailable storage', (t) => {
+test('archive rotates without ever expiring old files or deleting at an aggregate size limit', (t) => {
   const dir = directory(t);
   let now = Date.now(),
     warnings = 0;
   const a = chatArchive(dir, {
     now: () => now,
-    maxBytes: 900,
     partBytes: 350,
-    days: 2,
     reserveBytes: 0,
     warn: () => warnings++,
   });
@@ -82,19 +89,40 @@ test('archive rotates, retains only bounded owned files, and handles unavailable
     now += 1;
   }
   assert.ok(readdirSync(dir).every((f) => !f.includes('..')));
-  assert.ok(readdirSync(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0) <= 900);
+  assert.ok(readdirSync(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0) > 900);
+  assert.equal(rows(dir).length, 12);
   assert.ok(rows(dir).some((x) => x.text.startsWith('msg11')));
   for (const f of readdirSync(dir))
-    utimesSync(join(dir, f), new Date(now - 3 * 86400000), new Date(now - 3 * 86400000));
-  now += 61000;
+    utimesSync(join(dir, f), new Date(now - 365 * 86400000), new Date(now - 365 * 86400000));
+  const saved = new Map(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f))]));
+  now += 3650 * 86400000;
   a.maintain();
-  assert.equal(readdirSync(dir).length, 0);
+  for (const [f, contents] of saved) assert.deepEqual(readFileSync(join(dir, f)), contents);
+  // Sparse synthetic old log crosses the former 256 MiB cap without using that much disk.
+  const large = join(dir, '2000-01-01__profile__aaaaaaaaaaaaaaaaaaaa__0000.jsonl');
+  writeFileSync(large, 'old archive');
+  truncateSync(large, 257 * 1024 * 1024);
+  utimesSync(large, new Date(0), new Date(0));
+  const resumed = chatArchive(dir, { now: () => now, reserveBytes: 0, partBytes: 350 });
+  resumed.maintain();
+  assert.equal(write(12), true);
+  assert.equal(
+    resumed.write({ profile: 'test', event: { type: 'chat', text: 'after restart', at: now } }),
+    true
+  );
+  assert.equal(statSync(large).size, 257 * 1024 * 1024);
+  for (const [f, contents] of saved) assert.deepEqual(readFileSync(join(dir, f)), contents);
   const unavailable = chatArchive(join(dir, 'missing'), {
     reserveBytes: Number.MAX_SAFE_INTEGER,
     warn: () => warnings++,
   });
   assert.equal(unavailable.write({ profile: 'x', event: { type: 'chat', text: 'test' } }), false);
   assert.ok(warnings > 0);
+  const blocked = chatArchive(dir, { reserveBytes: Number.MAX_SAFE_INTEGER, warn: () => warnings++ });
+  blocked.maintain();
+  assert.equal(blocked.write({ profile: 'test', event: { type: 'chat', text: 'no space' } }), false);
+  assert.equal(statSync(large).size, 257 * 1024 * 1024);
+  for (const [f, contents] of saved) assert.deepEqual(readFileSync(join(dir, f)), contents);
 });
 
 test('archive is not a public asset or an API route', async (t) => {
