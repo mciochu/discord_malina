@@ -15,6 +15,11 @@ const url = 'https://vps-e9b94035.vps.ovh.net/song-request';
 const assertPanel = (p) => {
   assert.equal(p.embeds.length, 1);
   assert.match(p.embeds[0].title, /Song Request/);
+  assert.equal(
+    p.embeds[0].footer.text,
+    'Na czacie LIVE lub kanale muzycznym: np. !sr tytuł lub link (jeśli włączone).'
+  );
+  assert.ok(!p.embeds[0].description.includes('!sr'));
   assert.match(p.embeds[0].description, /YouTube.*Discord/);
   assert.equal(p.components.length, 1);
   assert.deepEqual(

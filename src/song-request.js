@@ -16,7 +16,7 @@ export function songRequestPanel() {
         color: 0xe23856,
         title: '🎵 Malina LIVE • Song Request',
         description: songRequestDescription,
-        footer: { text: 'YouTube • Zamówienia zgodnie z ustawieniami prowadzącego' },
+        footer: { text: 'Na czacie LIVE lub kanale muzycznym: np. !sr tytuł lub link (jeśli włączone).' },
       },
     ],
     components: [
