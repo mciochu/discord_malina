@@ -286,3 +286,76 @@ test('TikTok staff candidates come only from observed moderator IDs and stay sco
   await config({ profile: 'other' });
   assert.deepEqual(s.staffCandidates(guild), []);
 });
+
+test('block lists accept YouTube links, match channel IDs, preserve legacy entries, and remove only waiting requests', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({
+    cooldown: 0,
+    approval: true,
+    duplicates: false,
+    blockSongs: ['oldvideo123'],
+    discord: true,
+    channel,
+  });
+  const first = await add('current1234');
+  const second = await add('AbCdEfGhI01');
+  const third = await add('AbCdEfGhI01', web);
+  const oldHistory = [...r.history];
+  const rule = (kind, action, args = {}, actor = owner) =>
+    s.admin(
+      guild,
+      { op: 'blockRule', room: r.id, kind, action, ...args },
+      actor,
+      [{ id: channel }],
+      () => true
+    );
+  await assert.rejects(rule('song', 'add', { value: 'https://example.com/watch?v=AbCdEfGhI01' }), /url/);
+  await assert.rejects(rule('song', 'add', { value: 'https://youtu.be/AbCdEfGhI01' }, web), /denied/);
+  const result = await rule('song', 'add', { value: 'https://youtu.be/AbCdEfGhI01?t=2' });
+  assert.equal(result.removed, 2);
+  assert.deepEqual(r.config.blockSongs, ['oldvideo123', 'abcdefghi01']);
+  assert.equal(r.current.id, first.song.id);
+  assert.equal(r.queue.length, 0);
+  assert.equal(r.pending.length, 0);
+  assert.deepEqual(r.history, oldHistory);
+  assert.match(result.entries.song.at(-1).label, /Song AbCdEfGhI01/);
+  await assert.rejects(add('AbCdEfGhI01'), /blocked/);
+  await rule('song', 'remove', { value: 'abcdefghi01' });
+  assert.deepEqual(r.config.blockSongs, ['oldvideo123']);
+  await add('AbCdEfGhI01');
+  await rule('channel', 'add', { trackId: first.song.id });
+  assert.equal(r.queue.length, 0);
+  assert.equal(r.current.id, first.song.id);
+  await assert.rejects(add('other123456'), /blocked/);
+  await rule('channel', 'remove', { value: 'channel' });
+  assert.equal(s.state(r, 'public').blocks, undefined);
+  assert.equal(s.state(r, 'moderator').blocks, undefined);
+  assert.equal(s.state(r, 'queue').blocks, undefined);
+});
+test('blocking a selected Discord account covers Discord and WWW, but not unrelated TikTok accounts', async (t) => {
+  const { s, r, config, add } = fixture(t);
+  await config({ cooldown: 0, discord: true, channel, tiktok: true, approval: true, duplicates: false });
+  await add('current1234');
+  const request = await add('second12345', web);
+  const tt = await add('third123456', tiktok);
+  const rule = (kind, action, args = {}) =>
+    s.admin(
+      guild,
+      { op: 'blockRule', room: r.id, kind, action, ...args },
+      owner,
+      [{ id: channel }],
+      () => true
+    );
+  const out = await rule('user', 'add', { trackId: request.song.id });
+  assert.equal(out.removed, 1);
+  assert.deepEqual(r.config.blockUsers, ['discord:' + web.id]);
+  assert.equal(r.pending[0].id, tt.song.id);
+  await assert.rejects(add('fourth12345', discord), /blocked/);
+  await assert.rejects(add('fifth123456', web), /blocked/);
+  await rule('user', 'remove', { value: 'discord:' + web.id });
+  const again = await add('fifth123456', discord);
+  assert.equal(again.pending, true);
+  await rule('user', 'add', { value: 'discord:' + web.id, label: 'Discord viewer' });
+  assert.equal(r.pending.length, 1);
+  assert.equal(s.state(r, 'admin').blocks.user[0].label, 'Discord viewer');
+});

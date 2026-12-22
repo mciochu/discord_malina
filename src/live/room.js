@@ -189,14 +189,28 @@ const staffRequest = (a) => a.admin || (a.source === 'web' && a.mod);
 export function source(r, a) {
   const c = r.config;
   check(c[a.source] || staffRequest(a), 'disabled');
-  check(
-    !c.blockUsers.some((k) => [a.id, a.name, a.source + ':' + a.id].some((x) => x.toLowerCase() === k)),
-    'blocked'
-  );
+  check(!blockedUser(c, a.source + ':' + a.id, a.name), 'blocked');
 }
 // Discord login on the website and Discord chat represent the same account.
 // Preserve stored source labels and support old keys without a database migration.
 export const accountKey = (key) => String(key ?? '').replace(/^(?:web|discord):/, 'discord:');
+export function blockedUser(c, owner, name) {
+  if (!owner) return false;
+  const key = String(owner).toLowerCase(),
+    split = key.indexOf(':');
+  const id = split < 0 ? key : key.slice(split + 1);
+  return c.blockUsers.some(
+    (k) => k === id || k === String(name || '').toLowerCase() || accountKey(k) === accountKey(key)
+  );
+}
+export function blockedTrack(c, t) {
+  return (
+    c.blockSongs.includes(t.video.toLowerCase()) ||
+    c.blockChannels.some((k) => k === t.channel.toLowerCase() || k === t.artist.toLowerCase()) ||
+    blockedUser(c, t.owner, t.name)
+  );
+}
+
 export function estimate(r, id, now = Date.now()) {
   if (r.current?.id === id) return { position: 0, waitSeconds: 0, waitingPaused: !r.playing };
   const i = r.queue.findIndex((t) => t.id === id);
@@ -245,7 +259,7 @@ function select(r) {
     const t = r.queue.shift();
     try {
       allowedSong(r.config, t);
-      if (!r.config.blockUsers.includes(t.owner?.toLowerCase())) return t;
+      if (!blockedUser(r.config, t.owner, t.name)) return t;
     } catch {}
   }
   const list = r.lists.find((l) => l.id === r.config.fallback);
@@ -327,6 +341,7 @@ export function control(r, b, a, now = Date.now()) {
     case 'approve': {
       const t = take(r.pending, id);
       allowedSong(r.config, t);
+      check(!blockedUser(r.config, t.owner, t.name), 'blocked');
       r.queue.push(t);
       if (!r.current) advance(r, now);
       return t;

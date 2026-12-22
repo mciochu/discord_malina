@@ -409,6 +409,54 @@ try {
     await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
     assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await m.close();
+    // New blocklist UI: direct URL, channel selected from history,
+    // Discord member selected by name, and contextual block menu.
+    await a.evaluate(() => document.querySelectorAll('nav button')[5].click());
+    await a.waitForFunction(
+      () => document.querySelector('#blocklists [data-kind=channel] .block-track')?.options.length > 1
+    );
+    await a.setViewport({ width: 375, height: 812 });
+    assert.ok(
+      await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      'blocklist mobile overflow'
+    );
+    const song = '#blocklists [data-kind=song]';
+    await a.type(song + ' .block-direct', 'https://youtu.be/AbCdEfGhI01');
+    a.once('dialog', (d) => d.accept());
+    await a.$eval(song + ' .block-add', (b) => b.click());
+    await a.waitForSelector(song + ' .staff-remove');
+    assert.match(await a.$eval(song, (e) => e.textContent), /AbCdEfGhI01/);
+    a.once('dialog', (d) => d.accept());
+    await a.$eval(song + ' .staff-remove', (b) => b.click());
+    await a.waitForFunction((sel) => !document.querySelector(sel + ' .staff-remove'), {}, song);
+    const channelGroup = '#blocklists [data-kind=channel]';
+    await a.$eval(channelGroup + ' .block-track', (e) => {
+      e.selectedIndex = 1;
+      e.dispatchEvent(new Event('change'));
+    });
+    a.once('dialog', (d) => d.accept());
+    await a.$eval(channelGroup + ' .block-from-track', (b) => b.click());
+    await a.waitForSelector(channelGroup + ' .staff-remove');
+    a.once('dialog', (d) => d.accept());
+    await a.$eval(channelGroup + ' .staff-remove', (b) => b.click());
+    await a.waitForFunction((sel) => !document.querySelector(sel + ' .staff-remove'), {}, channelGroup);
+    await a.$eval('#block-load-members', (b) => b.click());
+    await a.waitForFunction(() => document.querySelector('#block-discord-person').options.length === 4);
+    await a.select('#block-discord-person', '123456789012345683');
+    a.once('dialog', (d) => d.accept());
+    await a.$eval('#block-discord-add', (b) => b.click());
+    await a.waitForFunction(() => document.querySelector('#blocklists [data-kind=user] .staff-remove'));
+    assert.match(await a.$eval('#blocklists [data-kind=user]', (e) => e.textContent), /Another viewer/);
+    a.once('dialog', (d) => d.accept());
+    await a.$eval('#blocklists [data-kind=user] .staff-remove', (b) => b.click());
+    await a.waitForFunction(() => !document.querySelector('#blocklists [data-kind=user] .staff-remove'));
+    await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
+    await a.$eval('#current .block-action', (b) => b.click());
+    await a.waitForSelector('.block-dialog[open]');
+    assert.equal(await a.$$eval('.block-dialog .block-choice', (xs) => xs.length), 3);
+    await a.$eval('.block-dialog .icon', (b) => b.click());
+    await a.waitForFunction(() => !document.querySelector('.block-dialog'));
+    await a.setViewport({ width: 1280, height: 890 });
 
     await Promise.all([b.waitForNavigation(), b.click('#account button')]);
     await b.waitForSelector('#sign-in a', { visible: true });
@@ -417,7 +465,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, moderator login, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, Discord listener, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {

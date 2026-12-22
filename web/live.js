@@ -575,6 +575,15 @@ function songRows(items, type) {
           L('remove')
         )
       );
+    if (fullStudio() && ['queue', 'current', 'pending', 'history'].includes(type))
+      actions.append(
+        button(
+          '⊘',
+          () => blockMenu(x),
+          'icon block-action',
+          t('Blokuj utwór, kanał lub użytkownika', 'Block track, channel or user')
+        )
+      );
     const sourceName = { tiktok: 'TikTok', web: 'WWW', discord: 'Discord', playlist: L('playlist') }[
       x.source
     ];
@@ -1155,6 +1164,336 @@ function staffPicker() {
   load(true);
   return panel;
 }
+const blockText = {
+  song: () => t('Zablokowane utwory', 'Blocked tracks'),
+  channel: () => t('Zablokowane kanały YouTube', 'Blocked YouTube channels'),
+  user: () => t('Zablokowani użytkownicy', 'Blocked users'),
+};
+async function applyBlock(kind, args) {
+  const result = await act('blockRule', { kind, action: 'add', ...args });
+  if (result)
+    notify(t('Dodano blokadę. Usunięte zamówienia: ', 'Blocked. Removed requests: ') + result.removed);
+  return result;
+}
+function blockMenu(track) {
+  const dialog = node('dialog', 'block-dialog');
+  const close = () => dialog.close();
+  const options = [
+    ['song', track.title],
+    ['channel', track.artist],
+    ...(track.source !== 'playlist' && track.name ? [['user', track.name]] : []),
+  ];
+  dialog.append(
+    row(title(t('Co zablokować?', 'What to block?')), button('×', close, 'icon', t('Zamknij', 'Close'))),
+    p(
+      t(
+        'Blokada dotyczy przyszłych zamówień i usuwa pasujące oczekujące utwory. Aktualny utwór nie zostanie przerwany.',
+        'Blocks future requests and removes matching waiting tracks. The current track is not interrupted.'
+      )
+    ),
+    ...options.map(([kind, label]) =>
+      node(
+        'div',
+        'block-choice',
+        node(
+          'div',
+          'staff-person-details',
+          node(
+            'strong',
+            '',
+            {
+              song: t('Utwór', 'Track'),
+              channel: t('Kanał YouTube', 'YouTube channel'),
+              user: t('Użytkownik', 'User'),
+            }[kind]
+          ),
+          p(label)
+        ),
+        button(
+          t('Zablokuj', 'Block'),
+          async () => {
+            if (!confirm(t('Zablokować: ', 'Block: ') + label + '?')) return;
+            if (await applyBlock(kind, { trackId: track.id })) close();
+          },
+          'secondary danger'
+        )
+      )
+    )
+  );
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function blockLists() {
+  let entries = state.blocks || { song: [], channel: [], user: [] },
+    tracks = [],
+    members = [],
+    loading = false;
+  const container = node('div', 'block-sections');
+  const message = node('p', 'muted');
+  message.setAttribute('aria-live', 'polite');
+  const lookupStatus = node('p', 'muted');
+  const controls = {};
+  function trackOptions(kind) {
+    const map = new Map();
+    for (const x of tracks) {
+      if (kind === 'user' && !x.hasOwner) continue;
+      const key = kind === 'song' ? x.video : kind === 'channel' ? x.channel : x.id;
+      if (!key || map.has(key)) continue;
+      const name =
+        kind === 'song'
+          ? x.title + ' · ' + x.artist
+          : kind === 'channel'
+            ? x.artist
+            : x.name + ' · ' + ({ web: 'WWW', discord: 'Discord', tiktok: 'TikTok' }[x.source] || x.source);
+      map.set(key, { id: x.id, name });
+    }
+    return [...map.values()];
+  }
+  function update() {
+    for (const kind of Object.keys(blockText)) {
+      const ui = controls[kind],
+        values = entries[kind] || [],
+        selected = ui.track.value;
+      ui.count.textContent = String(values.length);
+      ui.list.replaceChildren(
+        ...values.map((x) =>
+          node(
+            'div',
+            'staff-entry',
+            node(
+              'div',
+              'staff-person-details',
+              node('strong', '', x.label),
+              p(x.detail || (x.label !== x.value ? x.value : ''))
+            ),
+            button(
+              t('Odblokuj', 'Unblock'),
+              async () => {
+                if (!confirm(t('Usunąć blokadę: ', 'Remove block: ') + x.label + '?')) return;
+                const result = await act('blockRule', { kind, action: 'remove', value: x.value });
+                if (result) {
+                  entries = result.entries;
+                  update();
+                  notify(t('Usunięto blokadę', 'Block removed'));
+                }
+              },
+              'staff-remove'
+            )
+          )
+        )
+      );
+      if (!values.length) ui.list.append(p(t('Brak blokad.', 'No blocks.')));
+      const choices = trackOptions(kind);
+      ui.track.replaceChildren(
+        new Option(t('Wybierz z kolejki lub historii…', 'Choose from queue or history…'), ''),
+        ...choices.map((x) => new Option(x.name, x.id, false, x.id === selected))
+      );
+      if (!choices.some((x) => x.id === selected)) ui.track.value = '';
+      ui.track.disabled = !choices.length;
+      ui.fromTrack.disabled = !ui.track.value;
+    }
+  }
+  function section(kind, description, placeholder) {
+    const list = node('div', 'block-entries'),
+      count = node('span', 'staff-count');
+    const track = select(
+      [{ id: '', name: t('Wybierz z kolejki lub historii…', 'Choose from queue or history…') }],
+      ''
+    );
+    const fromTrack = button(t('Zablokuj wybrane', 'Block selected'), async () => {
+      if (!track.value) return;
+      if (!confirm(t('Zablokować: ', 'Block: ') + track.selectedOptions[0].text + '?')) return;
+      const result = await applyBlock(kind, { trackId: track.value });
+      if (result) {
+        entries = result.entries;
+        update();
+      }
+    });
+    track.onchange = () => (fromTrack.disabled = !track.value);
+    const direct = input('', placeholder);
+    direct.maxLength = kind === 'user' ? 100 : 256;
+    const add = button(t('Dodaj blokadę', 'Add block'), async () => {
+      if (!direct.value.trim()) return direct.focus();
+      if (!confirm(t('Zablokować: ', 'Block: ') + direct.value.trim() + '?')) return;
+      const result = await applyBlock(kind, { value: direct.value });
+      if (result) {
+        entries = result.entries;
+        direct.value = '';
+        update();
+      }
+    });
+    direct.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        add.click();
+      }
+    };
+    controls[kind] = { list, count, track, fromTrack };
+    const children = [
+      row(node('h3', '', blockText[kind]()), count),
+      p(description),
+      node('div', 'block-form', direct, add),
+      node('div', 'block-form', track, fromTrack),
+    ];
+    if (kind === 'user') {
+      const search = input('', t('Szukaj członka Discorda…', 'Search Discord member…'), 'search');
+      search.maxLength = 80;
+      const people = select(
+        [{ id: '', name: t('Wybierz użytkownika Discorda…', 'Choose Discord member…') }],
+        ''
+      );
+      const blockPerson = button(t('Zablokuj osobę', 'Block person'), async () => {
+        const person = members.find((x) => x.id === people.value);
+        if (!person) return;
+        if (!confirm(t('Zablokować zamówienia osoby: ', 'Block requests from: ') + person.name + '?')) return;
+        const result = await applyBlock('user', { value: 'discord:' + person.id, label: person.name });
+        if (result) {
+          entries = result.entries;
+          update();
+        }
+      });
+      people.id = 'block-discord-person';
+      blockPerson.id = 'block-discord-add';
+      blockPerson.disabled = true;
+      const filter = () => {
+        const q = search.value.toLowerCase().trim().replace(/^@/, '');
+        const options = members.filter(
+          (x) =>
+            !q ||
+            [x.name, x.username].some((n) =>
+              String(n || '')
+                .toLowerCase()
+                .includes(q)
+            )
+        );
+        people.replaceChildren(
+          new Option(t('Wybierz użytkownika Discorda…', 'Choose Discord member…'), ''),
+          ...options.map((x) => new Option(x.name + (x.username ? ' (@' + x.username + ')' : ''), x.id))
+        );
+        blockPerson.disabled = true;
+      };
+      search.oninput = filter;
+      people.onchange = () => (blockPerson.disabled = !people.value);
+      let next = '';
+      const more = button(t('Więcej osób', 'More members'), () => loadMembers('', next));
+      const loadMembers = async (query = '', after = '') => {
+        try {
+          const data = await api('staffDirectory', { query, after });
+          const map = new Map(members.map((x) => [x.id, x]));
+          for (const person of data.members || []) map.set(person.id, person);
+          members = [...map.values()].sort((a, b) => a.name.localeCompare(b.name, language));
+          if (!query) next = data.next || '';
+          more.hidden = !next;
+          filter();
+          lookupStatus.textContent = data.searchOnly
+            ? t('Wpisz nick i kliknij Szukaj.', 'Enter a name and click Search.')
+            : '';
+        } catch {
+          lookupStatus.textContent = t(
+            'Nie udało się pobrać członków. Spróbuj ponownie.',
+            'Could not load members. Try again.'
+          );
+        }
+      };
+      more.hidden = true;
+      const fetchPeople = button(t('Pobierz listę', 'Load members'), async () => {
+        await loadMembers();
+        fetchPeople.textContent = t('Odśwież', 'Refresh');
+      });
+      fetchPeople.id = 'block-load-members';
+      const searchRemote = button(t('Szukaj', 'Search'), () =>
+        loadMembers(search.value.trim().replace(/^@/, ''))
+      );
+      search.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          searchRemote.click();
+        }
+      };
+      children.splice(
+        2,
+        0,
+        node(
+          'div',
+          'block-member',
+          row(node('strong', '', t('Wybierz z Discorda', 'Choose from Discord')), fetchPeople),
+          node('div', 'block-form', search, searchRemote),
+          node('div', 'block-form', people, blockPerson),
+          more,
+          lookupStatus
+        )
+      );
+    }
+    const group = node('div', 'staff-group block-group', ...children, node('div', 'block-entries', list));
+    group.dataset.kind = kind;
+    direct.classList.add('block-direct');
+    add.classList.add('block-add');
+    track.classList.add('block-track');
+    fromTrack.classList.add('block-from-track');
+    return group;
+  }
+  container.append(
+    section(
+      'song',
+      t(
+        'Wklej link do konkretnego filmu lub wybierz go z kolejki/historii.',
+        'Paste a video link or choose a queued or recent track.'
+      ),
+      t('Link do filmu YouTube', 'YouTube video link')
+    ),
+    section(
+      'channel',
+      t(
+        'Blokuje wszystkie filmy danego kanału. Wybierz twórcę z historii lub wpisz dokładną nazwę kanału.',
+        'Blocks all tracks from that channel. Select a creator or enter the exact channel name.'
+      ),
+      t('Dokładna nazwa kanału lub link /channel/…', 'Exact channel name or /channel/… link')
+    ),
+    section(
+      'user',
+      t(
+        'Blokuje zamawianie muzyki. Wybierz konto Discord, osobę z historii lub wpisz dokładny nick TikTok.',
+        'Blocks music requests. Choose a Discord account, a recent requester or enter the exact TikTok name.'
+      ),
+      t('Dokładny nick (np. TikTok)', 'Exact nickname (e.g. TikTok)')
+    )
+  );
+  async function load() {
+    if (loading) return;
+    loading = true;
+    message.textContent = t('Pobieranie kolejki i historii…', 'Loading queue and history…');
+    try {
+      const data = await api('blockDirectory');
+      entries = data.entries;
+      tracks = data.tracks;
+      update();
+      message.textContent = '';
+    } catch {
+      message.textContent = t(
+        'Nie udało się pobrać historii. Istniejące blokady są nadal aktywne.',
+        'Could not load history. Existing blocks remain active.'
+      );
+    } finally {
+      loading = false;
+    }
+  }
+  const panel = box(
+    row(title(t('Blokady Song Request', 'Song Request blocks')), button(t('Odśwież', 'Refresh'), load)),
+    p(
+      t(
+        'Każdą blokadę możesz usunąć osobno. Dodanie blokady działa od razu; nie musisz zapisywać zasad kolejki.',
+        'Remove each block individually. Blocks take effect immediately; no queue rules save is needed.'
+      )
+    ),
+    message,
+    container
+  );
+  panel.id = 'blocklists';
+  update();
+  load();
+  return panel;
+}
 function moderation() {
   const f = form([
     'maxSeconds',
@@ -1166,9 +1505,6 @@ function moderation() {
     'modSkip',
     'voting',
     'votes',
-    'blockSongs',
-    'blockChannels',
-    'blockUsers',
   ]);
   return node(
     'div',
@@ -1180,6 +1516,7 @@ function moderation() {
       f.grid,
       save(f.read)
     ),
+    blockLists(),
     box(title(L('pending')), slot('pending'))
   );
 }

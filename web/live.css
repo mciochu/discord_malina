@@ -1014,3 +1014,86 @@ button[aria-pressed='true'][aria-disabled='true'] {
     width: 100%;
   }
 }
+
+/* Explicit, self-explanatory block lists, separate from queue settings. */
+.block-sections,
+.block-entries,
+.block-member {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.block-group h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.block-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.block-form input,
+.block-form select {
+  flex: 1 1 180px;
+  width: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.block-form button {
+  flex: 0 0 auto;
+}
+.block-entries .staff-person-details {
+  flex: 1;
+  min-width: 0;
+}
+.block-entries .staff-person-details strong,
+.block-entries .staff-person-details p {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.block-member {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.block-dialog {
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid #ffffff25;
+  border-radius: 14px;
+  width: min(480px, calc(100% - 32px));
+  padding: 18px;
+}
+.block-dialog::backdrop {
+  background: #080609bb;
+}
+.block-dialog > p {
+  margin: 12px 0;
+}
+.block-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.block-choice > div {
+  flex: 1;
+}
+.block-action {
+  color: #f0a2b0;
+}
+@media (max-width: 600px) {
+  .block-form input,
+  .block-form select {
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .block-form button {
+    flex: 1;
+  }
+  .block-choice .staff-person-details strong {
+    white-space: normal;
+  }
+}

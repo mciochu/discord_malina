@@ -7,7 +7,7 @@ export function overlayToken(r, kind) {
 import { refreshTracks, updateTracks } from './refresh.js';
 import { communityGuild } from '../../web/genshin-channels.js';
 import { Expiring, random } from '../policy.js';
-import { check, youtube } from './youtube.js';
+import { check, youtube, identify } from './youtube.js';
 import {
   init,
   settings,
@@ -21,6 +21,8 @@ import {
   advance,
   defaults,
   estimate,
+  blockedTrack,
+  accountKey,
 } from './room.js';
 import { store, password } from './store.js';
 import { watch } from './tiktok.js';
@@ -136,6 +138,58 @@ export function engine({
         profile: config.profile,
       }));
   }
+  const blockKeys = { song: 'blockSongs', channel: 'blockChannels', user: 'blockUsers' };
+  function blockTracks(r) {
+    return [r.current, ...r.queue, ...r.pending, ...r.history.slice(0, 100)].filter(Boolean);
+  }
+  function blockDirectory(r) {
+    const labels = r.blockLabels || {},
+      all = blockTracks(r);
+    const entries = Object.fromEntries(
+      Object.entries(blockKeys).map(([kind, k]) => [
+        kind,
+        r.config[k].map((value) => {
+          const saved = Object.hasOwn(labels[kind] || {}, value) ? labels[kind][value] : null;
+          const track = all.find((t) =>
+            kind === 'song'
+              ? t.video.toLowerCase() === value
+              : kind === 'channel'
+                ? [t.channel, t.artist].some((x) => String(x).toLowerCase() === value)
+                : t.owner &&
+                  [t.owner, accountKey(t.owner), t.owner.split(':').slice(1).join(':'), t.name].some(
+                    (x) => String(x).toLowerCase() === value
+                  )
+          );
+          return {
+            value,
+            label:
+              saved?.label ||
+              (track
+                ? kind === 'song'
+                  ? track.title
+                  : kind === 'channel'
+                    ? track.artist
+                    : track.name
+                : value),
+            detail:
+              saved?.detail ||
+              (track ? (kind === 'song' ? track.artist : kind === 'channel' ? 'YouTube' : track.source) : ''),
+          };
+        }),
+      ])
+    );
+    const tracks = all.map((t) => ({
+      id: t.id,
+      video: t.video,
+      title: t.title,
+      artist: t.artist,
+      channel: t.channel,
+      name: t.name,
+      source: t.source,
+      hasOwner: !!t.owner,
+    }));
+    return { entries, tracks };
+  }
   function state(r, kind) {
     const d = rt.get(r.id),
       c = r.config;
@@ -213,6 +267,7 @@ export function engine({
       id: r.id,
       version: r.version,
       config: c,
+      blocks: blockDirectory(r).entries,
       invite: r.invite,
       overlay: r.overlay,
       overlayTokens: Object.fromEntries(
@@ -479,6 +534,115 @@ export function engine({
     const r = room(b.room, guild),
       d = rt.get(r.id);
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
+    if (b.op === 'blockDirectory') return blockDirectory(r);
+    if (b.op === 'blockRule') {
+      check(Object.hasOwn(blockKeys, b.kind) && ['add', 'remove'].includes(b.action));
+      const key = blockKeys[b.kind];
+      let value,
+        label,
+        detail = '';
+      if (b.action === 'remove') {
+        check(typeof b.value === 'string' && r.config[key].includes(b.value), 'stale');
+        value = b.value;
+      } else if (b.trackId !== undefined) {
+        const track = blockTracks(r).find((t) => t.id === b.trackId);
+        check(track, 'stale');
+        if (b.kind === 'song') {
+          value = track.video;
+          label = track.title;
+          detail = track.artist;
+        }
+        if (b.kind === 'channel') {
+          value = track.channel;
+          label = track.artist;
+          detail = 'YouTube';
+        }
+        if (b.kind === 'user') {
+          check(track.owner, 'invalid');
+          value = accountKey(track.owner);
+          label = track.name;
+          detail = track.source;
+        }
+      } else {
+        check(typeof b.value === 'string' && b.value.trim() && b.value.length <= 256);
+        value = b.value.trim();
+        if (b.kind === 'song') {
+          const id = identify(value);
+          check(id, 'url');
+          value = id;
+          const track = blockTracks(r).find((t) => t.video === id);
+          label = track?.title || 'YouTube';
+          detail = track?.artist || id;
+        } else if (b.kind === 'channel') {
+          // Channel ID or exact name; no guessing a channel from arbitrary URLs.
+          if (/^https?:\/\//i.test(value)) {
+            let u;
+            try {
+              u = new URL(value);
+            } catch {
+              check(false, 'url');
+            }
+            check(
+              ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(u.hostname) &&
+                !u.username &&
+                !u.password &&
+                !u.port,
+              'url'
+            );
+            const m = /^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/.exec(u.pathname);
+            check(m, 'url');
+            value = m[1];
+          }
+          label =
+            blockTracks(r).find((t) => t.channel.toLowerCase() === value.toLowerCase())?.artist || value;
+        } else {
+          check(value.length <= 100 && !/[\x00-\x1f]/.test(value));
+          value = accountKey(value.replace(/^@/, ''));
+          label = typeof b.label === 'string' && b.label.trim() ? b.label.trim().slice(0, 100) : value;
+          detail = value.startsWith('discord:')
+            ? 'Discord / WWW'
+            : value.startsWith('tiktok:')
+              ? 'TikTok'
+              : '';
+        }
+      }
+      check(typeof value === 'string' && value.length <= 100 && value.trim());
+      value = value.toLowerCase();
+      check(valid(), 'denied');
+      const result = commit(r, () => {
+        const next = new Set(r.config[key]);
+        if (b.action === 'add') next.add(value);
+        else next.delete(value);
+        check(next.size <= 100, 'full');
+        r.config[key] = [...next];
+        r.blockLabels ??= {};
+        const labels = new Map(Object.entries(r.blockLabels[b.kind] || {}));
+        if (b.action === 'add')
+          labels.set(value, {
+            label: String(label || value).slice(0, 150),
+            detail: String(detail || '').slice(0, 100),
+          });
+        else labels.delete(value);
+        r.blockLabels[b.kind] = Object.fromEntries([...labels].filter(([v]) => next.has(v)));
+        const removed = [];
+        if (b.action === 'add')
+          for (const list of ['queue', 'pending']) {
+            r[list] = r[list].filter((t) => {
+              if (!blockedTrack(r.config, t)) return true;
+              removed.push(t.id);
+              return false;
+            });
+          }
+        r.version++;
+        return { removed, entries: blockDirectory(r).entries };
+      });
+      const removed = new Set(result.removed);
+      d.alerts = (d.alerts || []).filter((x) => !removed.has(x.song?.id));
+      if (removed.has(d.alert?.song?.id)) d.alert = null;
+      record(r);
+      return { removed: result.removed.length, entries: result.entries };
+    }
+
     if (b.op === 'disconnectChat') {
       disconnect(r);
       send(r, 'state');

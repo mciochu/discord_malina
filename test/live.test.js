@@ -811,6 +811,15 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal((await init(admin)).status, 403);
   assert.equal((await call('/api/live/access', undefined, mod)).body.guilds.length, 1);
   const directoryArgs = { query: '', after: '' };
+  assert.equal((await run(owner, 'blockDirectory')).status, 200);
+  assert.equal((await run(mod, 'blockDirectory')).body.error, 'denied');
+  assert.equal(
+    (await run(mod, 'blockRule', { kind: 'song', action: 'add', value: one })).body.error,
+    'denied'
+  );
+  assert.equal((await run(admin, 'blockDirectory')).status, 403);
+  assert.equal((await run(viewer, 'blockDirectory')).status, 403);
+
   assert.equal((await run(owner, 'staffDirectory', directoryArgs)).body.members[0].name, 'Selected person');
   assert.equal((await run(host, 'staffDirectory', directoryArgs)).body.members[0].id, identities.mod);
   assert.equal((await run(mod, 'staffDirectory', directoryArgs)).body.error, 'denied');
