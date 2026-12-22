@@ -61,19 +61,24 @@ rollback(){
  sudo -n systemctl daemon-reload
  sudo -n systemctl restart "$unit"
 }
-trap 'trap - ERR; rollback; exit 1' ERR
+trap 'echo "Release check failed on line $LINENO" >&2; trap - ERR; rollback; exit 1' ERR
 sudo -n install -o root -g root -m 644 "$tmp/preview.conf" "$override"
 sudo -n systemctl daemon-reload
 sudo -n systemctl restart "$unit"
-sleep 1
-for i in {1..15};do
- if [[ -S /run/malina-live/panel.sock ]];then break;fi
- sleep 1
+# listen() creates the socket before its callback sets the command group's ownership and mode.
+# The same event loop may still be loading the TikTok provider at this point.
+socket=/run/malina-live/panel.sock
+for i in {1..60}; do
+ if [[ -S $socket && $(stat -c '%a:%G' "$socket" 2>/dev/null) == 660:malina-natural ]]; then break; fi
+ sleep 0.25
 done
-test -S /run/malina-live/panel.sock
-test "$(stat -c '%a:%G' /run/malina-live/panel.sock)" = "660:malina-natural"
+test -S "$socket"
+test "$(stat -c '%a:%G' "$socket")" = "660:malina-natural"
 url="https://$host"
 curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 6 -sS "$url/api/session" | grep -Fx '{"loggedIn":false,"oauth":true}'
+curl -fsS --max-time 8 "$url/song-request" | cmp - "$dest/web/live.html"
+curl -fsS --max-time 8 "$url/api/live/me" | grep -Fx '{"loggedIn":false,"oauth":true}'
+test "$(curl -sS --max-time 8 -H "Origin: $url" -H 'Content-Type: application/json' --data '{"op":"request","q":""}' -o /dev/null -w '%{http_code}' "$url/api/live/public")" = 401
 for file in app.js live.js live-language.js live-player.js live.css natural-panel.js natural-cards.js natural.js brain.js brain-responses.js brain-help.js brain-faq.js brain-social.js brain-composer.js brain-joke-intent.js brain-conversation.js brain-knowledge.js brain-game-data.js brain-game-facts.js brain-topics.js natural.css command-catalog.js command-guide.js blueprints.js drafts.js simulations.js playground.js lab.js events.js adventure.js drafts.css assets/malina.png;do
  curl -fsS --max-time 10 "$url/$file"|cmp - "$dest/web/$file"
 done
