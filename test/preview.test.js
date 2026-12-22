@@ -1,3 +1,7 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { catalog } from '../web/blueprints.js';
@@ -57,7 +61,7 @@ test('invalid references, types and out of range values fail closed', () => {
     ['music', { max: '5' }],
     ['poll', { multiple: 1 }],
     ['stream-studio', { handle: 'https://example.test/' }],
-    ['economy', { shop: 'x'.repeat(1400) }],
+    ['gaming', { mods: 'x'.repeat(1400) }],
   ]) {
     assert.throws(() =>
       store.save(
@@ -113,4 +117,37 @@ test('AutoMod sandbox respects exclusions and thresholds', () => {
   const v = { ...defaults('automod'), keywords: 'TEST', links: true, except: ['r'] };
   assert.equal(automod(v, 'test https://example.test', 7).length, 4);
   assert.deepEqual(automod(v, 'test', 7, ['r']), ['Wyjątek dla roli']);
+});
+
+test('removed games are not registered or writable, remaining activities are available',()=>{
+ const store=drafts();
+ const view=previewData({id:g,modules:[]},store);
+ assert.ok(!view.modules.some(m=>m.id==='economy'));
+ for(const module of ['economy','adventures']) {
+   assert.equal(Object.hasOwn(catalog,module),false);
+   assert.throws(()=>store.save(g,{module,version:0,values:{}}),{status:400});
+ }
+ assert.ok(catalog.gaming && catalog.activity && catalog.poll && catalog.contest);
+ assert.equal(catalog.seasons.section,'Aktywność');
+ assert.ok(!catalog['stream-studio'].fields.some(f=>f.key==='mode'));
+ store.close();
+});
+
+test('legacy saves do not expose retired sections or prevent a new community save',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'malina-forms-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'drafts.sqlite');
+  drafts(path).close();
+  const db=new DatabaseSync(path);
+  const old=db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)');
+  for (const id of ['economy','adventures','community'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
+  db.close();
+  const saved=drafts(path);
+  t.after(()=>saved.close());
+  assert.deepEqual(Object.keys(saved.read(g)),['community']);
+  const info=saved.read(g).community;
+  assert.deepEqual(info.values, defaults('community'));
+  const r=saved.save(g,{module:'community',version:info.version,values:{...info.values,gaming:true}});
+  assert.equal(r.version,4);
+  assert.deepEqual(r.history[0].values,defaults('community'));
 });

@@ -64,24 +64,18 @@ test('template refuses collisions, queues rather than mutating Discord immediate
   channels.set(channel,{type:4,name:'Gry'});
   await assert.rejects(templates({...ctx,input:{action:'queue',template:'gaming'}}),{status:409});
 });
-test('social polls persist distinct voters; quotes are self-submitted and removable',t=>{
-  const s=fixture(t);s.put(g,'community','settings',{fun:true,gaming:true});
+test('social polls persist distinct voters',t=>{
+  const s=fixture(t);s.put(g,'community','settings',{polls:true,gaming:true});
   const msg=play(s,g,actor,'ankieta','Gra?|A|B');const id=msg.match(/Ankieta ([a-f0-9]+)/)[1];
   play(s,g,actor,'glos',id+' 1');play(s,g,actor,'glos',id+' 2');play(s,g,target,'glos',id+' 2');
   assert.match(play(s,g,actor,'wyniki',id),/B: 2/);
   assert.throws(()=>play(s,other,actor,'wyniki',id),{status:403});
-  play(s,g,actor,'cytat','mój tekst');assert.match(play(s,g,target,'cytaty'),/mój tekst/);
-  play(s,g,actor,'cytat','usuń');assert.equal(play(s,g,target,'cytaty'),'Brak cytatów.');
 });
-test('gaming LFG and voluntary duel, shared boss with cooldown',t=>{
-  const s=fixture(t);s.put(g,'community','settings',{fun:true,gaming:true});
+test('gaming LFG remains available',t=>{
+  const s=fixture(t);s.put(g,'community','settings',{polls:true,gaming:true});
   const now=Date.now(),msg=play(s,g,actor,'lfg','Vintage Story',now),id=msg.match(/LFG ([a-f0-9]+)/)[1];
   assert.match(play(s,g,target,'dolacz',id,now),/Dołączono/);
   assert.match(play(s,g,actor,'ekipy','',now),/2 osób/);
-  assert.match(play(s,g,actor,'pojedynek','',now,()=>0),/Czekasz/);
-  assert.match(play(s,g,target,'pojedynek','',now,()=>1),/Wygrywasz/);
-  assert.match(play(s,g,actor,'boss','',now,()=>0),/985\/1000/);
-  assert.match(play(s,g,actor,'boss','',now,()=>0),/godzinę/);
 });
 test('self role setup rejects elevated roles and invalid triggers',async t=>{
   const s=fixture(t),member={id:actor,permissions:new PermissionsBitField(P.Administrator),roles:{highest:{comparePositionTo:()=>1}}};

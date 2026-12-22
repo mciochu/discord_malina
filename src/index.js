@@ -1,7 +1,6 @@
 import {commandScope,registerEnabled} from './command-scope.js';
 import {finishContests} from './contest.js';
 import {memberRolesChanged} from './leases.js';
-import {registerEconomy,handleEconomy} from './economy.js';
 import {registerAudio,handleAudio,audioTick,shutdownAudio} from './audio.js';
 import {registerMusic,handleMusic} from './music.js';
 import {onMessage,onStar,logEvent,registerActivity,handleActivity} from './activity.js';
@@ -57,7 +56,7 @@ async function register(guild) {
     await registerEnabled(host,guild,commands,[
       ['community',registerCommunity],['genshin',registerGenshin],['stream-studio',registerStream],
       ['activity',registerActivity],['music',registerMusic],['music',registerAudio],
-      ['economy',registerEconomy],['servertools',registerServerTools]
+      ['servertools',registerServerTools]
     ]);
     });
   } catch {
@@ -99,7 +98,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if(interaction.applicationId!==client.user.id)return;
   if(!host.preview){
   if(await handleOnboarding(interaction,host,store))return;
-  if(interaction.isChatInputCommand()&&interaction.commandName==='skarbiec'&&interaction.inCachedGuild()){await handleEconomy(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='odtwarzacz'&&interaction.inCachedGuild()){await handleAudio(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='muzyka'&&interaction.inCachedGuild()){await handleMusic(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='poziomy'&&interaction.inCachedGuild()){await handleActivity(interaction,host,store);return;}

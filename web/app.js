@@ -4,7 +4,7 @@ import {draftView,historySearch} from './drafts.js';
 let preferred,seed;
 function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany?')}
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
-import {onboardingView,activityView,automodView,musicView,migrationView,economyView} from './replacement.js';
+import {onboardingView,activityView,automodView,musicView,migrationView} from './replacement.js';
 import {creatorView} from './creator.js';
 import {templates} from '../src/templates.js';
 import { suiteView, permissionAudit, auditHistory, memberTools, discordAudit, serverTools, batchTools, ruleTools } from './suite.js';
@@ -54,31 +54,28 @@ Object.assign(icons,{
   Archiwum:'M3 4h18v5H3z M5 9v12h14V9 M10 13h4',
   Laboratorium:'M9 3h6 M10 3v7L4 20h16l-6-10V3',
   Moderacja:icons.Bezpieczeństwo,
-  Tawerna:'M4 3h12v18H4z M16 6h4v8h-4',
   Gaming:'M4 8h16l2 10H2z M8 10v6 M5 13h6 M16 12h1 M19 15h1', Społeczność:'M8 5a4 4 0 1 1 0 8a4 4 0 1 1 0-8 M2 21v-3q6-5 12 0v3 M17 6a3 3 0 1 1 0 6 M16 16q6 0 6 5'
 });
 Object.assign(cast,{
   Archiwum:['Azazel','azazel','Kopie struktury i odwracalne zmiany.'],
   Laboratorium:['Loremaster','loremaster','Harmonogram i kontrola stanu bota.'],
   Moderacja:['Judgement','judgement','Bezpieczeństwo i odpowiedzialna moderacja.'],
-  Tawerna:['Cerberus','cerberus','Chaos, wyzwania i kolekcjonowanie.'],
-  Gaming:['Malina','malina','Wybierz następną grę.'], Społeczność:['Justice','justice','Pokoje, zgłoszenia i role społeczności.']
+  Gaming:['Malina','malina','Zbierz ekipę, przygotuj ankietę lub zaplanuj spotkanie.'], Społeczność:['Justice','justice','Pokoje, zgłoszenia i role społeczności.']
 });
 Object.assign(icons,{Genshin:icons.Gaming,'TikTok LIVE':icons.Ogłoszenia});
 Object.assign(cast,{Genshin:['Malina','malina','Centrum Teyvatu.'],'TikTok LIVE':['Azazel','azazel','Studio streamera i głosowania.']});
-Object.assign(icons,{Skarbiec:icons.Moduły,Migracja:icons.Moduły,Powitania:icons.Role,'Aktywność':icons.Historia,Muzyka:'M9 18V5l12-2v13 M9 18a3 3 0 1 1-3-3 M21 16a3 3 0 1 1-3-3'});
-Object.assign(cast,{Skarbiec:['Lucifer','lucifer','Waluta, sklep i kolekcje.'],Migracja:['Lucifer','lucifer','Zastępowanie pozostałych botów bez zmiany serwera.'],Powitania:['Pandemonica','pandemonica','Powitania, weryfikacja i wybór ról.'],'Aktywność':['Justice','justice','Poziomy, logi, wyróżnienia i konkursy.'],Muzyka:['Malina','malina','Statystyki muzyczne i propozycje utworów.']});
+Object.assign(icons,{Migracja:icons.Moduły,Powitania:icons.Role,'Aktywność':icons.Historia,Muzyka:'M9 18V5l12-2v13 M9 18a3 3 0 1 1-3-3 M21 16a3 3 0 1 1-3-3'});
+Object.assign(cast,{Migracja:['Lucifer','lucifer','Zastępowanie pozostałych botów bez zmiany serwera.'],Powitania:['Pandemonica','pandemonica','Powitania, weryfikacja i wybór ról.'],'Aktywność':['Justice','justice','Poziomy, logi, wyróżnienia i konkursy.'],Muzyka:['Malina','malina','Statystyki muzyczne i propozycje utworów.']});
 Object.assign(cast,{
  Uprawnienia:['Judgement','judgement','Sprawdź, co dają wybrane role.'],
  AutoMod:['Cerberus','cerberus','Próba filtrów na własnych przykładach.'],
  Wydarzenia:['Justice','justice','Spotkania, ankiety i konkursy.'],
- Przygody:['Malina','malina','Przygotuj bohatera i wyślij go na wyprawę próbną.'],
  Zasoby:['Pandemonica','pandemonica','Zaplanuj zmiany i przygotuj materiały.']
 });
-Object.assign(icons,{Uprawnienia:icons.Role,AutoMod:icons.Bezpieczeństwo,Wydarzenia:icons.Historia,Przygody:icons.Gaming,Zasoby:icons.Archiwum});
+Object.assign(icons,{Uprawnienia:icons.Role,AutoMod:icons.Bezpieczeństwo,Wydarzenia:icons.Historia,Zasoby:icons.Archiwum});
 cast['Interakcje']=['Malina','malina','Sprawdź, kiedy Malina odpowie, i przypisz kanały do rozmów.'];
 icons['Interakcje']='M4 4h16v13H9l-5 4z M8 9h8 M8 13h5';
-const castOrder = ['Interakcje','Uprawnienia','AutoMod','Wydarzenia','Przygody','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Tawerna','Gaming','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja','Skarbiec'];
+const castOrder = ['Interakcje','Uprawnienia','AutoMod','Wydarzenia','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Gaming','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja'];
 const tabs = ['Przegląd', ...castOrder];
 const sectionDescription = {
   Przegląd: 'Stan serwera, aktywne funkcje i ostatnie zmiany.',
@@ -94,8 +91,7 @@ const navGroups = [
   ['Serwer', ['Przegląd', 'Kanały', 'Role','Uprawnienia', 'Ustawienia','Zasoby']],
   ['Automatyzacja', ['Ogłoszenia', 'Laboratorium','Moduły']],
   ['Administracja', ['Historia', 'Bezpieczeństwo','Moderacja','AutoMod','Archiwum','Migracja']],
-  ['Społeczność',['Powitania','Aktywność','Społeczność','Wydarzenia','Muzyka']],
-  ['Rozrywka',['Tawerna','Skarbiec','Przygody','Gaming']],
+  ['Społeczność',['Powitania','Aktywność','Społeczność','Gaming','Wydarzenia','Muzyka']],
   ['Studio twórcy',['Malina LIVE','Interakcje','Genshin','TikTok LIVE']],
 ];
 
@@ -107,7 +103,7 @@ const moduleCast = {
   structure: 'Kanały',
   roles: 'Role',
   settings: 'Ustawienia',
-  archive:'Archiwum', automation:'Laboratorium', community:'Tawerna', moderation:'Moderacja', permissions:'Role', members:'Moderacja',servertools:'Społeczność',bulk:'Laboratorium',templates:'Laboratorium',rules:'Laboratorium',genshin:'Genshin',onboarding:'Powitania',activity:'Aktywność',automod:'Bezpieczeństwo',music:'Muzyka',economy:'Skarbiec','stream-studio':'TikTok LIVE',
+  archive:'Archiwum', automation:'Laboratorium', community:'Gaming', moderation:'Moderacja', permissions:'Role', members:'Moderacja',servertools:'Społeczność',bulk:'Laboratorium',templates:'Laboratorium',rules:'Laboratorium',genshin:'Genshin',onboarding:'Powitania',activity:'Aktywność',automod:'Bezpieczeństwo',music:'Muzyka','stream-studio':'TikTok LIVE',
 };
 function context() {
   const guild=server.id;
@@ -412,14 +408,13 @@ function draw({ preserveScroll = false } = {}) {
     Moduły: modules,
     Ustawienia: settings,
     Migracja:()=>migrationView(context()),
-    Skarbiec:()=>economyView(context()),
     Powitania:()=>onboardingView(context()),
     'Aktywność':()=>activityView(context()),
     Muzyka:()=>musicView(context()),
     Genshin:()=>creatorView(context(),'Genshin'),
     'TikTok LIVE':()=>creatorView(context(),'TikTok LIVE'),
     Społeczność:()=>serverTools(context()),
-    ...Object.fromEntries(['Archiwum','Laboratorium','Moderacja','Tawerna','Gaming'].map(k=>[k,()=>k==='Moderacja'?block(suiteView(context(),k),memberTools(context())):k==='Laboratorium'?block(suiteView(context(),k),batchTools(context(),templates),ruleTools(context())):suiteView(context(),k)])),
+    ...Object.fromEntries(['Archiwum','Laboratorium','Moderacja','Gaming'].map(k=>[k,()=>k==='Moderacja'?block(suiteView(context(),k),memberTools(context())):k==='Laboratorium'?block(suiteView(context(),k),batchTools(context(),templates),ruleTools(context())):suiteView(context(),k)])),
   };
   const draft=Object.values(catalog).some(d=>d.section===tab);
   const content = el('div','chapter-content',draft&&(server.preview||!view[tab])?draftView(context(),tab,preferred,seed):view[tab]());

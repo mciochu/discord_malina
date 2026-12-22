@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 const root=resolve(import.meta.dirname,'..');
 import {defaults as onboardingDefaults} from '../src/onboarding.js';
 import {defaults as activityDefaults} from '../src/activity.js';
-import {defaults as economyDefaults} from '../src/economy.js';
 import {configDefault as automodDefaults} from '../src/modules/automod.js';
 import {migrationPlan} from '../src/replacement-plan.js';
 const dir=tmpdir();
@@ -15,7 +14,7 @@ const id='123456789012345678',cat='223456789012345678';
 const channels=[{id:cat,type:'GuildCategory',name:'INFORMACJE',position:0,parentId:null},...['regulamin','lobby','boosts','weryfikacja','auto-role','level-up','logi-ogólne','logi-wiadomości','logi-głosowe','logi-użytkownicy','muzyka','streamy','kody','nowości','pomoc','wspólne-granie','komendy'].map((name,i)=>({id:String(323456789012345678n+BigInt(i)),name,type:'GuildText',position:i,parentId:cat,topic:'Kanał serwera',slowmode:0})),{id:'423456789012345678',type:'GuildVoice',name:'Pogaduchy',position:0,parentId:cat,bitrate:64000,userLimit:0}].map(c=>({...c,view:true,manage:true,send:true,history:true}));
 const guild={id,name:'Próbny serwer',memberCount:46,administrator:true,modules:JSON.parse(await readFile(root+'/src/modules/manifest.json','utf8')).map(m=>({...m,enabled:false,state:'ok'})),inventory:{server:{id,name:'Próbny serwer',memberCount:46,maxBitrate:96000,afkChannelId:null,afkTimeout:300,systemChannelId:null},permissions:['Administrator'],roles:[{id:'623456789012345678',position:1,name:'Moderator',permissions:['ViewChannel'],editable:true,managed:false,color:123,hoist:false,multiColor:false}],channels},history:[]};
 guild.inventory.roles.push({id:'623456789012345679',name:'Nowy członek',permissions:['MentionEveryone'],editable:false,managed:false,position:2},{id:'623456789012345680',name:'Zweryfikowany',permissions:[],editable:false,managed:false,position:3},{id:'623456789012345681',name:'Martine',permissions:[],editable:false,managed:true,position:4});
-guild.suite={migration:migrationPlan(guild.inventory),onboarding:{draft:onboardingDefaults(),active:null,memberIntent:false},activity:{draft:activityDefaults(),active:null,messageEvents:false,messageContent:false,giveaways:[]},economy:{draft:economyDefaults(),active:null},automod:{draft:automodDefaults(),rules:{}},music:{draft:{requestChannel:null},active:null,queue:[],lastfm:false,audioConfigured:false,audio:null},jobs:[],snapshots:[],undo:[],community:{},servertools:{},rules:[],health:{}};
+guild.suite={migration:migrationPlan(guild.inventory),onboarding:{draft:onboardingDefaults(),active:null,memberIntent:false},activity:{draft:activityDefaults(),active:null,messageEvents:false,messageContent:false,giveaways:[]},automod:{draft:automodDefaults(),rules:{}},music:{draft:{requestChannel:null},active:null,queue:[],lastfm:false,audioConfigured:false,audio:null},jobs:[],snapshots:[],undo:[],community:{},servertools:{},rules:[],health:{}};
 const writes=[];
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.woff2':'font/woff2'};
 let loggedIn=true;
@@ -54,7 +53,7 @@ try {
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
   for(let i=0;i<50;i++){await sleep(100);if(await run('!!document.querySelector("nav button")'))break;}
-  for(const name of ['Migracja','Powitania','Aktywność','Bezpieczeństwo','Muzyka','Skarbiec']){
+  for(const name of ['Migracja','Powitania','Aktywność','Bezpieczeństwo','Muzyka']){
     await run('Array.from(document.querySelectorAll("nav button")).find(b=>b.textContent.trim()==='+JSON.stringify(name)+').click()');
     await sleep(200);
     assert.ok(await run('!!document.querySelector("nav button.selected")'));
@@ -71,6 +70,6 @@ try {
     }
   }
  }
- assert.deepEqual(errors,[]);console.log('Chromium: six migration screens, desktop/mobile and draft save passed.');
+ assert.deepEqual(errors,[]);console.log('Chromium: five migration screens, desktop/mobile and draft save passed.');
  ws.close();
 } finally {proc.kill();server.close();await new Promise(r=>setTimeout(r,400));await rm(profile,{recursive:true,force:true});}

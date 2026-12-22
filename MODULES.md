@@ -15,7 +15,7 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Ustawienia serwera](src/modules/settings.js) | Zastane ustawienia | ManageGuild | Guilds | [management](test/management.test.js) |
 | [Harmonogram](src/modules/automation.js) | Discord OFF | Według operacji docelowej | Guilds | [suite2](test/suite2.test.js) |
 | [Archiwum struktury](src/modules/archive.js) | Discord OFF | Odczyt widocznych metadanych | Guilds | [preview](test/preview.test.js) |
-| [Żyjąca tawerna](src/modules/community.js) | Discord OFF | Odpowiedzi na interakcje | Guilds | [commands](test/commands.test.js) |
+| [Wspólne granie i ankiety](src/modules/community.js) | Discord OFF | Odpowiedzi na interakcje | Guilds | [commands](test/commands.test.js) |
 | [Moderacja](src/modules/moderation.js) | Discord OFF | ModerateMembers, KickMembers lub BanMembers według działania | Guilds | [suite](test/suite.test.js) |
 | [Macierz uprawnień](src/modules/permissions.js) | Discord OFF | ManageRoles, hierarchia i lista dozwolonych zmian | Guilds | [preview](test/preview.test.js) |
 | [Zarządzanie członkami](src/modules/members.js) | Discord OFF | ManageRoles, dodatkowo ViewAuditLog przy rolach czasowych | Guilds, GuildMembers przy wykrywaniu zmian ról | [leases](test/leases.test.js) |
@@ -29,7 +29,6 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Poziomy i aktywność](src/modules/activity.js) | Discord OFF | SendMessages, ReadMessageHistory, ManageRoles według działania | GuildMessages, GuildMessageReactions, GuildModeration, MessageContent tylko dla treści | [commands](test/commands.test.js) |
 | [AutoMod Discorda](src/modules/automod.js) | Discord OFF | ManageGuild i zależności wybranej reakcji | Guilds | [replacement](test/replacement.test.js) |
 | [Muzyka i Last.fm](src/modules/music.js) | Discord OFF | Connect, Speak, ViewChannel dla odtwarzacza | GuildVoiceStates | [replacement](test/replacement.test.js) |
-| [Skarbiec i kolekcje](src/modules/economy.js) | Discord OFF | Odpowiedzi na interakcje | Guilds | [adventure](test/adventure.test.js) |
 
 ## Formularze WWW
 
@@ -50,12 +49,10 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | activity | Aktywność | Poziomy i aktywność | 14 |
 | automod | AutoMod | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
-| stream-studio | TikTok LIVE | Studio transmisji | 13 |
-| community | Tawerna | Rozrywka | 7 |
+| stream-studio | TikTok LIVE | Studio transmisji | 12 |
+| community | Gaming | Ekipy i ankiety | 4 |
 | music | Muzyka | Muzyka i Last.fm | 6 |
-| economy | Skarbiec | Ekonomia i kolekcje | 7 |
 | gaming | Gaming | Wspólne granie | 8 |
-| adventures | Przygody | RPG | 7 |
 | poll | Wydarzenia | Ankiety | 5 |
 | event | Wydarzenia | Wydarzenia | 8 |
 | contest | Wydarzenia | Konkurs | 7 |
@@ -69,5 +66,5 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | calendar | Wydarzenia | Plan tygodnia | 11 |
 | sources | Genshin | Źródła i kalendarz | 9 |
 | coop | Genshin | Drużyny i pomoc | 7 |
-| seasons | Przygody | Sezon i zadania | 8 |
+| seasons | Aktywność | Sezon i zadania | 8 |
 | obs | TikTok LIVE | Nakładka OBS | 5 |

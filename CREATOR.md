@@ -52,7 +52,6 @@ Router sprawdza serwer, uprawnienia, autora i przeznaczenie kanału. Pierwszeńs
 | Profile, ustawienia, kolejka | Prywatne okna z potwierdzeniem zapisu i usunięcia. UID jest potrzebny do kolejki ocen. Zgłoszenie nie uruchamia automatycznej oceny. |
 | Rankingi i minigry | Wspólna runda, jawne dołączenie i ranking quizu. Wynik osobisty pod przyciskiem. Nie włączamy osobnego naliczania aktywności ani drugiej ekonomii. |
 | Muzyka | Swobodny link do utworu nie powinien uruchamiać odtwarzania ani zmieniać kolejki innego bota. Moduł pozostaje w szkicach. |
-| Ekonomia i profile społecznościowe | Saldo i ustawienia wymagają prywatnej odpowiedzi. Przelew, zakup i publikacja profilu wymagają świadomej decyzji. Brak akcji na podstawie tekstu. |
 | Studio | Zmiana głosu aktualizuje istniejącą kartę. Zarządzanie sesją nadal wymaga uprawnień. Głosowanie tekstowe domyślnie wyłączone do przypisania kanału. |
 | Powitania, role, moderacja, ogłoszenia | Zachowujemy istniejące ustawienia kart, szablony i kontrole uprawnień. Brak podłączenia do routera wiadomości. |
 

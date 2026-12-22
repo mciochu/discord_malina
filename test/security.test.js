@@ -403,7 +403,7 @@ test('temporary Discord refresh outage does not delete the remembered session', 
 test('roadmap endpoints are protected by live authorization and CSRF',async t=>{
   const {http,login}=await fixture(t);
   const {cookie,csrf}=await login();
-  for(const op of ['automation','archive','community','moderation','permissions','members','servertools','bulk','templates','rules','undo','audit-page','snapshot-download','member-lookup','discord-audit','job-cancel','onboarding','activity','automod','automod-list','music','economy','migration-seed']){
+  for(const op of ['automation','archive','community','moderation','permissions','members','servertools','bulk','templates','rules','undo','audit-page','snapshot-download','member-lookup','discord-audit','job-cancel','onboarding','activity','automod','automod-list','music','migration-seed']){
     const path='/api/guilds/'+guild+'/'+op;
     assert.equal((await http(path,{body:{}})).status,401);
     assert.equal((await http(path,{cookie,body:{}})).status,403);
@@ -436,7 +436,9 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  assert.equal((await post('draft',body,{})).status,401);
  assert.equal((await post('draft',body,{cookie:credentials.cookie})).status,403);
  assert.equal((await http('/api/guilds/'+other+'/draft',{...credentials,body})).status,403);
- for(const op of ['onboarding','migration-seed','rules','automation','archive','permissions','music','economy','automod','genshin','stream-studio','members','moderation'])assert.equal((await post(op)).status,403,op);
+ for(const op of ['onboarding','migration-seed','rules','automation','archive','permissions','music','automod','genshin','stream-studio','members','moderation'])assert.equal((await post(op)).status,403,op);
+ assert.equal((await post('economy')).status,404);
+ assert.equal((await post('toggle',{id:'economy',enabled:true})).status,403);
  assert.equal((await post('toggle',{id:'onboarding',enabled:true})).status,403);
  assert.equal((await post('structure',{action:'drag'})).status,403);
  assert.equal((await post('announcements',{embed:{}})).status,403);
@@ -448,7 +450,7 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  const auth=await login();
  const view=(await http(path,auth)).json();
  assert.equal(view.preview,true);
- assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,17);
+ assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,16);
  assert.deepEqual(view.drafts.onboarding.values,body.values);
  oauth.guilds=async()=>[];
  assert.equal((await post('draft',{...body,version:1},auth)).status,403);

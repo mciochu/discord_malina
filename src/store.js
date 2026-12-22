@@ -94,9 +94,6 @@ export function openStore(path = 'data/malina.sqlite') {
     },
     genshinQuizRanking(guild){return db.prepare("SELECT key, CAST(json_extract(data,'$.score') AS INTEGER) AS score FROM suite WHERE guild=? AND namespace='genshin-quiz' ORDER BY score DESC,key LIMIT 10").all(guild);},
     activityRanking(guild){return db.prepare("SELECT key, CAST(json_extract(data,'$.xp') AS INTEGER) AS xp FROM suite WHERE guild=? AND namespace='activity-users' AND json_extract(data,'$.ranking')=1 AND json_extract(data,'$.optout')=0 ORDER BY xp DESC,key LIMIT 10").all(guild);},
-    ranking(guild) {
-      return db.prepare("SELECT key, CAST(json_extract(data,'$.xp') AS INTEGER) AS xp FROM suite WHERE guild=? AND namespace='profiles' AND json_extract(data,'$.ranking')=1 ORDER BY xp DESC,key LIMIT 10").all(guild);
-    },
     remove(guild, ns, key) { return drop.run(guild, ns, key).changes > 0; },
     enqueue(id, guild, actor, due, value) {
       const n = db.prepare("SELECT count(*) AS n FROM jobs WHERE guild=? AND state IN ('pending','sending')").get(guild).n;

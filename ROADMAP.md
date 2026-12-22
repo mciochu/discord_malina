@@ -37,32 +37,9 @@ Podstawa: `5f7067b` (trwałe sesje OAuth). Nie wolno scalać z main ani przełą
 | AutoMod | szkic, przygotowanie wyłączonej reguły słów/wzmianek, odczyt i aktywacja własnych reguł | test Discorda i pozostałe typy reguł |
 | Ochrona przed raidem | alert ryzyka uprawnień i próg dołączeń w oknie czasowym | pełna analiza wzorców i testy integracyjne |
 
-## Rozrywka
+## Wspólne granie
 
-| Punkt | Stan |
-|---|---|
-| Sąd piekielny | NIE |
-| Koło chaosu | losowe dobrowolne zadania |
-| Piekielna ruletka | losowe fikcyjne nagrody, bez realnych środków |
-| Cytaty legend | dobrowolne własne cytaty, usuwanie przez autora |
-| Księga przypałów | NIE (oddzielny moduł) |
-| Losowanie ofiary | częściowo: zadania dla ochotnika, bez losowego wskazywania innych |
-| Podatek Lucifer | NIE |
-| Kawa Pandemoniki | losowe dialogi |
-| Pojedynki | dobrowolne parowanie i losowy wynik; brak turowej walki |
-| Pakt z diabłem | dzienne wyzwanie; brak zaliczania i tygodniowych zadań |
-| Polowanie na demony / boss | wspólny boss, HP, ataki z cooldownem |
-| Wybory dyktatora | można zorganizować ankietą; brak osobnego cyklu |
-| Bingo Discorda | NIE |
-| Wyrocznia | losowe odpowiedzi |
-| Piekielne kasyno | tylko bezpłatne losowania, bez realnej waluty; brak osobnych minigier |
-| Tryb świąteczny | NIE |
-| Pojedynek na memy | NIE |
-| Losowanie gry | gotowe losowanie z listy |
-| Osiągnięcia | NIE; bez automatycznego śledzenia rozmów |
-| Ekonomia | fikcyjne monety, XP, poziomy, dzienne nagrody, paczki, osiem kart, kolekcja, dobrowolny ranking, usuwanie profilu |
-| Ekwipunek, sklep, rynek, tytuły, sezony, kosmetyki | częściowo: ekwipunek, konfigurowalny sklep kosmetyczny, kolekcje i polowania; brak rynku, sezonów i tytułów |
-| Żyjąca tawerna | dialogi postaci, reguły zdarzeń i tygodniowe ogłoszenia | brak pełnej symulacji nastrojów, relacji i harmonogramów postaci |
+Pozostają ankiety, ekipy, zadania dnia i dialogi postaci. Poziomy i sezony znajdują się w Aktywności.
 
 ## Loremaster i Gaming
 
@@ -76,13 +53,13 @@ Podstawa: `5f7067b` (trwałe sesje OAuth). Nie wolno scalać z main ani przełą
 | Turnieje | NIE |
 | Kalendarz premier i aktualizacji gier | NIE |
 | Biblioteka modów | NIE |
-| Profile gamingowe | częściowo: profile ekonomii i LFG; brak preferencji gamingowych |
-| Głosowanie na grę | ankieta i losowanie z listy |
+| Profile gamingowe | Ogłoszenia drużyn i lista uczestników |
+| Głosowanie na grę | ankieta |
 | Statystyki wspólnego grania | NIE |
 
 ## UI i wydanie
 
-Dodano sekcje Archiwum, Laboratorium, Moderacja, Tawerna, Gaming i Społeczność. Wykorzystują dotychczasowe grafiki. Beelzebub, Modeus i Zdrada nie mają jeszcze odrębnych grafik ani działów. Potrzebny pełny test responsywności i dostępności.
+Dodano sekcje Archiwum, Laboratorium, Moderacja, Gaming i Społeczność. Wykorzystują dotychczasowe grafiki. Beelzebub, Modeus i Zdrada nie mają jeszcze odrębnych grafik ani działów. Potrzebny pełny test responsywności i dostępności.
 
 Nowe moduły są domyślnie wyłączone. Zachowano OAuth, konta systemd, rozdzielenie tokena bota od panelu, kontrolę CSRF/Origin, bieżące uprawnienia i izolację serwerów. Testy korzystają z atrap oraz tymczasowych baz, nie zmieniają prawdziwego Discorda.
 

@@ -50,21 +50,22 @@ export function migrationCheck(doc, inventory) {
 }
 export function csvCheck(text) {
   const rows = lines(text);
-  check(rows.shift() === 'user_id,xp,coins' && rows.length > 0 && rows.length <= 10000);
-  let xp = 0,
-    coins = 0;
+  const header=rows.shift();
+  const old=header==='user_id,xp,coins';
+  check((header==='user_id,xp'||old) && rows.length > 0 && rows.length <= 10000);
+  let xp = 0;
   const ids = new Set();
   for (const row of rows) {
-    const match = /^([1-9]\d{16,19}),(\d{1,9}),(\d{1,9})$/.exec(row);
+    // Older exports can carry one extra numeric field. Only XP is imported for analysis.
+    const match = (old ? /^([1-9]\d{16,19}),(\d{1,9}),\d{1,9}$/ : /^([1-9]\d{16,19}),(\d{1,9})$/).exec(row);
     check(
-      match && !ids.has(match[1]) && +match[3] <= 100000000,
+      match && !ids.has(match[1]),
       'Błędny lub powtórzony wiersz ' + (ids.size + 2)
     );
     ids.add(match[1]);
     xp += Number(match[2]);
-    coins += Number(match[3]);
   }
-  return { rows: ids.size, xp, coins };
+  return { rows: ids.size, xp };
 }
 export function liveState(previous = {}, event, now = Date.now()) {
   const state = { ...previous };

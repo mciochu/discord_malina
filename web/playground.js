@@ -1,7 +1,6 @@
 import { gearLines } from './natural-cards.js';
 import { catalogLine, searchCharacters, elements } from './natural.js';
-import { adventure, duelPlan, bingoBoard, settle } from './adventure.js';
-import { election, playlist, attend, caseStep } from './events.js';
+import { leaguePlan, election, playlist, attend, caseStep } from './events.js';
 import { botMap } from './simulations.js';
 import {
   migrationCheck,
@@ -133,7 +132,7 @@ export function playground(ctx, id, get) {
     return panel(
       'Porównaj eksport',
       note(
-        'Analiza działa lokalnie. Pobierz wzór JSON i uzupełnij identyfikatory jako tekst. CSV sald i poziomów wymaga nagłówka user_id,xp,coins. Dane nie są przenoszone.'
+        'Analiza działa lokalnie. Pobierz wzór JSON i uzupełnij identyfikatory jako tekst. CSV poziomów wymaga nagłówka user_id,xp. Dane nie są przenoszone.'
       ),
       button('Pobierz wzór JSON', () => download(example, 'integracje')),
       field('Plik do analizy', file),
@@ -143,7 +142,7 @@ export function playground(ctx, id, get) {
         const content = await f.text();
         if (f.name.toLowerCase().endsWith('.csv')) {
           const r = csvCheck(content);
-          show('Liczba wierszy: ' + r.rows, 'Suma XP: ' + r.xp, 'Suma sald: ' + r.coins);
+          show('Liczba wierszy: ' + r.rows, 'Suma XP: ' + r.xp);
         } else show(...migrationCheck(JSON.parse(content), server.inventory));
       })
     );
@@ -397,8 +396,7 @@ export function playground(ctx, id, get) {
       question = data(),
       consent = data('', 'checkbox');
     const alias = data('Widz 1'),
-      choice = data(1, 'number'),
-      pool = data('A\nB\nC\nD\nE', 'area');
+      choice = data(1, 'number');
     const summary = el('div', 'draft-report'),
       chart = el('div', 'metric-chart'),
       questions = el('div', 'draft-report');
@@ -475,111 +473,6 @@ export function playground(ctx, id, get) {
         field('Opcja 1–5', choice),
         tryIt('Oddaj głos', () => run('vote', { alias: alias.value, choice: choice.valueAsNumber }))
       ),
-      field('Pozycje do losowania • po jednej w wierszu', pool),
-      tryIt('Losuj wyzwanie', (v) =>
-        show(v.mode, ...draw(pool.value, v.mode === 'Skład czterech postaci' ? 4 : 1))
-      )
-    );
-  }
-  if (id === 'adventures') {
-    let p = { coins: 0, xp: 0, cards: {} },
-      now = Date.now();
-    const summary = el('div', 'draft-report', 'Rozpocznij próbę, aby utworzyć tymczasowego bohatera.');
-    function update() {
-      const a = p.adventure;
-      if (!a) return;
-      summary.replaceChildren(
-        el(
-          'strong',
-          '',
-          a.element +
-            ' • ranga ' +
-            (1 + Math.floor(a.experience / 100)) +
-            ' • ' +
-            p.xp +
-            ' XP • saldo ' +
-            p.coins
-        ),
-        note(
-          'Broń +' +
-            a.weapon +
-            ' • artefakt +' +
-            a.artifact +
-            ' • ruda ' +
-            a.ore +
-            ' • energia ' +
-            a.energy +
-            ' • karty ' +
-            Object.values(p.cards).reduce((a, b) => a + b, 0)
-        ),
-        note(
-          a.trip
-            ? 'Koniec wyprawy za ' + Math.ceil(Math.max(0, a.trip.end - now) / 60000) + ' min'
-            : a.fight
-              ? 'Tura ' +
-                (a.fight.turn + 1) +
-                ' • HP ' +
-                a.fight.hp +
-                ' • przeciwnik ' +
-                a.fight.enemy +
-                ' • ładunek ' +
-                a.fight.charge +
-                '/3'
-              : a.last || 'Gotowość do wyprawy'
-        ),
-        note([...a.badges, ...a.titles].join(' • ') || 'Bez odznak')
-      );
-    }
-    function doStep(label, kind) {
-      return button(label, () => {
-        try {
-          p = adventure(p, { kind, revision: p.adventure?.revision ?? 0, consent: true }, get(), now);
-          update();
-          out.hidden = true;
-        } catch (e) {
-          show(e.message);
-        }
-      });
-    }
-    return panel(
-      'Próba RPG',
-      note('Osobna symulacja bez zapisu. Czas możesz przewijać. Zmiana zakładki kończy próbę.'),
-      summary,
-      row(
-        doStep('Rozpocznij próbę', 'join'),
-        doStep('Wyrusz', 'travel'),
-        button('Przewiń czas', () => {
-          now = Math.max(now + 60000, p.adventure?.trip?.end ?? 0);
-          update();
-        }),
-        doStep('Odbierz nagrodę', 'collect')
-      ),
-      row(
-        doStep('Domena', 'domain'),
-        doStep('Boss', 'boss'),
-        doStep('Atak', 'strike'),
-        doStep('Obrona', 'guard'),
-        doStep('Zdolność', 'skill')
-      ),
-      row(doStep('Wykuj broń', 'forge'), doStep('Odbierz kartę', 'card'), doStep('Odbierz tytuł', 'title'))
-    );
-  }
-  if (id === 'economy') {
-    const price = data(100, 'number'),
-      balance = data(150, 'number'),
-      seller = data(0, 'number');
-    return panel(
-      'Rozliczenie jednej oferty',
-      note('Próba dotyczy fikcyjnej waluty. Każde obliczenie zaczyna się od wpisanych sald.'),
-      row(field('Cena', price), field('Saldo kupującego', balance), field('Saldo sprzedawcy', seller)),
-      tryIt('Przelicz ofertę', (v) => {
-        const result = settle(balance.valueAsNumber, seller.valueAsNumber, price.valueAsNumber, v.fee);
-        show(
-          'Kupujący • ' + result.buyer + ' ' + v.currency,
-          'Sprzedawca • ' + result.seller + ' ' + v.currency,
-          'Opłata • ' + result.charge + ' ' + v.currency
-        );
-      })
     );
   }
   if (id === 'event') {
@@ -695,44 +588,6 @@ export function playground(ctx, id, get) {
       )
     );
   }
-  if (id === 'community') {
-    const people = data('A\nB\nC\nD', 'area'),
-      grid = el('div', 'bingo');
-    const words = data(
-      'Wspólny boss\nNowy rekord\nZagadka\nPowrót do bazy\nWyzwanie\nWybór widzów\nZdjęcie grupowe\nOstatnia runda\nNiespodzianka',
-      'area'
-    );
-    return panel(
-      'Tawerna na próbę',
-      note('Lista wyłącznie dla chętnych. Wynik pozostaje na tym ekranie.'),
-      field('Po jednej osobie w wierszu', people),
-      row(
-        tryIt('Losuj osobę', () => show(...draw(people.value, 1))),
-        tryIt('Losuj zadanie', (v) => show(...draw(v.prompts, 1))),
-        tryIt('Losuj parę', () => show(...draw(people.value, 2)))
-      ),
-      field('Bingo • 9 różnych haseł', words),
-      tryIt('Ułóż planszę', () => {
-        const rows = lines(words.value);
-        if (rows.length !== 9) return show('Podaj 9 haseł.');
-        const b = bingoBoard(draw(words.value, 9));
-        grid.replaceChildren(
-          ...b.cells.map((name, i) => {
-            const k = button(name, () => {
-              const r = b.toggle(i);
-              k.setAttribute('aria-pressed', String(r.active));
-              show('Zaznaczone: ' + r.count + ' / 9 • linie: ' + r.lines);
-            });
-            k.setAttribute('aria-pressed', 'false');
-            return k;
-          })
-        );
-        show('Zaznaczaj zrealizowane pola.');
-      }),
-      grid
-    );
-  }
-
   if (id === 'obs') {
     const view = el('div', 'obs-panel'),
       likes = data(0, 'number'),
@@ -850,7 +705,7 @@ export function playground(ctx, id, get) {
         ),
         tryIt('Rozpisz ligę', (v) =>
           show(
-            ...duelPlan(teams(list.value, v.limit).flatMap((g) => g.members)).map(
+            ...leaguePlan(teams(list.value, v.limit).flatMap((g) => g.members)).map(
               (r, i) => 'Runda ' + (i + 1) + ' • ' + r.map((p) => p.join(' ↔ ')).join(', ')
             )
           )

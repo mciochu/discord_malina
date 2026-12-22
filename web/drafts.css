@@ -182,24 +182,6 @@
   flex: 1 1 165px;
 }
 
-.bingo {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-.bingo button {
-  overflow-wrap: anywhere;
-  white-space: normal;
-  min-height: 64px;
-  min-width: 0;
-  padding: 6px;
-}
-.bingo button[aria-pressed='true'] {
-  color: white;
-  border-color: #ea5368;
-  background: #872435;
-}
-
 .obs-panel {
   display: grid;
   min-height: 180px;

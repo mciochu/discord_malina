@@ -124,3 +124,19 @@ export function calendar(week, quiet = []) {
   check(week.length === 7 && week.every(text) && quiet.every((i) => Number.isInteger(i) && i >= 0 && i < 7));
   return week.map((title, i) => ({ day: i, title, skipped: quiet.includes(i) }));
 }
+
+export function leaguePlan(people) {
+  check(
+    people.length >= 2 && people.length <= 32 && new Set(people).size === people.length,
+    'Podaj od 2 do 32 różnych ochotników.'
+  );
+  let pool = [...people];
+  if (pool.length % 2) pool.push(null);
+  return Array.from({ length: pool.length - 1 }, () => {
+    const pairs = [];
+    for (let i = 0; i < pool.length / 2; i++)
+      if (pool[i] && pool[pool.length - i - 1]) pairs.push([pool[i], pool[pool.length - i - 1]]);
+    pool.splice(1, 0, pool.pop());
+    return pairs;
+  });
+}

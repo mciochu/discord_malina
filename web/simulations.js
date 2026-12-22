@@ -65,11 +65,10 @@ export function risk(role) {
   ];
 }
 export const botMap = {
-  Mimu: 'Powitania • sprawdź szablony i salda',
+  Mimu: 'Powitania • sprawdź szablony',
   'carl-bot': 'Weryfikacja • potwierdź emoji i role',
   Martine: 'LIVE i poziomy • potwierdź reguły XP',
   Dyno: 'Moderacja • sprawdź wykluczenia i logi',
-  OwO: 'Kolekcje • potrzebny eksport i zgody',
   '.fmbot': 'Last.fm • połączenia użytkowników',
   Musico: 'Muzyka • sprawdź listy odtwarzania i dostęp',
 };
@@ -291,7 +290,7 @@ export function report(id, v, s) {
           .replaceAll('{creator}', '@' + (v.handle || 'twórca'))
           .replaceAll('{url}', v.handle ? 'https://www.tiktok.com/@' + v.handle + '/live' : '[link LIVE]'),
         v.video.replaceAll('{creator}', '@' + (v.handle || 'twórca')),
-        v.mode + ' • cel ' + v.likes,
+        'Cel polubień • ' + v.likes,
         'Stan nieznany • most wyłączony',
       ];
     case 'genshin':
@@ -305,13 +304,9 @@ export function report(id, v, s) {
         ),
       ];
     case 'community':
-      return [v.mode, ...lines(v.prompts), ...lines(v.awards)];
+      return [v.gaming?'Ekipy włączone':'Ekipy wyłączone',v.polls?'Ankiety włączone':'Ankiety wyłączone',v.tasks?'Zadania włączone':'Zadania wyłączone',v.living?'Dialogi włączone':'Dialogi wyłączone'];
     case 'music':
       return [v.period + ' • kolejka ' + lines(v.tracks).length + ' / ' + v.max, ...lines(v.tracks)];
-    case 'economy':
-      return [v.season + ' • ' + v.daily + ' ' + v.currency + ' dziennie', ...lines(v.shop)];
-    case 'adventures':
-      return [v.title + ' • ' + v.element, v.mode + ' • ' + v.duration + ' min • nagroda ' + v.reward];
     case 'gaming':
       return [v.game + ' • ' + v.format + ' • ' + v.limit + ' miejsc', ...date, ...lines(v.mods)];
     case 'automod':

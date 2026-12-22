@@ -20,7 +20,7 @@ export const examples = {
     'Ranking quizu',
     'Jak działa Hyperbloom?',
     'Jaki żywioł ma Furina?',
-    'Wylosuj wyzwanie',
+    'Wyzwanie dnia',
   ],
   pomoc: ['Potrzebuję pomocy z bossem', 'Kto pomoże mi z domeną?', 'Szukam kogoś do pokonania tego bossa'],
   flex: ['Pokaż moją Furinę', 'Mój Neuvillette', 'Porównaj moje buildy', '712345678 Furina'],

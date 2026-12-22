@@ -64,8 +64,8 @@
   },
   {
     "id": "community",
-    "name": "Żyjąca tawerna",
-    "description": "Włączaj opcjonalne gry, profile i dialogi.",
+    "name": "Wspólne granie i ankiety",
+    "description": "Ogłoszenia drużyn, ankiety, codzienne zadania i dialogi postaci.",
     "kind": "action",
     "defaultOn": false
   },
@@ -157,13 +157,6 @@
     "id": "music",
     "name": "Muzyka i Last.fm",
     "description": "Publiczne statystyki słuchania i kolejka propozycji muzycznych.",
-    "kind": "action",
-    "defaultOn": false
-  },
-  {
-    "id": "economy",
-    "name": "Skarbiec i kolekcje",
-    "description": "Konfigurowalna fikcyjna waluta, sklep kosmetyczny, polowania i walki z NPC.",
     "kind": "action",
     "defaultOn": false
   }

@@ -63,13 +63,13 @@ test('schedule validates permissions, date, and message length',async t=>{
   await automation({...ctx,input});assert.equal(s.jobs(g).length,1);
   await assert.rejects(automation({...ctx,input:{...input,due:0}}),{status:400});
 });
-test('community opt-in, daily once per day, cards and balances separated',t=>{
-  const s=storeFixture(t);assert.throws(()=>play(s,g,actor,'daily'),{status:403});
-  s.put(g,'community','settings',{economy:true,fun:true,gaming:true,living:true});
-  assert.match(play(s,g,actor,'daily','',1000),/25 monet/);assert.match(play(s,g,actor,'daily','',1000),/już/);
-  assert.match(play(s,g,actor,'karta','',1000,()=>0),/Pandemonica/);assert.match(play(s,g,actor,'profil'),/5 monet/);
-  assert.match(play(s,g,target,'profil'),/0 monet/);assert.throws(()=>play(s,other,actor,'profil'),{status:403});
-  assert.equal(play(s,g,actor,'gra','A,B',1000,()=>1),'Malina wybiera: B');
+test('retired commands stay inaccessible with legacy configuration',t=>{
+  const s=storeFixture(t);
+  s.put(g,'community','settings',{economy:true,fun:true,gaming:true,living:true,tasks:true});
+  for(const name of ['daily','karta','profil','gra','cytat','cytaty','pojedynek','boss','wyrocznia','chaos','kostka','ruletka','kawa','kolekcja','ranking'])
+    assert.throws(()=>play(s,g,actor,name),{status:403});
+  assert.match(play(s,g,actor,'zadanie'),/Zadanie dnia/);
+  assert.match(play(s,g,actor,'postac','',1000,()=>0),/Lucifer/);
 });
 function moderationFixture(){
   const permissions=new PermissionsBitField(P.Administrator);

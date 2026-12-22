@@ -138,19 +138,3 @@ export function migrationView(ctx){
     box(title('Konfiguracja'),row(button('Powitania',()=>navigate('Powitania')),button('Aktywność',()=>navigate('Aktywność')),button('Muzyka',()=>navigate('Muzyka'))))
   );
 }
-export function economyView(ctx){
-  const {el,box,block,row,title,note,field,button,pill,server,active,save}=ctx;
-  const data=server.suite?.economy;if(!data)return box(note('Brak danych.'));
-  const d=data.draft,currency=input(d.currency,'text',{maxLength:24}),daily=input(d.daily,'number',{min:1,max:1000}),cool=input(d.huntCooldown,'number',{min:15,max:1440}),list=el('div',''),items=[];
-  function add(item={id:'',name:'',price:25}){
-    if(items.length>=40)return;
-    const id=input(item.id,'text',{maxLength:24}),name=input(item.name,'text',{maxLength:60}),price=input(item.price,'number',{min:1,max:100000}),entry={id,name,price};items.push(entry);
-    const panel=box(field('ID (małe litery, cyfry, -)',id),field('Nazwa kosmetyku',name),field('Cena',price),button('Usuń wiersz',()=>{items.splice(items.indexOf(entry),1);panel.remove();},'ghost'));list.append(panel);
-  }
-  for(const item of d.items)add(item);
-  return block(box(title('Skarbiec'),pill(data.active?'Aktywny':'Szkic',!!data.active),note('Fikcyjne monety — bez pieniędzy, zakładów i wypłat. Wspólne saldo z kartami Tawerny. Poziomy aktywności Discorda są osobne.'),
-    field('Nazwa waluty',currency),field('Dzienna nagroda',daily),field('Odnowienie polowania (min)',cool),title('Sklep kosmetyczny'),list,button('Dodaj przedmiot',()=>add()),
-    button('Zapisz szkic',()=>save('economy',{action:'draft',value:{currency:currency.value,daily:Number(daily.value),huntCooldown:Number(cool.value),items:items.map(x=>({id:x.id.value,name:x.name.value,price:Number(x.price.value)}))}},'Zapisano szkic.'),'primary'),
-    active('economy')?row(button('Aktywuj szkic',()=>{if(confirm('Aktywować skarbiec?'))return save('economy',{action:'activate'},'Aktywowano.');}),data.active?button('Wyłącz konfigurację',()=>save('economy',{action:'deactivate'},'Wyłączono.')):null):note('Moduł wyłączony — nadal można przygotowywać szkic.')),
-    box(title('Rozrywka'),note('/skarbiec saldo, daily, sklep, kup, ekwipunek, polowanie, zoo, walka, usun. Polowania dają kolekcjonerskie zwierzęta; walki z NPC nie odbierają waluty ani przedmiotów.')));
-}

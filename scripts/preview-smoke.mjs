@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 const root = resolve(import.meta.dirname, '..');
 import { defaults as onboardingDefaults } from '../src/onboarding.js';
 import { defaults as activityDefaults } from '../src/activity.js';
-import { defaults as economyDefaults } from '../src/economy.js';
 import { configDefault as automodDefaults } from '../src/modules/automod.js';
 import { migrationPlan } from '../src/replacement-plan.js';
 const dir = tmpdir();
@@ -282,7 +281,8 @@ try {
           JSON.stringify(name) +
           ').click()'
       );
-    assert.ok(nav.length >= 25, 'Missing navigation ' + errors.join(' '));
+    assert.ok(!nav.some(name => ['Przygody','Tawerna','Skarbiec'].includes(name)));
+    assert.ok(nav.length === 24 && nav.includes('Gaming') && nav.includes('Aktywność'), 'Missing navigation ' + errors.join(' '));
     assert.equal(await run('document.querySelector("nav a.live-link")?.getAttribute("href")'), '/live?guild='+id);
     for (const name of nav) {
       await pick('nav button', name);
@@ -349,13 +349,6 @@ try {
           assert.ok(await run('!!document.querySelector("[data-key=streamerRole]")'));
         }
         const tasks = {
-          adventures: [
-            ['Rozpocznij próbę', 'ranga 1'],
-            ['Wyrusz', 'Koniec wyprawy'],
-            ['Przewiń czas', 'za 0 min'],
-            ['Odbierz nagrodę', 'saldo 15'],
-          ],
-          community: [['Ułóż planszę', 'Zaznaczaj zrealizowane pola.']],
           poll: [
             ['Zagłosuj', 'głosujący 1'],
             ['Wycofaj głos', 'głosujący 0'],
@@ -383,7 +376,6 @@ try {
             ['Uchyl decyzję', 'Decyzja uchylona'],
           ],
           event: [['Zapisz uczestnika', 'osoba 1']],
-          economy: [['Przelicz ofertę', 'Kupujący • 50']],
           coop: [['Dobierz chętnych', 'A, B']],
         };
         for (const [label, expected] of tasks[key] ?? []) {

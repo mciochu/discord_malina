@@ -44,7 +44,6 @@ const references = {
   ],
   automod: ['ManageGuild i zależności wybranej reakcji', 'Guilds', 'replacement'],
   music: ['Connect, Speak, ViewChannel dla odtwarzacza', 'GuildVoiceStates', 'replacement'],
-  economy: ['Odpowiedzi na interakcje', 'Guilds', 'adventure'],
 };
 export function renderCatalog() {
   const manifest = JSON.parse(readFileSync(new URL('../src/modules/manifest.json', import.meta.url)));

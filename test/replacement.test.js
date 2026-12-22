@@ -14,8 +14,6 @@ import {action as activityAction} from '../src/modules/activity.js';
 import {configDefault,ruleOptions,action as automodAction} from '../src/modules/automod.js';
 import {lastfm,linkAllowed,queue} from '../src/music.js';
 import {library} from '../src/audio.js';
-import {playEconomy,validateEconomy,defaults as economyDefaults} from '../src/economy.js';
-import {play} from '../src/community.js';
 import {migrationPlan,seedDrafts} from '../src/replacement-plan.js';
 const g='123456789012345678',other='234567890123456789',actor='345678901234567890',u='456789012345678901',rid='567890123456789012',channel='678901234567890123',starter='789012345678901234',msg='890123456789012345',bot='901234567890123456';
 function fixture(t){const s=openStore(':memory:');t.after(()=>s.close());return s;}
@@ -140,17 +138,6 @@ test('audio library excludes paths, symlinks, non-Opus extensions and directorie
   writeFileSync(join(dir,'a.ogg'),'test');writeFileSync(join(dir,'b.mp3'),'test');mkdirSync(join(dir,'folder.opus'));symlinkSync(join(dir,'a.ogg'),join(dir,'link.opus'));
   const list=await library(dir);assert.equal(list.length,1);assert.equal(list[0].name,'a.ogg');assert.match(list[0].id,/^[a-f0-9]{12}$/);
 });
-test('economy shares daily lock and balance with previous card game; shop and hunts are isolated',t=>{
-  const s=fixture(t),cfg={...economyDefaults(),items:[{id:'title',name:'Tytuł',price:20}]};
-  validateEconomy(cfg);s.put(g,'economy','config',cfg);s.put(g,'community','settings',{economy:true});
-  const now=Date.now();assert.match(playEconomy(s,g,u,'daily','',now),/25 Mora/);
-  assert.match(play(s,g,u,'daily','',now),/już/);
-  assert.match(playEconomy(s,g,u,'kup','title',now),/5 Mora/);
-  assert.match(playEconomy(s,g,u,'ekwipunek'),/Tytuł/);
-  assert.match(playEconomy(s,g,u,'polowanie','',now,()=>0),/Kryształowy lis/);
-  assert.match(playEconomy(s,g,u,'polowanie','',now,()=>0),/odnowieniu/);
-  assert.match(playEconomy(s,g,u,'zoo'),/Kryształowy lis/);assert.throws(()=>playEconomy(s,other,u,'saldo'),{status:403});
-});
 test('migration seeds existing channel/role suggestions without altering active configuration',t=>{
   const s=fixture(t),inv={server:{id:g},channels:[{id:channel,name:'╰⋆ lobby',type:'GuildText'},{id:msg,name:'level-up',type:'GuildText'}],roles:[{id:rid,name:'Zweryfikowany',editable:false,permissions:['MentionEveryone']},{id:starter,name:'Nowy członek',editable:false,permissions:[]}]};
   const plan=migrationPlan(inv);assert.equal(plan.targets.lobby,channel);assert.ok(plan.blockers.some(x=>x.includes('MentionEveryone')));
@@ -168,7 +155,6 @@ test('operations allows draft-only config when feature disabled, refuses live op
   await run('activity',{action:'draft',section:'xp',value:activityDefaults().xp});
   await run('automod',{action:'draft',value:configDefault()});
   await run('music',{action:'draft',channel,voiceChannel:null,djRole:null});
-  await run('economy',{action:'draft',value:economyDefaults()});
   await assert.rejects(run('onboarding',{action:'activate'}),{status:403});
   await assert.rejects(run('automod',{action:'prepare',kind:'mentions'}),{status:403});
   assert.deepEqual(s.settings(g),{});

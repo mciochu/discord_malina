@@ -35,7 +35,7 @@ test('draft history is bounded and scoped to both guild and module', () => {
   assert.equal(s.read(room).poll, undefined);
   s.close();
 });
-test('migration checklist distinguishes evidence, missing resources and unsupported balances', () => {
+test('migration checklist distinguishes evidence, missing resources and XP rows', () => {
   const doc = {
     schema: 1,
     guild: g,
@@ -43,9 +43,10 @@ test('migration checklist distinguishes evidence, missing resources and unsuppor
   };
   assert.match(migrationCheck(doc, { server: { id: g }, channels: [], roles: [] })[0], /brak roli/);
   assert.throws(() => migrationCheck(doc, { server: { id: room } }));
-  const a = 'user_id,xp,coins\n' + g + ',125,58';
+  const a = 'user_id,xp\n' + g + ',125';
   assert.equal(csvCheck(a).xp, 125);
-  assert.throws(() => csvCheck(a + '\n' + g + ',125,58'));
+  assert.deepEqual(csvCheck('user_id,xp,coins\n'+g+',125,58'),{rows:1,xp:125});
+  assert.throws(() => csvCheck(a + '\n' + g + ',125'));
   assert.throws(() => csvCheck(a + '\n=1,0,9'));
 });
 test('stream signal never infers end from silence, suppresses replays and stale rooms', () => {

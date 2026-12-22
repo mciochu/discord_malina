@@ -4,8 +4,7 @@ const bots=[
   ['Martine','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','studio, aktywność','Kod alertu po pierwszym zdarzeniu LIVE i poziomy; test TikFinity oraz automatyczne nowe filmy pozostają do wykonania.'],
   ['carl-bot','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','powitania, AutoMod','Przycisk i reakcja, własne panele; stan weryfikacji i role trzeba przetestować.'],
   ['Dyno','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','moderacja, aktywność, AutoMod','Rozdzielne logi i moderacja, własne reguły; zachowujemy istniejący natywny AutoMod.'],
-  ['Mimu','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','powitania, tawerna, skarbiec','Powitania z grafiką, własne wiadomości i ekonomia; starych sald nie znamy.'],
-  ['OwO','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','tawerna, skarbiec','Kolekcje i minigry własne; bez kopiowania obcej bazy.'],
+  ['Mimu','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','powitania','Powitania z grafiką i własne wiadomości.'],
   ['.fmbot','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Last.fm: publiczne statystyki. Klucz API i test wymagane.'],
   ['Musico','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Odtwarzacz lokalnej biblioteki Ogg Opus; brak odtwarzania z platform streamingowych.']
 ];

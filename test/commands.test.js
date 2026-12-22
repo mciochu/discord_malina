@@ -128,3 +128,13 @@ test('module registration is explicitly enabled, rechecks flags and stops on pre
   await registerEnabled(host, guild, [], entries);
   assert.deepEqual(calls, ['two']);
 });
+
+test('community command upgrades only the owned legacy menu and removes all game choices', async()=>{
+ let updated;
+ const guild={id:g,client:{user:{id:actor}}};
+ const cmd={id:'mine',guildId:g,type:1,name:'tawerna',description:'Malina • dobrowolna rozrywka w tawernie',edit:async data=>{updated=data;return {...data,id:'mine'}}};
+ await registerCommunity(guild,[{...cmd,applicationId:channel}]);
+ assert.equal(updated,undefined);
+ await registerCommunity(guild,[{...cmd,applicationId:actor}]);
+ assert.deepEqual(updated.options[0].choices.map(x=>x.value),['postac','pomoc','ankieta','glos','wyniki','lfg','ekipy','dolacz','zadanie']);
+});

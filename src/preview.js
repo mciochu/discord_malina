@@ -81,10 +81,18 @@ export function drafts(path = ':memory:') {
   const history = db.prepare(
     'SELECT version,body,updated FROM draft_history WHERE guild=? AND module=? ORDER BY version DESC'
   );
+  // Read only the fields supported by this release. Keep version numbers for optimistic updates.
+  function visibleValues(module,body) {
+    const raw=JSON.parse(body);
+    return Object.fromEntries(catalog[module].fields.map(f=>{
+      const v=raw[f.key];
+      return [f.key, !Object.hasOwn(raw,f.key)||(f.type==='choice'&&!f.options.includes(v)) ? f.value : v];
+    }));
+  }
   function revisions(guild, module) {
     return history
       .all(guild, module)
-      .map((row) => ({ version: row.version, updated: row.updated, values: JSON.parse(row.body) }));
+      .map((row) => ({ version: row.version, updated: row.updated, values: visibleValues(module,row.body) }));
   }
   const list = db.prepare('SELECT * FROM drafts WHERE guild=?');
   const update = db.prepare(
@@ -97,12 +105,13 @@ export function drafts(path = ':memory:') {
       return Object.fromEntries(
         list
           .all(guild)
+          .filter(r => Object.hasOwn(catalog,r.module))
           .map((r) => [
             r.module,
             {
               version: r.version,
               updated: r.updated,
-              values: JSON.parse(r.body),
+              values: visibleValues(r.module,r.body),
               history: revisions(guild, r.module),
             },
           ])

@@ -6,8 +6,8 @@ Stan gałęzi podglądowej z 20 grudnia 2026 r. To jest bieżąca lista odbioru.
 
 - Panel korzysta z istniejącego mostu i uwierzytelnienia Discord OAuth. Zapis konfiguracji dotyczy osobnej bazy WWW. Ostatnie trzy wcześniejsze wersje każdego szkicu można wczytać do edytora. Ponowny zapis tworzy nową wersję.
 - Dotychczasowe kontrolki serwera zachowują swoje działanie na Discordzie. Odróżniaj je od sekcji oznaczonych Discord OFF. Przeciąganie w widoku kanałów przygotowuje plan, a dotychczasowe jawne polecenia w edytorze pozostają operacjami rzeczywistymi.
-- 24 pozycje manifestu obejmują 7 dotychczasowych typów operacji i 17 rozszerzeń. 34 formularze WWW obejmują również osobne narzędzia. Ta liczba nie stanowi miary ukończenia.
-- Publiczne dane Enka i katalog nazw są pobierane wyłącznie na żądanie użytkownika. Próby wydarzeń, zgłoszeń, rynku, głosowania i RPG działają lokalnie. Odświeżenie czyści stan próby. Dane próby nie trafiają do profili Discord.
+- 23 pozycje manifestu obejmują 7 dotychczasowych typów operacji i 16 rozszerzeń. 32 formularze WWW obejmują również osobne narzędzia. Ta liczba nie stanowi miary ukończenia.
+- Publiczne dane Enka i katalog nazw są pobierane wyłącznie na żądanie użytkownika. Próby wydarzeń, zgłoszeń i głosowania działają lokalnie. Odświeżenie czyści stan próby. Dane próby nie trafiają do profili Discord.
 - Kod nowych operacji gateway nie został wydany na produkcję. Nie ma ścieżki publikowania szkicu ani aktywacji rozszerzeń przez ten panel.
 
 ## Jak odtwarzać testy
@@ -29,7 +29,7 @@ W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. 
 | P0.2 Kolejka | src/store.js, scheduler.js. Testy suite i suite2. Stan niepotwierdzonych publikacji, blokada ponawiania w ciemno | Pełna kontrola konfliktów wieloetapowych, logi i ponowne próby po limitach dostawców |
 | Telemetria | Widok Bezpieczeństwo, próbki pamięci i miejsca na dysku WWW co 5 min, maksymalnie 24 godziny w RAM | Historia między restartami, zewnętrzne alarmy i statusy dostawców |
 | Prywatność | Szkice autorów z tego samego serwera, kontrole OAuth i aktualnego administratora w moście. CSV i JSON czyta przeglądarka. Testy security, lab | Pełny eksport i usuwanie wszystkich powiązań gracza, przegląd retencji logów |
-| P0.3 Migracja | MIGRATION.md, narzędzie porównania siedmiu integracji i walidacja CSV. Testy lab, replacement | Eksport konfiguracji, potwierdzenie faktycznie używanych funkcji, hierarchii i zgód. Brak masowego importu, wyłączania botów lub korekt uprawnień |
+| P0.3 Migracja | MIGRATION.md, narzędzie porównania sześciu integracji i walidacja CSV. Testy lab, replacement | Eksport konfiguracji, potwierdzenie faktycznie używanych funkcji, hierarchii i zgód. Brak masowego importu, wyłączania botów lub korekt uprawnień |
 
 ## Administracja i automatyzacja
 
@@ -44,17 +44,17 @@ W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. 
 | settings | Istniejący podstawowy edytor i propozycje ustawień społeczności. management, preview | Obsługa wymagań Community i pełna aktualna konfiguracja |
 | automation | Obliczenia strefowe, przypadki DST i powtarzanie. preview, suite2 | Trwałe cykle, kontrola anulowania i wznowień wszystkich zadań |
 | archive | Eksport układu i porównanie obiektów w lokalnym JSON. preview | Odtwarzanie częściowe, mapowanie nowych ID i synchronizacja uprawnień |
-| moderation | Próba przebiegu sprawy, rozpatrzenie przez innego opiekuna. adventure, suite | Historia spraw, celowane czyszczenie, powiązanie z AutoMod i prawdziwe sankcje testowe |
+| moderation | Próba przebiegu sprawy, rozpatrzenie przez innego opiekuna. events, suite | Historia spraw, celowane czyszczenie, powiązanie z AutoMod i prawdziwe sankcje testowe |
 | permissions | Obliczenia ról i nadpisań, jawne ostrzeżenie o niepełnych danych. preview | Produkcyjny most nie zwraca nadpisań. Brak wyniku dla rzeczywistego konkretnego członka |
 | members | Kod przydziałów czasowych, kontrola własności, regrant i błędy sieci. leases, suite2 | Wyszukiwanie członków po nazwie i masowe zmiany, weryfikacja ViewAuditLog, opóźnienie zdarzeń i członkostwo |
-| servertools | Próba zgłoszeń i rezerwacji, kod kontroli własności pokoju i ponowna kontrola przed usunięciem. adventure, leases | Integracja opiekunów i uprawnień prywatnych ticketów, sprawdzenie wyścigów na izolowanym głosie |
+| servertools | Próba zgłoszeń i rezerwacji, kod kontroli własności pokoju i ponowna kontrola przed usunięciem. events, leases | Integracja opiekunów i uprawnień prywatnych ticketów, sprawdzenie wyścigów na izolowanym głosie |
 | bulk | Widok prefiksu i slowmode do 20 kanałów. preview, suite | Więcej pól ról, odtworzenie częściowe przy konflikcie |
 | templates | Własny wzór kategorii i kanałów, import i eksport bez zapisu na Discord. preview, suite2 | Mapowanie ról i nadpisań, odtwarzanie po konflikcie |
 | rules | Zdarzenia, warunki i skutki w edytorze, lokalna próba warunku. suite2, preview | Podłączenie wszystkich źródeł i bezpiecznych skutków, trwałe ograniczenia częstotliwości |
 | onboarding | Podgląd powitań, pożegnań, ulepszeń, wyboru ról i weryfikacji. replacement, preview | Test przycisków, reakcji, menu, hierarchii i membership screening na serwerze testowym |
-| activity | Ustawienia XP, progów, logów i alertów, kontrola sald. replacement, lab | Automatyczne zakończenie sprawdzone na atrapach w commands. Pozostają import, agregaty i testy na izolowanym serwerze |
+| activity | Ustawienia XP, progów, logów i alertów. replacement, lab | Automatyczne zakończenie sprawdzone na atrapach w commands. Pozostają import, agregaty i testy na izolowanym serwerze |
 | automod | Lokalna próba słów, wzmianek, serii wiadomości i linków. preview | Odczyt rzeczywistych reguł i konfliktów, pozostałe filtry oraz wyjątki |
-| Dodatki | Kontrola obrazka emoji, zapisy z rezerwą, ankieta z wycofaniem głosu i zamknięciem, konkurs. adventure, smoke | Natywne wydarzenia, emoji i ankiety oraz przypomnienia opt-in na serwerze testowym |
+| Dodatki | Kontrola obrazka emoji, zapisy z rezerwą, ankieta z wycofaniem głosu i zamknięciem, konkurs. events, smoke | Natywne wydarzenia, emoji i ankiety oraz przypomnienia opt-in na serwerze testowym |
 
 ## Twórca, gra i społeczność
 
@@ -64,19 +64,16 @@ W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. 
 | Filmy | src/sources.js, adapter Display API z pierwszą synchronizacją, paginacją, limitem i deduplikacją. lab | Zgoda twórcy i właściwy zakres OAuth video.list, przechowywanie i odnowienie autoryzacji, harmonogram, akceptacja i wysyłka |
 | Czat | Próba pytań za zgodą, akceptacja, odrzucanie i wygaszanie. lab | Rzeczywiste pytania, moderacja, informacja dla widzów i limity. Brak archiwizacji czatu i odpowiedzi na TikToku |
 | Studio i OBS | Lokalne pomiary, wykres, eksport markerów, ręczna nakładka pełnoekranowa, wybory widzów. lab, smoke | Automatyczna nakładka bez sesji administracyjnej, historia i podsumowania po transmisji |
-| Wyzwania LIVE | Ustawienia scenariuszy, próbne głosowanie, losowanie z list i bingo. lab, adventure | Pełne reguły każdego scenariusza, kolejka UID i cykl LIVE → wydarzenie → kolejny LIVE |
+| Głosowanie LIVE | Próbne głosowanie i licznik polubień. lab, events | Pełne reguły każdego scenariusza, kolejka UID i cykl LIVE → wydarzenie → kolejny LIVE |
 | genshin • gracz | Enka, nazwy angielskie, ekwipunek, porównanie statystyk. creator, lab, security | Test z udostępnionym UID, grafiki z prawami, zapis składów i dobrowolny katalog |
 | Encyklopedia | Aktualizowany katalog postaci z filtrem nazwy, żywiołu i typu broni. lab | Materiały, pełne dane broni, talentów, artefaktów i poradniki po polsku |
 | Kody i wiadomości | Osobne pola, walidacja źródeł i kodu z podanej strony oficjalnej w adapterze, stan do sprawdzenia. lab | Stabilne wykrywanie wpisów, deduplikacja między cyklami, aktualności, bannery, urodziny, przypomnienia i osobna moderacja spoilerów |
 | Terminy i kalkulatory | Ręczne parametry żywicy, progu i braków materiałowych, terminy wydarzeń. lab, preview | Aktualizacja zasad dla każdego bannera i wersji gry, resety i zapisy na alerty |
 | Co-op | Próba dopasowania celu, poziomu świata, regionu i limitu. smoke | Zgody na katalog UID, pełne zapisy i konkursy buildów |
-| music | Kod odczytu Last.fm i audio lokalnego, próba sterowania listą. replacement, adventure | Klucz dostawcy, biblioteka, test głosowy z DAVE i ranking publicznych profili |
-| economy | Rynek ofert, kontrola ceny i salda, transakcja SQLite na wspólnych profilach. adventure, replacement | Interfejs obrotu z uwierzytelnieniem graczy, dziennik transakcji i zgody na import |
-| RPG | Wyprawa, odbiór nagrody, żywioł, rozwój, domena, boss, walka turowa, broń, artefakt, karty, odznaki i tytuł. adventure | Gildie, grupowe wyprawy i raidy, rozbudowane rzemiosło, turnieje i sezony, kosmetyki, balans |
-| community • zabawy | Losowanie uczestnika i wyzwania, plansza bingo, ankiety, próbne wybory, harmonogram tygodniowy. lab, adventure | Sąd i werdykty, zadania tygodniowe, narracja tekstowa, przepowiednie i dialogi, fikcyjne wybory, okazje sezonowe |
-| Pamiątki i konkursy | Kod cytatów, próbne losowanie, widoki konkursów. suite, smoke | Zgoda osoby cytowanej, księga wspomnień i wyszukiwanie, memy, momenty, nagrody miesiąca, głosowanie rundowe i moderacja |
-| Quizy i gry | Kod podstawowych quizów, kolekcji i pojedynków. creator, replacement | Większa baza, zagadki dnia, odgadywanie utworów z legalnych materiałów, mechanika grupowa i statystyki sezonowe |
-| Gaming | Podział zespołów według podanych ocen, pierwsza runda, rozpiska ligi. lab, adventure, smoke | Monitorowanie serwerów gier, wersje modów, premiery, preferencje i statystyki opt-in |
+| music | Kod odczytu Last.fm i audio lokalnego, próba sterowania listą. replacement, events | Klucz dostawcy, biblioteka, test głosowy z DAVE i ranking publicznych profili |
+| Społeczność | Ankiety, ekipy, zadania dnia i dialogi. suite, suite2 | Test na serwerze testowym |
+| Quizy i konkursy | Quizy Genshin i konkursy społeczności. creator, events | Testy integracyjne |
+| Gaming | Podział zespołów według podanych ocen, pierwsza runda, rozpiska ligi. lab, events, smoke | Monitorowanie serwerów gier, wersje modów, premiery, preferencje i statystyki opt-in |
 | Design i dostępność | Dotychczasowe grafiki, kategorie i menu, test układu 390, 768, 1440 i 1920 px. smoke | Pełna kontrola czytnikiem ekranu i klawiaturą, porównanie każdego formularza z długimi nazwami na prawdziwym urządzeniu |
 
 ## Wydanie i wycofanie
