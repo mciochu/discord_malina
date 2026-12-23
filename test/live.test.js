@@ -8,7 +8,7 @@ import { request } from 'node:http';
 import { createRequire } from 'node:module';
 const WebSocket = createRequire(new URL('../src/live/provider/package.json', import.meta.url))('ws');
 import { engine } from '../src/live/engine.js';
-import { youtube, metadata, identify } from '../src/live/youtube.js';
+import { youtube, metadata, identify, playlistLink } from '../src/live/youtube.js';
 import { position, parse } from '../src/live/room.js';
 import { normalize, watch } from '../src/live/tiktok.js';
 import { discordLive } from '../src/live/discord.js';
@@ -710,7 +710,20 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
     liveOptions: {
       ...opts,
       publicGuild: guild,
-      catalog: () => ({ lookup: async (q) => ({ ...song(q), duration: q === 'longSong001' ? 3600 : 90 }) }),
+      catalog: () => ({
+        lookup: async (q) => ({ ...song(q), duration: q === 'longSong001' ? 3600 : 90 }),
+        playlist: async (id) => {
+          assert.equal(id, 'PL8hmqMPke_OVQEqiAKhgsW5yYvpqfmYlA');
+          return {
+            name: 'Renaissance Album fixture',
+            skipped: 0,
+            tracks: Array.from({ length: 14 }, (_, i) => ({
+              ...song('p' + String(i).padStart(10, '0')),
+              duration: 3600,
+            })),
+          };
+        },
+      }),
     },
     oauth: {
       ready: () => true,
@@ -821,10 +834,11 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal((await call('/api/live/access', undefined, mod)).body.guilds.length, 1);
   const directoryArgs = { query: '', after: '' };
   assert.equal((await run(owner, 'blockDirectory')).status, 200);
-  assert.equal((await run(mod, 'blockDirectory')).body.error, 'denied');
+  assert.equal((await run(mod, 'blockDirectory')).status, 200);
+  assert.equal((await run(mod, 'blockRule', { kind: 'song', action: 'add', value: one })).status, 200);
   assert.equal(
-    (await run(mod, 'blockRule', { kind: 'song', action: 'add', value: one })).body.error,
-    'denied'
+    (await run(mod, 'blockRule', { kind: 'song', action: 'remove', value: one.toLowerCase() })).status,
+    200
   );
   assert.equal((await run(admin, 'blockDirectory')).status, 403);
   assert.equal((await run(viewer, 'blockDirectory')).status, 403);
@@ -843,8 +857,41 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
     'invalid'
   );
   const restricted = (await state(mod)).body;
-  for (const key of ['config', 'overlay', 'overlayTokens', 'invite', 'keys', 'connection', 'diag'])
-    assert.equal(restricted[key], undefined, key);
+  for (const key of ['overlay', 'invite', 'keys', 'locked']) assert.equal(restricted[key], undefined, key);
+  for (const key of ['hosts', 'moderators', 'tiktokModerators', 'channel', 'notice', 'modSkip'])
+    assert.equal(restricted.config[key], undefined, key);
+  assert.equal(Object.keys(restricted.overlayTokens).length, 4);
+  assert.ok(restricted.connection);
+  assert.ok(restricted.stats);
+  assert.ok(restricted.blocks);
+  assert.equal(
+    (await run(mod, 'settings', { version: restricted.version, config: { maxSeconds: 120 } })).status,
+    200
+  );
+  for (const config of [
+    { hosts: [identities.mod] },
+    { private: false },
+    { channel: 'bad' },
+    { discord: true },
+    { modSkip: true },
+  ]) {
+    assert.equal(
+      (await run(mod, 'settings', { version: (await state(mod)).body.version, config })).body.error,
+      'denied'
+    );
+  }
+  for (const extra of [{ rotateOverlay: true }, { rotate: true }, { code: 'bad' }, { name: 'Bad' }]) {
+    assert.equal(
+      (await run(mod, 'settings', { version: (await state(mod)).body.version, config: {}, ...extra })).body
+        .error,
+      'denied'
+    );
+  }
+  assert.equal((await run(mod, 'createList', { name: 'Moderator set' })).status, 200);
+  const library = (await run(mod, 'lists')).body.lists;
+  assert.equal(library[0].name, 'Moderator set');
+  assert.equal((await run(mod, 'append', { id: library[0].id, q: two })).status, 200);
+  assert.equal((await run(mod, 'deleteList', { id: library[0].id })).status, 200);
   const full = (await state(host)).body;
   assert.ok(full.overlayTokens);
   assert.equal(
@@ -894,6 +941,33 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   members = false;
   assert.equal((await call(pub, { op: 'request', q }, admin)).body.error, 'long');
   members = true;
+  const playlist =
+    'https://youtube.com/playlist?list=PL8hmqMPke_OVQEqiAKhgsW5yYvpqfmYlA\\&si=5N_CzJj5GvCmcDTH';
+  const modListener = await sign('mod', true);
+  assert.equal(
+    (await call(pub, { op: 'request', q: playlist, mod: true, actor: identities.mod }, viewer)).body.error,
+    'playlistStaff'
+  );
+  assert.equal((await run(mod, 'request', { q })).body.position, 1);
+  assert.equal((await call(pub, { op: 'request', q: playlist }, modListener)).body.added, 14);
+  const added = (await state(owner)).body;
+  assert.equal(added.queue.length, 15);
+  assert.equal(added.queue.at(-1).video, 'p0000000013');
+  assert.equal(added.queue.at(-1).duration, 3600);
+  assert.equal(added.queue.at(-1).source, 'web');
+  assert.equal((await run(mod, 'lists')).status, 200);
+  assert.equal((await init(modListener)).status, 403);
+  assert.equal((await run(mod, 'clearQueue', { queueTag: added.queueTag })).body.cleared, 15);
+  assert.equal((await call(pub, { op: 'request', q }, modListener)).body.position, 1);
+  assert.equal(
+    (await run(mod, 'clearQueue', { queueTag: (await state(mod)).body.queueTag })).body.cleared,
+    1
+  );
+  assert.equal((await run(mod, 'request', { q: playlist })).body.added, 14);
+  assert.equal(
+    (await run(mod, 'clearQueue', { queueTag: (await state(mod)).body.queueTag })).body.cleared,
+    14
+  );
   const current = (await state(owner)).body;
   assert.equal(
     (await run(owner, 'settings', { version: current.version, config: { moderators: [] } })).status,
@@ -901,6 +975,9 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   );
   assert.equal((await init(mod)).status, 403);
   assert.equal((await run(mod, 'pause', { id: queued.current.id })).status, 403);
+  assert.equal((await call(pub, { op: 'request', q: playlist }, modListener)).body.error, 'playlistStaff');
+  assert.equal((await call(pub, { op: 'request', q }, modListener)).body.error, 'long');
+
   members = false;
   assert.equal((await init(host)).status, 403);
 });
@@ -1070,4 +1147,46 @@ test('bulk queue admits up to 1000 tracks atomically; compact clear tag rejects 
   });
   assert.equal(r.current.id, current);
   assert.equal(r.queue.length, 0);
+});
+
+test('explicit YouTube playlist URL detection tolerates escaped ampersand without treating watch URLs as bulk', () => {
+  const id = 'PL8hmqMPke_OVQEqiAKhgsW5yYvpqfmYlA';
+  const url = 'https://youtube.com/playlist?list=' + id;
+  assert.equal(playlistLink(url + '&si=5N_CzJj5GvCmcDTH'), id);
+  assert.equal(playlistLink(url + '\\&si=5N_CzJj5GvCmcDTH'), id);
+  assert.equal(identify(url + '\\&si=5N_CzJj5GvCmcDTH', true), id);
+  assert.equal(playlistLink('https://www.youtube.com/watch?v=' + one + '&list=' + id), null);
+  assert.equal(playlistLink('https://youtube.com.evil.example/playlist?list=' + id), null);
+  assert.throws(() => playlistLink('https://example.com@youtube.com/playlist?list=' + id), /url/);
+  assert.equal(playlistLink('Some ordinary song title'), null);
+});
+test('assigned Discord moderator can request long videos and an entire playlist without studio access', async (t) => {
+  const tracks = Array.from({ length: 14 }, (_, i) => ({
+    ...song('p' + String(i).padStart(10, '0')),
+    duration: 3600,
+  }));
+  const { r, run, save, service } = fixture(t, {
+    catalog: () => ({
+      lookup: async (q) => ({ ...song(q), duration: 3600 }),
+      playlist: async () => ({ tracks, skipped: 0, name: 'Album' }),
+    }),
+  });
+  await save({ discord: true, channel, maxSeconds: 100, maxQueue: 2, cooldown: 0, moderators: [actor.id] });
+  const base = { room: r.id, channel, user: actor.id, name: actor.name, op: 'request' };
+  await service.discord(guild, { ...base, q: one });
+  assert.equal(r.current.duration, 3600);
+  const q = 'https://youtube.com/playlist?list=PL8hmqMPke_OVQEqiAKhgsW5yYvpqfmYlA&si=5N_CzJj5GvCmcDTH';
+  await assert.rejects(service.discord(guild, { ...base, user: channel, admin: true, q }), /playlistStaff/);
+  assert.equal((await service.discord(guild, { ...base, q })).added, 14);
+  assert.deepEqual(
+    r.queue.map((t) => t.video),
+    tracks.map((t) => t.video)
+  );
+  assert.equal(r.queue[0].owner, 'discord:' + actor.id);
+  assert.equal(r.config.maxQueue, 2);
+  assert.equal(r.lists.length, 0);
+  await run('clearQueue', { queueTag: service.state(r, 'admin').queueTag });
+  await save({ moderators: [] });
+  await assert.rejects(service.discord(guild, { ...base, q }), /playlistStaff/);
+  await assert.rejects(service.discord(guild, { ...base, q: two }), /long/);
 });

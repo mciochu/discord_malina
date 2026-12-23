@@ -241,10 +241,24 @@ export function permit(r, a, now) {
     check(last + c.cooldown * 1000 <= now, 'cooldown');
   }
 }
+// Assigned music privileges belong to a verified Discord account, not its display
+// name or a browser-supplied role. They never authorize other studio operations.
+export function musicStaff(r, a) {
+  return (
+    ['web', 'discord'].includes(a.source) &&
+    (a.admin === true ||
+      a.mod === true ||
+      r.config.hosts.includes(a.id) ||
+      r.config.moderators.includes(a.id))
+  );
+}
+export function longTrackPrivilege(r, a) {
+  return musicStaff(r, a) || (['web', 'discord'].includes(a.source) && a.longTracks === true);
+}
 export function enqueue(r, track, a, now = Date.now()) {
   permit(r, a, now);
   const c = r.config;
-  const durationExempt = track.duration > c.maxSeconds && (a.admin === true || a.longTracks === true);
+  const durationExempt = track.duration > c.maxSeconds && longTrackPrivilege(r, a);
   allowedSong(c, track, durationExempt);
   // A repeat of the current track is a new entry. Only the host can stack identical requests.
   if (c.duplicates && !staffRequest(a))
@@ -365,6 +379,45 @@ export function control(r, b, a, now = Date.now()) {
       check(false);
   }
 }
+// Shared atomic bulk enqueue for the saved library and explicit playlist requests.
+export function enqueuePlaylist(r, tracks, a, now = Date.now()) {
+  check(Array.isArray(tracks) && tracks.length <= MAX_PLAYLIST_TRACKS, 'playlistTooLarge');
+  const fromLibrary = a.source === 'playlist';
+  if (!fromLibrary) {
+    check(musicStaff(r, a), 'playlistStaff');
+    source(r, a);
+  }
+  const eligible = [],
+    skipped = { blocked: 0, unavailable: 0 };
+  for (const t of tracks) {
+    if (!Number.isFinite(t.checked) || t.checked < now - 29 * 86400000) {
+      skipped.unavailable++;
+      continue;
+    }
+    try {
+      allowedSong(r.config, t, true);
+    } catch (e) {
+      if (e.live === 'blocked') skipped.blocked++;
+      else skipped.unavailable++;
+      continue;
+    }
+    eligible.push(t);
+  }
+  check(eligible.length, skipped.blocked ? 'blocked' : 'unavailable');
+  check(r.queue.length + r.pending.length + eligible.length <= MAX_BULK_QUEUE, 'bulkQueueFull');
+  for (const t of eligible) {
+    const song = { ...t, id: randomUUID(), name: a.name, source: a.source, durationExempt: true };
+    if (!fromLibrary) song.owner = a.source + ':' + a.id;
+    r.queue.push(song);
+  }
+  if (!fromLibrary) {
+    r.stats[a.source] += eligible.length;
+    r.requests[a.source + ':' + a.id] = now;
+    for (const [k, t] of Object.entries(r.requests)) if (now - t > 3600000) delete r.requests[k];
+  }
+  if (!r.current) advance(r, now, false, r.config.autoplay);
+  return { added: eligible.length, skipped: skipped.blocked + skipped.unavailable, ...skipped };
+}
 export function playlistAction(r, b, tracks = []) {
   const l = r.lists.find((x) => x.id === b.id);
   switch (b.op) {
@@ -401,32 +454,7 @@ export function playlistAction(r, b, tracks = []) {
       break;
     case 'enqueueList': {
       check(l && l.tracks.length, 'empty');
-      if (b.whole === true) {
-        // Deliberate full-studio bulk action: retain repeats and long recordings.
-        // Never alter viewer limits, existing tracks, pending requests or blocklists.
-        const eligible = [],
-          skipped = { blocked: 0, unavailable: 0 };
-        for (const t of l.tracks) {
-          if (t.checked < Date.now() - 29 * 86400000) {
-            skipped.unavailable++;
-            continue;
-          }
-          try {
-            allowedSong(r.config, t, true);
-          } catch (e) {
-            if (e.live === 'blocked') skipped.blocked++;
-            else skipped.unavailable++;
-            continue;
-          }
-          eligible.push(t);
-        }
-        check(eligible.length, skipped.blocked ? 'blocked' : 'unavailable');
-        check(r.queue.length + r.pending.length + eligible.length <= MAX_BULK_QUEUE, 'bulkQueueFull');
-        for (const t of eligible)
-          r.queue.push({ ...t, id: randomUUID(), name: l.name, source: 'playlist', durationExempt: true });
-        if (!r.current) advance(r);
-        return { added: eligible.length, skipped: skipped.blocked + skipped.unavailable, ...skipped };
-      }
+      if (b.whole === true) return enqueuePlaylist(r, l.tracks, { source: 'playlist', name: l.name });
       let added = 0;
       for (const t of l.tracks) {
         if (r.queue.length + r.pending.length >= r.config.maxQueue) break;

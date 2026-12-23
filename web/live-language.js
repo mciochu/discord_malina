@@ -84,6 +84,10 @@ export function label(k) {
     blocked: ['Zamówienie zablokowane', 'Blocked request'],
     disabled: ['Wyłączono tę funkcję', 'Feature disabled'],
     full: ['Osiągnięto limit', 'Limit reached'],
+    playlistStaff: [
+      'Całe playlisty może dodawać prowadzący lub wyznaczony moderator.',
+      'Only the host or an assigned moderator can request whole playlists.',
+    ],
     playlistTooLarge: [
       'Playlista przekracza 1000 pozycji. Import nie został zapisany.',
       'Playlist exceeds 1000 tracks. Nothing was imported.',

@@ -329,7 +329,7 @@ test('block lists accept YouTube links, match channel IDs, preserve legacy entri
   await assert.rejects(add('other123456'), /blocked/);
   await rule('channel', 'remove', { value: 'channel' });
   assert.equal(s.state(r, 'public').blocks, undefined);
-  assert.equal(s.state(r, 'moderator').blocks, undefined);
+  assert.ok(s.state(r, 'moderator').blocks);
   assert.equal(s.state(r, 'queue').blocks, undefined);
 });
 test('blocking a selected Discord account covers Discord and WWW, but not unrelated TikTok accounts', async (t) => {

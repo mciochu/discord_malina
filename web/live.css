@@ -1149,3 +1149,13 @@ button[aria-pressed='true'][aria-disabled='true'] {
   background: none;
   text-decoration: underline;
 }
+
+/* A persistent local listening switch, visible in every queue state. */
+.listen-toggle.listening-on {
+  color: #b6ebc5;
+  background: #19382d;
+  border-color: #46795b;
+}
+.listen-toggle.listening-on:hover {
+  background: #244b3a;
+}

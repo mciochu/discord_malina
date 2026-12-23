@@ -211,8 +211,15 @@ try {
           isMuted() {
             return this.muted;
           }
-          stopVideo() {}
-          destroy() {}
+          stopVideo() {
+            this.state = 0;
+            this.vid = '';
+            this.events.onStateChange({ data: 0 });
+          }
+          destroy() {
+            this.destroyed = true;
+            this.state = 0;
+          }
         },
       };
     });
@@ -419,7 +426,7 @@ try {
     await b.reload();
     await b.waitForSelector('.mute-toggle');
     assert.equal(await b.$eval('.mute-toggle', (el) => el.getAttribute('aria-pressed')), 'true');
-    await b.click('.controls .primary');
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'true');
     await b.waitForFunction(() => window.fixturePlayer?.isMuted());
     assert.deepEqual(await audio(b), { muted: true, volume: 37, pressed: 'true' });
     await b.click('.mute-toggle');
@@ -520,7 +527,7 @@ try {
     await Promise.all([m.waitForNavigation(), m.click('a[href="/auth/discord?next=live"]')]);
     await m.waitForSelector('#waiting');
     nextCode = 'mock';
-    assert.equal(await m.$$eval('nav button', (x) => x.length), 1);
+    assert.equal(await m.$$eval('nav button', (x) => x.length), 9);
     assert.ok(await m.$eval('header', (x) => x.textContent.includes('Moderator muzyki')));
     await add(m, 'M7lc1UVf-VE');
     await m.waitForFunction(() => document.querySelector('#waiting').textContent === '1');
@@ -535,6 +542,30 @@ try {
     assert.deepEqual(await result.json(), { cleared: 1 });
     await m.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
     await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await add(m, 'https://youtube.com/playlist?list=PL8hmqMPke_OVQEqiAKhgsW5yYvpqfmYlA&si=5N_CzJj5GvCmcDTH');
+    await m.waitForFunction(() => document.querySelector('#waiting').textContent === '205');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '205');
+    await b.waitForFunction(() => document.querySelector('#waiting').textContent === '205');
+    assert.equal(await m.$$eval('nav button', (xs) => xs.length), 9);
+    m.once('dialog', (d) => d.accept());
+    await m.$eval('#clear-queue', (e) => e.click());
+    await m.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+
+    // All operational studio tabs are usable by moderators.
+    await m.evaluate(() => document.querySelectorAll('nav button')[4].click());
+    await m.waitForSelector('#playlist-url');
+    await m.waitForSelector('#library select');
+    await m.evaluate(() => document.querySelectorAll('nav button')[5].click());
+    await m.waitForSelector('#blocklists');
+    assert.equal(await m.$('#staff-access'), null);
+    assert.equal(await m.$('#block-load-members'), null);
+    await m.evaluate(() => document.querySelectorAll('nav button')[6].click());
+    assert.equal(await m.$$eval('.copy input', (xs) => xs.length), 4);
+    await m.evaluate(() => document.querySelectorAll('nav button')[8].click());
+    assert.equal(await m.$('input[type=password]'), null);
+    await m.evaluate(() => document.querySelectorAll('nav button')[0].click());
+    await m.waitForSelector('#chat-action');
     assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await m.close();
     // New blocklist UI: direct URL, channel selected from history,
@@ -585,7 +616,54 @@ try {
     await a.$eval('.block-dialog .icon', (b) => b.click());
     await a.waitForFunction(() => !document.querySelector('.block-dialog'));
     await a.setViewport({ width: 1280, height: 890 });
+    // Empty queue must not turn local listening off or destroy the iframe.
+    await a.evaluate(() => document.querySelectorAll('nav button')[2].click());
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await b.evaluate(() => (window.savedPlayer = window.fixturePlayer));
+    await a.click('.controls .icon');
+    await b.waitForFunction(() => document.querySelector('#count').textContent === '0');
+    await b.waitForFunction(() => document.querySelector('.sync').textContent.includes('czekam na utwór'));
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'true');
+    assert.ok(
+      await b.evaluate(() => window.fixturePlayer === window.savedPlayer && !window.savedPlayer.destroyed)
+    );
+    await add(a, 'M7lc1UVf-VE');
+    await b.waitForFunction(
+      () => window.fixturePlayer?.vid === 'M7lc1UVf-VE' && window.fixturePlayer.getPlayerState() === 1
+    );
+    assert.ok(await b.evaluate(() => window.fixturePlayer === window.savedPlayer));
+    // Switching off is independent of the global queue and persists through reload.
+    await b.click('.listen-toggle');
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'false');
+    assert.ok(await b.evaluate(() => window.savedPlayer.destroyed));
+    await a.click('.round');
+    await b.waitForFunction(() =>
+      document.querySelector('.deck .eyebrow').textContent.includes('Wstrzymano')
+    );
+    await a.click('.round');
+    await b.waitForFunction(
+      () => !document.querySelector('.deck .eyebrow').textContent.includes('Wstrzymano')
+    );
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'false');
+    assert.ok(await b.evaluate(() => window.fixturePlayer === window.savedPlayer));
 
+    await a.click('.controls .icon');
+    await b.waitForFunction(() => document.querySelector('#count').textContent === '0');
+    await add(a, 'dQw4w9WgXcQ');
+    await b.waitForFunction(() => document.querySelector('.track').textContent.includes('dQw4'));
+    assert.ok(await b.evaluate(() => window.fixturePlayer === window.savedPlayer));
+    await b.reload();
+    await b.waitForSelector('.listen-toggle');
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'false');
+    await a.click('.controls .icon');
+    await b.waitForFunction(() => document.querySelector('#count').textContent === '0');
+    // It is possible to arm listening even before the next track arrives.
+    await b.click('.listen-toggle');
+    assert.equal(await b.$eval('.listen-toggle', (el) => el.getAttribute('aria-pressed')), 'true');
+    await add(a, 'M7lc1UVf-VE');
+    await b.waitForFunction(
+      () => window.fixturePlayer?.vid === 'M7lc1UVf-VE' && window.fixturePlayer.getPlayerState() === 1
+    );
     await Promise.all([b.waitForNavigation(), b.click('#account button')]);
     await b.waitForSelector('#sign-in a', { visible: true });
     assert.equal(await b.$eval('#request', (e) => e.hidden), true);
@@ -593,7 +671,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, 205-track playlist import/enqueue/clear, Discord listener, persistent local mute across songs and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login and direct playlist, public queue, 205-track playlist import/enqueue/clear, Discord listener, persistent local mute and listening across empty queue, off/on and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {

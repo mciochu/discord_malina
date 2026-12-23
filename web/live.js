@@ -37,7 +37,7 @@ const pages = [
   'settings',
 ];
 if (!pages.includes(tab)) tab = 'overview';
-const visiblePages = () => (fullStudio() ? pages : ['player']);
+const visiblePages = () => pages;
 function node(tag, cls = '', ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -144,7 +144,7 @@ async function api(op, args = {}, signal) {
 async function act(op, params = {}) {
   try {
     const result = await api(op, params);
-    if (op === 'request') {
+    if (op === 'request' && result.added === undefined) {
       const feedback = result.pending
         ? t('Wysłano do zatwierdzenia', 'Sent for approval')
         : result.position === 0
@@ -221,7 +221,7 @@ function header() {
 }
 function request() {
   const q = input('', t('Tytuł lub link YouTube', 'Song title or YouTube link'));
-  q.maxLength = 256;
+  q.maxLength = 2048;
   const btn = button(
     t('+ Dodaj', '+ Request'),
     async () => {
@@ -330,8 +330,8 @@ function refresh() {
         : [
             t('Limit widzów: ', 'Viewer limit: ') + clock(state.maxSeconds),
             t(
-              'Administratorzy Discorda bez limitu długości',
-              'Discord administrators exempt from duration limit'
+              'Administratorzy Discorda i wyznaczeni moderatorzy bez limitu długości',
+              'Discord administrators and assigned moderators exempt from duration limit'
             ),
             t('Limit na osobę ', 'Per person ') + state.maxUser,
             state.cooldown && t('Odstęp ', 'Cooldown ') + state.cooldown + ' s',
@@ -386,7 +386,7 @@ function badge(x) {
   return node('span', 'badge', x);
 }
 function metrics() {
-  if (!fullStudio()) return;
+  if (!admin) return;
   const c = state.connection;
   const stat = document.querySelector('#metrics');
   if (stat)
@@ -479,7 +479,7 @@ function overview() {
       )
     ),
     slot('metrics', 'metrics'),
-    !state.keys.youtube
+    fullStudio() && !state.keys?.youtube
       ? box(
           title(t('Uruchom studio', 'Set up your studio')),
           !state.keys.youtube &&
@@ -496,7 +496,8 @@ function overview() {
       row(title('Discord'), badge(c.discord ? 'ON' : 'OFF')),
       p(
         c.discord
-          ? meta.channels.find((x) => x.id === c.channel)?.name || '—'
+          ? meta.channels?.find((x) => x.id === c.channel)?.name ||
+              t('Skonfigurowany kanał', 'Configured channel')
           : t(
               'Zamówienia i powiadomienia na Discordzie są wyłączone.',
               'Discord requests and announcements are off.'
@@ -601,7 +602,7 @@ function songRows(items, type) {
           L('remove')
         )
       );
-    if (fullStudio() && ['queue', 'current', 'pending', 'history'].includes(type))
+    if (admin && ['queue', 'current', 'pending', 'history'].includes(type))
       actions.append(
         button(
           '⊘',
@@ -770,6 +771,32 @@ function save(read, extra = () => ({})) {
   );
 }
 function settings() {
+  if (!fullStudio()) {
+    const f = form(['profile', 'tiktok', 'web', 'commands', 'region', 'autoplay']);
+    const lng = select(
+      [
+        { id: 'pl', name: 'Polski' },
+        { id: 'en', name: 'English' },
+      ],
+      state.config.lang
+    );
+    return node(
+      'div',
+      'stack',
+      box(
+        title(L('settings')),
+        f.grid,
+        field(t('Język bota i nakładek', 'Bot and overlay language'), lng),
+        save(() => ({ ...f.read(), lang: lng.value })),
+        p(
+          t(
+            'Klucze API, integracja kanału Discord oraz nadawanie uprawnień pozostają u prowadzącego.',
+            'API keys, Discord channel integration and access grants remain with the host.'
+          )
+        )
+      )
+    );
+  }
   const f = form([
     'profile',
     'tiktok',
@@ -1373,7 +1400,7 @@ function blockLists() {
       node('div', 'block-form', direct, add),
       node('div', 'block-form', track, fromTrack),
     ];
-    if (kind === 'user') {
+    if (kind === 'user' && fullStudio()) {
       const search = input('', t('Szukaj członka Discorda…', 'Search Discord member…'), 'search');
       search.maxLength = 80;
       const people = select(
@@ -1489,10 +1516,15 @@ function blockLists() {
     ),
     section(
       'user',
-      t(
-        'Blokuje zamawianie muzyki. Wybierz konto Discord, osobę z historii lub wpisz dokładny nick TikTok.',
-        'Blocks music requests. Choose a Discord account, a recent requester or enter the exact TikTok name.'
-      ),
+      fullStudio()
+        ? t(
+            'Blokuje zamawianie muzyki. Wybierz konto Discord, osobę z historii lub wpisz dokładny nick TikTok.',
+            'Blocks music requests. Choose a Discord account, a recent requester or enter the exact TikTok name.'
+          )
+        : t(
+            'Wybierz osobę z kolejki lub historii albo wpisz dokładny nick.',
+            'Choose a requester from queue or history, or enter an exact name.'
+          ),
       t('Dokładny nick (np. TikTok)', 'Exact nickname (e.g. TikTok)')
     )
   );
@@ -1539,14 +1571,14 @@ function moderation() {
     'cooldown',
     'duplicates',
     'approval',
-    'modSkip',
+    ...(fullStudio() ? ['modSkip'] : []),
     'voting',
     'votes',
   ]);
   return node(
     'div',
     'stack',
-    staffPicker(),
+    fullStudio() && staffPicker(),
     box(
       title(t('Zasady kolejki', 'Queue rules')),
       p(t('Limity, zatwierdzanie i blokady zamówień.', 'Request limits, approvals and restrictions.')),
@@ -1575,8 +1607,9 @@ function requestsView() {
               'Listening here requires a separate invitation.'
             )
       ),
-      copy(address()),
-      link(t('Otwórz stronę słuchacza ↗', 'Open listener page ↗'), address(), true)
+      (fullStudio() || meta.publicPage || !state.config.private) && copy(address()),
+      (fullStudio() || meta.publicPage || !state.config.private) &&
+        link(t('Otwórz stronę słuchacza ↗', 'Open listener page ↗'), address(), true)
     ),
     box(
       title(t('Zamówienia słuchaczy', 'Listener requests')),
@@ -1792,13 +1825,14 @@ function overlays() {
       f.grid,
       row(
         save(f.read),
-        button(t('Unieważnij linki', 'Revoke links'), async () => {
-          if (
-            confirm(t('Zresetować wszystkie nakładki?', 'Reset all overlays?')) &&
-            (await act('settings', { version: viewVersion, config: {}, rotateOverlay: true }))
-          )
-            location.reload();
-        })
+        fullStudio() &&
+          button(t('Unieważnij linki', 'Revoke links'), async () => {
+            if (
+              confirm(t('Zresetować wszystkie nakładki?', 'Reset all overlays?')) &&
+              (await act('settings', { version: viewVersion, config: {}, rotateOverlay: true }))
+            )
+              location.reload();
+          })
       )
     ),
     node(
@@ -1811,7 +1845,8 @@ function overlays() {
           'Overlays are silent. Capture audio from one browser tab.'
         )
       ),
-      link(t('Otwórz osobny odsłuch', 'Open separate player'), address(), true)
+      (fullStudio() || meta.publicPage || !state.config.private) &&
+        link(t('Otwórz osobny odsłuch', 'Open separate player'), address(), true)
     )
   );
 }
@@ -1849,10 +1884,10 @@ function event({ type, data }) {
   if (!admin && (!session.loggedIn || !state.web)) state.voting = false;
   if (!drawn) mount();
   else refresh();
-  network.textContent = fullStudio()
+  network.textContent = admin
     ? '● TikTok · ' + L(state.connection.state)
     : '● ' + t('Połączono', 'Connected');
-  network.classList.toggle('online', !fullStudio() || state.connection.state === 'connected');
+  network.classList.toggle('online', !admin || state.connection.state === 'connected');
 }
 async function stream() {
   let wait = 750;
@@ -1964,7 +1999,7 @@ async function start() {
     if (!guild) return gate('denied');
     meta = await api('init');
     room = meta.id;
-    if (!fullStudio()) tab = 'player';
+    if (!fullStudio() && !params.has('page')) tab = 'player';
   } else {
     document.title = 'Song Request · Malina LIVE';
     session = await fetch('/api/live/me')

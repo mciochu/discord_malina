@@ -3,6 +3,10 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
   let yt,
     ready = false,
     started = false,
+    loading = false,
+    disposed = false,
+    generation = 0,
+    script = null,
     loaded = '',
     waiting = false,
     blocked = false,
@@ -17,9 +21,12 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
   const profile = admin ? 'streamer' : 'listener',
     key = 'malina-volume-' + profile;
   const stage = n('div', 'stage'),
-    mount = n('div'),
+    initialMount = n('div'),
     empty = n('div', 'cover', 'YouTube');
+  let mount = initialMount;
   stage.append(mount, empty);
+  const listenKey = 'malina-listen-' + profile;
+  started = localStorage.getItem(listenKey) === '1';
   const title = n('h2', 'track'),
     artist = n('p', 'muted'),
     sync = n('span', 'sync'),
@@ -95,20 +102,48 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       } else best += 20;
     } catch {}
   }
+  function listeningButton() {
+    const label = started ? t('Wyłącz odsłuch', 'Stop listening') : L('listen');
+    listen.textContent = label;
+    listen.title = label;
+    listen.setAttribute('aria-label', label);
+    listen.setAttribute('aria-pressed', String(started));
+    listen.classList.toggle('listening-on', started);
+    listen.disabled = false;
+    listen.hidden = false;
+  }
+  function releasePlayer() {
+    generation++;
+    const old = yt;
+    yt = undefined;
+    ready = loading = false;
+    loaded = '';
+    waiting = blocked = error = manual = previous = false;
+    old?.destroy();
+    mount = n('div');
+    stage.replaceChildren(mount, empty);
+    stage.classList.remove('loaded');
+  }
   function correct(force = false) {
     const r = get();
-    if (!ready || !r || !started) return;
+    if (disposed || !r || !started) return;
     if (!r.current) {
-      if (loaded) {
-        yt.destroy();
-        stage.replaceChildren(mount, empty);
+      // Retain the same authorized iframe and the user's listening choice while idle.
+      if (ready && loaded) {
         loaded = '';
-        ready = started = blocked = error = false;
-        listen.hidden = false;
+        waiting = blocked = error = manual = previous = false;
+        yt.stopVideo();
       }
-      sync.textContent = L('idle');
+      empty.textContent = 'YouTube';
+      empty.hidden = false;
+      sync.textContent = t('Odsłuch włączony · czekam na utwór', 'Listening on · waiting for a track');
       return;
     }
+    if (!ready) {
+      ensurePlayer();
+      return;
+    }
+    empty.hidden = true;
     const id = r.current.id,
       at = pos();
     if (loaded !== id) {
@@ -134,8 +169,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     }
     if (state === 3 || state === -1 || (waiting && !force)) {
       if (Date.now() - lastSeek > 14000) {
-        listen.hidden = false;
-        sync.textContent = t('Sprawdź odtwarzacz YouTube', 'Check the YouTube player');
+        sync.textContent = t('Sprawdź odtwarzacz YouTube · Synchronizuj', 'Check the YouTube player · Sync');
       } else sync.textContent = t('Buforowanie…', 'Buffering…');
       return;
     }
@@ -145,8 +179,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     }
     if (state === 2 && r.playing && !force) {
       manual = true;
-      listen.hidden = false;
-      sync.textContent = t('Pauza lokalna', 'Locally paused');
+      sync.textContent = t('Pauza lokalna · Synchronizuj', 'Locally paused · Sync');
       return;
     }
     if (state === 1 && !r.playing) yt.pauseVideo();
@@ -172,84 +205,110 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     }
   }
   function load() {
-    if (!get()?.current) {
-      started = false;
-      listen.hidden = false;
-      return;
+    if (disposed || !started || yt || loading || !window.YT?.Player) return;
+    if (!get()?.current) return;
+    loading = true;
+    const token = ++generation;
+    const active = () => !disposed && generation === token && started;
+    try {
+      yt = new window.YT.Player(mount, {
+        videoId: get().current.video,
+        width: '100%',
+        height: '100%',
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: {
+          start: Math.floor(pos()),
+          origin: location.origin,
+          playsinline: 1,
+          controls: 1,
+          autoplay: 0,
+        },
+        events: {
+          onReady() {
+            if (!active()) return;
+            ready = true;
+            loading = false;
+            volume();
+            correct();
+          },
+          onStateChange(e) {
+            if (!active()) return;
+            if (ready && silent() && [1, 2, 5].includes(e.data)) yt.mute();
+            waiting = e.data === 3 || e.data === -1;
+            if (e.data === 1) blocked = manual = false;
+          },
+          onAutoplayBlocked() {
+            if (!active()) return;
+            blocked = true;
+            sync.textContent = t(
+              'Przeglądarka zablokowała dźwięk · Synchronizuj',
+              'Browser blocked playback · Sync'
+            );
+          },
+          onError(e) {
+            if (!active()) return;
+            error = true;
+            sync.textContent = 'YouTube ' + e.data + ' · ' + L('unavailable');
+          },
+        },
+      });
+    } catch {
+      releasePlayer();
+      error = true;
+      sync.textContent = L('unavailable');
     }
-    if (!window.YT?.Player) return;
-    yt = new window.YT.Player(mount, {
-      videoId: get().current.video,
-      width: '100%',
-      height: '100%',
-      host: 'https://www.youtube-nocookie.com',
-      playerVars: {
-        start: Math.floor(pos()),
-        origin: location.origin,
-        playsinline: 1,
-        controls: 1,
-        autoplay: 0,
-      },
-      events: {
-        onReady() {
-          ready = true;
-          volume();
-          correct();
-        },
-        onStateChange(e) {
-          // The iframe can finish loading asynchronously and reset its audio state.
-          if (ready && silent() && [1, 2, 5].includes(e.data)) yt.mute();
-          waiting = e.data === 3 || e.data === -1;
-          if (e.data === 1) {
-            blocked = manual = false;
-            listen.hidden = true;
-          }
-        },
-        onAutoplayBlocked() {
-          blocked = true;
-          listen.hidden = false;
-          sync.textContent = t('Kliknij, aby słuchać', 'Click to listen');
-        },
-        onError(e) {
-          error = true;
-          listen.hidden = false;
-          sync.textContent = 'YouTube ' + e.data + ' · ' + L('unavailable');
-        },
-      },
-    });
   }
-  function start() {
-    if (!get()?.current || (started && !ready)) return;
-    listen.hidden = true;
-    empty.hidden = true;
-    started = true;
-    if (ready) {
-      if (error) loaded = '';
-      error = blocked = manual = false;
-      correct(true);
-      return;
-    }
+  function ensurePlayer() {
+    if (disposed || !started || loading || yt || error || !get()?.current) return;
     if (window.YT?.Player) return load();
+    if (script) return;
     window.onYouTubeIframeAPIReady = load;
-    const script = n('script');
+    script = n('script');
     script.src = 'https://www.youtube.com/iframe_api';
     script.onerror = () => {
-      started = false;
-      listen.hidden = false;
+      script?.remove();
+      script = null;
+      error = true;
+      sync.textContent = L('unavailable');
       notify(L('unavailable'));
     };
     document.head.append(script);
   }
-  const listen = btn(L('listen'), start, 'primary'),
+  function start() {
+    if (disposed) return;
+    started = true;
+    localStorage.setItem(listenKey, '1');
+    listeningButton();
+    if (ready) {
+      if (error || blocked) loaded = '';
+      error = blocked = manual = false;
+      correct(true);
+    } else {
+      error = false;
+      if (window.YT?.Player && !loading) load();
+      else ensurePlayer();
+    }
+    update();
+  }
+  function stop() {
+    started = false;
+    localStorage.setItem(listenKey, '0');
+    releasePlayer();
+    old = undefined;
+    listeningButton();
+    update();
+  }
+  const listen = btn(L('listen'), () => (started ? stop() : start()), 'primary'),
     play = btn(
       '▶',
       () => {
-        if (!started && get().current && !get().playing) start();
         return act(get().playing ? 'pause' : 'play', { id: get().current?.id || '' });
       },
       'round',
       L('play')
     );
+  listen.classList.add('listen-toggle');
+  listeningButton();
   const skip = btn('▷❙', () => act('skip', { id: get().current.id }), 'icon', L('skip'));
   const vote = btn(
     '',
@@ -269,7 +328,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     L('sync'),
     () => {
       measure();
-      start();
+      if (started) start();
     },
     'ghost'
   );
@@ -329,15 +388,16 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     play.setAttribute('aria-label', L(s.playing ? 'pause' : 'play'));
     play.disabled = !song && !s.queue.length && !s.config?.fallback;
     skip.disabled = !song;
-    resync.disabled = !song;
+    resync.disabled = !song || !started;
     showMute();
-    listen.disabled = !song;
+    listeningButton();
     vote.hidden = !s.voting || !song;
     vote.textContent =
       (song?.id === votedId ? t('Głos oddany', 'Voted') : L('vote')) + ' ' + s.votes + '/' + s.threshold;
     vote.setAttribute('aria-pressed', String(!!song && song.id === votedId));
     vote.setAttribute('aria-disabled', String(!!song && song.id === votedId));
-    if (!started) sync.textContent = L('local');
+    if (!started) sync.textContent = t('Odsłuch wyłączony', 'Listening off');
+    else if (!ready && song && !error) sync.textContent = t('Uruchamianie odsłuchu…', 'Starting playback…');
     correct();
   }
   measure();
@@ -353,12 +413,13 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
   }, 200);
   const align = setInterval(() => correct(), 850),
     timer = setInterval(measure, 30000);
-  document.addEventListener('visibilitychange', () => {
+  function visible() {
     if (!document.hidden) {
       measure();
       correct();
     }
-  });
+  }
+  document.addEventListener('visibilitychange', visible);
   return {
     box,
     update,
@@ -367,7 +428,9 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
       clearInterval(job);
       clearInterval(align);
       clearInterval(timer);
-      yt?.destroy();
+      disposed = true;
+      document.removeEventListener('visibilitychange', visible);
+      releasePlayer();
     },
   };
 }

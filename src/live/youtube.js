@@ -13,7 +13,7 @@ export function check(value, code = 'invalid') {
 }
 export function identify(value, playlist = false) {
   check(typeof value === 'string' && value.trim().length && value.length <= (playlist ? 2048 : 256));
-  const q = value.trim();
+  const q = playlist ? value.trim().replace(/\\&/g, '&') : value.trim();
   const re = playlist ? /^[\w-]{2,90}$/ : video;
   if (re.test(q)) return q;
   if (!/^(?:https?:|www\.|(?:m\.|music\.)?youtube\.com\/|youtu\.be\/)/i.test(q)) {
@@ -39,6 +39,20 @@ export function identify(value, playlist = false) {
           : '';
   check(typeof id === 'string' && re.test(id), 'url');
   return id;
+}
+// Only explicit playlist URLs trigger bulk requests. A watch URL with &list=
+// remains a single-video request, avoiding accidental additions of an entire album.
+export function playlistLink(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  let u;
+  try {
+    const q = value.trim().replace(/\\&/g, '&');
+    u = new URL(/^https?:/i.test(q) ? q : 'https://' + q);
+  } catch {
+    return null;
+  }
+  if (!domains.has(u.hostname) || u.pathname.replace(/\/$/, '') !== '/playlist') return null;
+  return identify(value, true);
 }
 export function metadata(v, region) {
   const { snippet: s, status: b, contentDetails: c } = v;

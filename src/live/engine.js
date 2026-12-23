@@ -7,7 +7,7 @@ export function overlayToken(r, kind) {
 import { refreshTracks, updateTracks } from './refresh.js';
 import { communityGuild } from '../../web/genshin-channels.js';
 import { Expiring, random } from '../policy.js';
-import { check, youtube, identify } from './youtube.js';
+import { check, youtube, identify, playlistLink } from './youtube.js';
 import {
   init,
   settings,
@@ -15,6 +15,9 @@ import {
   control,
   tick,
   playlistAction,
+  enqueuePlaylist,
+  musicStaff,
+  longTrackPrivilege,
   permit,
   parse,
   source,
@@ -59,6 +62,47 @@ const queueTag = (r) =>
   createHash('sha256')
     .update(r.queue.map((t) => t.id).join(','))
     .digest('base64url');
+// Music moderators operate the LIVE studio, but do not manage credentials,
+// access grants, private invitations, token rotation or Discord channel integration.
+const moderatorSettings = new Set([
+  'profile',
+  'tiktok',
+  'web',
+  'commands',
+  'region',
+  'autoplay',
+  'lang',
+  'maxSeconds',
+  'maxQueue',
+  'maxUser',
+  'cooldown',
+  'duplicates',
+  'approval',
+  'voting',
+  'votes',
+  'fallback',
+  'color',
+  'scale',
+  'opacity',
+  'motion',
+  'motionSpeed',
+  'font',
+  'rounding',
+  'spacing',
+  'alertSeconds',
+  'compact',
+  'showProgress',
+  'showSource',
+  'showEta',
+]);
+const moderatorStudioOps = new Set([
+  'lists',
+  'blockDirectory',
+  'blockRule',
+  'connectChat',
+  'disconnectChat',
+  'settings',
+]);
 const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
 const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
@@ -283,8 +327,23 @@ export function engine({
       return {
         ...common,
         queueTag: queueTag(r),
+        id: r.id,
+        version: r.version,
+        config: {
+          ...Object.fromEntries([...moderatorSettings].map((k) => [k, c[k]])),
+          discord: c.discord,
+          private: c.private,
+        },
+        blocks: blockDirectory(r).entries,
+        overlayTokens: Object.fromEntries(
+          ['chat', 'now', 'queue', 'alert'].map((k) => [k, overlayToken(r, k)])
+        ),
         pending: r.pending.map(clean),
         history: r.history.slice(0, 50).map(clean),
+        lists: r.lists.map((l) => ({ id: l.id, name: l.name, count: l.tracks.length })),
+        stats: r.stats,
+        connection: diagnostic(d, r),
+        diag: d.diag,
       };
     if (kind !== 'admin') return common;
     return {
@@ -331,8 +390,8 @@ export function engine({
         continue;
       }
       if (
-        (type === 'chat' && !['admin', 'chat'].includes(l.kind)) ||
-        (type === 'metrics' && l.kind !== 'admin') ||
+        (type === 'chat' && !['admin', 'moderator', 'chat'].includes(l.kind)) ||
+        (type === 'metrics' && !['admin', 'moderator'].includes(l.kind)) ||
         (type === 'alert' && l.kind !== 'alert')
       )
         continue;
@@ -348,7 +407,8 @@ export function engine({
     const d = rt.get(r.id);
     check(d.listeners.size < (isAudience(l) ? 96 : 100), 'full');
     d.listeners.add(l);
-    if (l.kind === 'admin') l.write('data: ' + JSON.stringify({ type: 'backlog', data: d.chat }) + '\n\n');
+    if (['admin', 'moderator'].includes(l.kind))
+      l.write('data: ' + JSON.stringify({ type: 'backlog', data: d.chat }) + '\n\n');
     l.write('data: ' + JSON.stringify({ type: 'state', data: state(r, l.kind) }) + '\n\n');
     if (isAudience(l)) d.metrics = true;
     return () => {
@@ -376,6 +436,37 @@ export function engine({
     const d = rt.get(r.id);
     check(valid(), 'denied');
     if (b.op === 'request') {
+      const playlist = playlistLink(b.q);
+      if (playlist) {
+        check(musicStaff(r, a), 'playlistStaff');
+        source(r, a);
+        limits.hit('playlist:' + r.guild, 5);
+        check(!d.playlistLoading && d.waiting < 6, 'busy');
+        const v = r.version;
+        d.playlistLoading = true;
+        d.waiting++;
+        let data;
+        try {
+          data = await api(r).playlist(playlist);
+        } finally {
+          d.waiting--;
+          d.playlistLoading = false;
+        }
+        check(!closed && valid() && v === r.version && musicStaff(r, a), 'stale');
+        check(!data.truncated, 'playlistTooLarge');
+        const result = commit(r, () => {
+          r.version++;
+          return enqueuePlaylist(r, data.tracks, a, now());
+        });
+        record(r);
+        // Keep the existing Discord gateway reply compatible, without adding a fake track.
+        return {
+          ...result,
+          skipped: result.skipped + (data.skipped || 0),
+          unavailable: result.unavailable + (data.skipped || 0),
+          song: { title: (data.name || 'YouTube') + ' · ' + result.added + ' tracks' },
+        };
+      }
       permit(r, a, now());
       limits.hit('req:' + r.id + ':' + a.source + ':' + a.id, 8);
       limits.hit('api:' + r.guild, 50);
@@ -387,12 +478,7 @@ export function engine({
         track = await api(r).lookup(b.q);
         // Public OAuth sessions only identify a Discord account. Check the actual guild
         // administrator permission through the trusted bot IPC, only for over-limit songs.
-        if (
-          track.duration > r.config.maxSeconds &&
-          a.source === 'web' &&
-          a.admin !== true &&
-          a.longTracks !== true
-        ) {
+        if (track.duration > r.config.maxSeconds && a.source === 'web' && !longTrackPrivilege(r, a)) {
           const verified = await canRequestLong(r.guild, a.id).catch(() => false);
           a = { ...a, longTracks: verified === true };
         }
@@ -405,7 +491,7 @@ export function engine({
       return result;
     }
     if (['createList', 'saveList', 'import', 'deleteList', 'append', 'drop', 'enqueueList'].includes(b.op)) {
-      check(a.admin, 'denied');
+      check(a.admin || (a.source === 'web' && a.mod === true), 'denied');
       const v = r.version;
       const fetchList = b.op === 'import' || b.op === 'append';
       let data = {};
@@ -583,7 +669,11 @@ export function engine({
       return { id: primary(guild).id, publicPage: guild === publicGuild, channels };
     }
     check(b.op !== 'new', 'denied');
-    const r = room(b.room, guild),
+    return studioOperation(room(b.room, guild), b, a, channels, valid);
+  }
+  async function studioOperation(r, b, a, channels, valid) {
+    check(valid() && (a.admin || (a.source === 'web' && a.mod && moderatorStudioOps.has(b.op))), 'denied');
+    const guild = r.guild,
       d = rt.get(r.id);
     if (b.op === 'lists') return { lists: r.lists, version: r.version };
     if (b.op === 'blockDirectory') return blockDirectory(r);
@@ -737,6 +827,17 @@ export function engine({
       return {};
     }
     if (b.op === 'settings') {
+      if (!a.admin) {
+        check(b.config && typeof b.config === 'object' && !Array.isArray(b.config), 'invalid');
+        check(
+          Object.keys(b.config).every((k) => moderatorSettings.has(k)),
+          'denied'
+        );
+        check(
+          Object.keys(b).every((k) => ['op', 'room', 'guild', 'token', 'version', 'config'].includes(k)),
+          'denied'
+        );
+      }
       check(!Object.hasOwn(b.config ?? {}, 'hosts') || a.owner === true, 'denied');
       const c = settings(r, b.config, channels, rooms);
       const pass = b.code === undefined ? r.pass : b.code === '' ? '' : await password(b.code);
@@ -922,6 +1023,8 @@ export function engine({
     check(valid() && a.mod && !a.admin, 'denied');
     const r = primary(guild);
     if (b.op === 'init') return { id: r.id, publicPage: guild === publicGuild, mode: 'moderator' };
+    check(b.room === r.id, 'denied');
+    if (moderatorStudioOps.has(b.op)) return studioOperation(r, b, a, [{ id: r.config.channel }], valid);
     check(
       b.room === r.id &&
         [
@@ -935,6 +1038,13 @@ export function engine({
           'approve',
           'reject',
           'clearQueue',
+          'createList',
+          'saveList',
+          'import',
+          'deleteList',
+          'append',
+          'drop',
+          'enqueueList',
         ].includes(b.op),
       'denied'
     );
