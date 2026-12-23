@@ -1,4 +1,5 @@
 const video = /^[A-Za-z0-9_-]{11}$/;
+export const MAX_PLAYLIST_TRACKS = 1000;
 const domains = new Set([
   'youtube.com',
   'www.youtube.com',
@@ -11,9 +12,9 @@ export function check(value, code = 'invalid') {
   if (!value) throw Object.assign(Error(code), { live: code });
 }
 export function identify(value, playlist = false) {
-  check(typeof value === 'string' && value.trim().length && value.length <= 256);
+  check(typeof value === 'string' && value.trim().length && value.length <= (playlist ? 2048 : 256));
   const q = value.trim();
-  const re = playlist ? /^[\w-]{12,90}$/ : video;
+  const re = playlist ? /^[\w-]{2,90}$/ : video;
   if (re.test(q)) return q;
   if (!/^(?:https?:|www\.|(?:m\.|music\.)?youtube\.com\/|youtu\.be\/)/i.test(q)) {
     check(!playlist && !/(?:\w+:|\/\/|[\w-]+\.[a-z]{2,}\/)/i.test(q), 'url');
@@ -154,11 +155,10 @@ export function youtube(key, region = 'PL', request = fetch, searches) {
     async playlist(input) {
       const playlistId = identify(input, true);
       let token = '',
-        tracks = [],
-        seen = 0,
-        pages = 0;
+        seen = 0;
+      const ids = [],
+        tokens = new Set();
       do {
-        pages++;
         const data = await api('playlistItems', {
           playlistId,
           part: 'contentDetails',
@@ -166,13 +166,42 @@ export function youtube(key, region = 'PL', request = fetch, searches) {
           fields: 'nextPageToken,items(contentDetails/videoId)',
           ...(token ? { pageToken: token } : {}),
         });
-        const ids = data.items.map((x) => x.contentDetails.videoId).filter((v) => video.test(v));
-        if (ids.length) tracks.push(...(await videos(ids)));
         seen += data.items.length;
-        token = data.nextPageToken;
-      } while (token && pages < 4);
+        check(seen <= MAX_PLAYLIST_TRACKS, 'playlistTooLarge');
+        ids.push(
+          ...data.items
+            .map((x) => x.contentDetails?.videoId)
+            .filter((v) => typeof v === 'string' && video.test(v))
+        );
+        token = data.nextPageToken || '';
+        check(!token || (typeof token === 'string' && !tokens.has(token)), 'youtube');
+        if (token) {
+          check(seen < MAX_PLAYLIST_TRACKS, 'playlistTooLarge');
+          check(tokens.size < Math.ceil(MAX_PLAYLIST_TRACKS / 50) + 10, 'youtube');
+          tokens.add(token);
+        }
+      } while (token);
+      // Resolve metadata in batches of 50. Keep order and repeated occurrences.
+      const batches = [];
+      for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50));
+      const tracks = [];
+      for (let i = 0; i < batches.length; i += 4) {
+        const group = await Promise.all(batches.slice(i, i + 4).map(videos));
+        tracks.push(...group.flat());
+      }
       check(tracks.length, 'unavailable');
-      return { tracks, skipped: seen - tracks.length, truncated: !!token };
+      let name = '';
+      try {
+        const result = await api('playlists', {
+          id: playlistId,
+          part: 'snippet',
+          fields: 'items(snippet/title)',
+        });
+        name = result.items[0]?.snippet?.title?.slice(0, 54).trim() || '';
+      } catch {
+        // A missing title must not discard an otherwise complete import.
+      }
+      return { tracks, skipped: seen - tracks.length, truncated: false, name };
     },
   };
 }

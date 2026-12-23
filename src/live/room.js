@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { random, snowflake } from '../policy.js';
-import { check } from './youtube.js';
+import { check, MAX_PLAYLIST_TRACKS } from './youtube.js';
+export const MAX_BULK_QUEUE = MAX_PLAYLIST_TRACKS;
 const limits = {
   maxSeconds: [10, 7200],
   maxQueue: [1, 150],
@@ -372,6 +373,7 @@ export function playlistAction(r, b, tracks = []) {
     case 'import': {
       check(r.lists.length < 20 && typeof b.name === 'string' && b.name.trim() && b.name.length <= 54);
       const rows = b.op === 'saveList' ? [r.current, ...r.queue].filter(Boolean) : tracks;
+      check(rows.length <= MAX_PLAYLIST_TRACKS, 'playlistTooLarge');
       const clean = rows.map(({ video, title, artist, channel, duration, checked }) => ({
         video,
         title,
@@ -389,7 +391,7 @@ export function playlistAction(r, b, tracks = []) {
       if (r.config.fallback === l.id) r.config.fallback = '';
       break;
     case 'append':
-      check(l && l.tracks.length < 200 && tracks.length === 1);
+      check(l && l.tracks.length < MAX_PLAYLIST_TRACKS && tracks.length === 1);
       l.tracks.push(tracks[0]);
       break;
     case 'drop':
@@ -399,6 +401,32 @@ export function playlistAction(r, b, tracks = []) {
       break;
     case 'enqueueList': {
       check(l && l.tracks.length, 'empty');
+      if (b.whole === true) {
+        // Deliberate full-studio bulk action: retain repeats and long recordings.
+        // Never alter viewer limits, existing tracks, pending requests or blocklists.
+        const eligible = [],
+          skipped = { blocked: 0, unavailable: 0 };
+        for (const t of l.tracks) {
+          if (t.checked < Date.now() - 29 * 86400000) {
+            skipped.unavailable++;
+            continue;
+          }
+          try {
+            allowedSong(r.config, t, true);
+          } catch (e) {
+            if (e.live === 'blocked') skipped.blocked++;
+            else skipped.unavailable++;
+            continue;
+          }
+          eligible.push(t);
+        }
+        check(eligible.length, skipped.blocked ? 'blocked' : 'unavailable');
+        check(r.queue.length + r.pending.length + eligible.length <= MAX_BULK_QUEUE, 'bulkQueueFull');
+        for (const t of eligible)
+          r.queue.push({ ...t, id: randomUUID(), name: l.name, source: 'playlist', durationExempt: true });
+        if (!r.current) advance(r);
+        return { added: eligible.length, skipped: skipped.blocked + skipped.unavailable, ...skipped };
+      }
       let added = 0;
       for (const t of l.tracks) {
         if (r.queue.length + r.pending.length >= r.config.maxQueue) break;

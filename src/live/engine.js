@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 export function overlayToken(r, kind) {
   return createHmac('sha256', r.overlay)
     .update(r.id + '/' + kind)
@@ -55,6 +55,10 @@ const publicTrack = ({ id, video, title, artist, duration, source, name, owner }
       : '';
   return { id, video, title, artist, duration, source, name: requester };
 };
+const queueTag = (r) =>
+  createHash('sha256')
+    .update(r.queue.map((t) => t.id).join(','))
+    .digest('base64url');
 const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
 const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
@@ -276,10 +280,16 @@ export function engine({
       };
     }
     if (kind === 'moderator')
-      return { ...common, pending: r.pending.map(clean), history: r.history.slice(0, 50).map(clean) };
+      return {
+        ...common,
+        queueTag: queueTag(r),
+        pending: r.pending.map(clean),
+        history: r.history.slice(0, 50).map(clean),
+      };
     if (kind !== 'admin') return common;
     return {
       ...common,
+      queueTag: queueTag(r),
       id: r.id,
       version: r.version,
       config: c,
@@ -397,16 +407,28 @@ export function engine({
     if (['createList', 'saveList', 'import', 'deleteList', 'append', 'drop', 'enqueueList'].includes(b.op)) {
       check(a.admin, 'denied');
       const v = r.version;
-      const data =
-        b.op === 'import'
-          ? await api(r).playlist(b.q)
-          : b.op === 'append'
-            ? { tracks: [await api(r).lookup(b.q)] }
-            : {};
+      const fetchList = b.op === 'import' || b.op === 'append';
+      let data = {};
+      if (fetchList) {
+        // Bound simultaneous imports and reuse the per-guild API budget.
+        limits.hit('playlist:' + r.guild, 5);
+        check(!d.playlistLoading && d.waiting < 6, 'busy');
+        d.playlistLoading = true;
+        d.waiting++;
+        try {
+          data = b.op === 'import' ? await api(r).playlist(b.q) : { tracks: [await api(r).lookup(b.q)] };
+        } finally {
+          d.waiting--;
+          d.playlistLoading = false;
+        }
+      }
       check(!closed && valid() && v === r.version, 'stale');
+      const command =
+        b.op === 'import' && !String(b.name || '').trim() ? { ...b, name: data.name || 'YouTube' } : b;
+      check(!data.truncated, 'playlistTooLarge');
       const result = commit(r, () => {
         r.version++;
-        return playlistAction(r, b, data.tracks);
+        return playlistAction(r, command, data.tracks);
       });
       record(r);
       return result || { added: data.tracks?.length, skipped: data.skipped, truncated: data.truncated };
@@ -414,16 +436,19 @@ export function engine({
     if (b.op === 'clearQueue') {
       check(a.admin || (a.source === 'web' && a.mod), 'denied');
       check(
-        Array.isArray(b.ids) && b.ids.length === r.queue.length && r.queue.every((t, i) => t.id === b.ids[i]),
+        (typeof b.queueTag === 'string' && b.queueTag === queueTag(r)) ||
+          (Array.isArray(b.ids) &&
+            b.ids.length === r.queue.length &&
+            r.queue.every((t, i) => t.id === b.ids[i])),
         'stale'
       );
+      const removed = new Set(r.queue.map((t) => t.id));
       const cleared = commit(r, () => {
         const count = r.queue.length;
         r.queue = [];
         r.version++;
         return count;
       });
-      const removed = new Set(b.ids);
       d.alerts = (d.alerts || []).filter((x) => !removed.has(x.song?.id));
       if (removed.has(d.alert?.song?.id)) d.alert = null;
       record(r);

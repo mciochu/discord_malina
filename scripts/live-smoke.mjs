@@ -14,6 +14,18 @@ const guild = communityGuild,
   moderator = '123456789012345682',
   origin = 'https://test.invalid';
 const catalog = () => ({
+  playlist: async () => ({
+    name: 'Imported playlist',
+    skipped: 2,
+    tracks: Array.from({ length: 205 }, (_, i) => ({
+      video: 'p' + String(i).padStart(10, '0'),
+      title: 'Playlist song ' + i,
+      artist: 'Malina',
+      channel: 'abc',
+      duration: 3600,
+      checked: Date.now(),
+    })),
+  }),
   lookup: async (q) => ({
     video: q,
     title: 'Demo ' + q,
@@ -453,6 +465,32 @@ try {
     await b.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
     assert.equal(await a.$eval('#current strong', (e) => e.textContent), playing);
     assert.equal(await b.$eval('#current strong', (e) => e.textContent), playing);
+    // Import a playlist beyond the former 200-item cut-off and add every track.
+    await a.evaluate(() => document.querySelectorAll('nav button')[4].click());
+    await a.waitForSelector('#playlist-url');
+    await a.type('#playlist-url', 'https://www.youtube.com/playlist?list=PLfixture12345');
+    await a.click('#playlist-import');
+    await a.waitForFunction(() =>
+      document.querySelector('#playlist-import-status')?.textContent.includes('205')
+    );
+    await a.waitForFunction(() => document.querySelector('#library')?.textContent.includes('Utwory: 205'));
+    assert.equal(await a.$$eval('#library .song', (xs) => xs.length), 205);
+    a.once('dialog', (d) => d.accept());
+    await a.evaluate(() =>
+      [...document.querySelectorAll('#library button')]
+        .find((x) => x.textContent.includes('Dodaj całą playlistę'))
+        .click()
+    );
+    await a.waitForFunction(() => document.querySelector('#waiting')?.textContent === '205');
+    await b.waitForFunction(() => document.querySelector('#waiting')?.textContent === '205');
+    assert.equal(await b.$$eval('#upcoming .song', (xs) => xs.length), 205);
+    assert.ok(await b.$eval('#upcoming .song:last-child strong', (e) => e.textContent.includes('204')));
+    assert.equal(await a.$eval('#current strong', (e) => e.textContent), playing);
+    assert.ok(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    a.once('dialog', (d) => d.accept());
+    await a.click('#clear-queue');
+    await a.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
+    await b.waitForFunction(() => document.querySelector('#waiting').textContent === '0');
     // Exercise the new member picker instead of assigning raw IDs through API.
     await a.evaluate(() => document.querySelectorAll('nav button')[5].click());
     await a.waitForFunction(() => document.querySelectorAll('#discord-staff-list .staff-entry').length === 3);
@@ -555,7 +593,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, Discord listener, persistent local mute across songs and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login, public queue, 205-track playlist import/enqueue/clear, Discord listener, persistent local mute across songs and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
     );
   }
 } finally {

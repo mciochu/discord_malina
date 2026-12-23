@@ -84,6 +84,14 @@ export function label(k) {
     blocked: ['Zamówienie zablokowane', 'Blocked request'],
     disabled: ['Wyłączono tę funkcję', 'Feature disabled'],
     full: ['Osiągnięto limit', 'Limit reached'],
+    playlistTooLarge: [
+      'Playlista przekracza 1000 pozycji. Import nie został zapisany.',
+      'Playlist exceeds 1000 tracks. Nothing was imported.',
+    ],
+    bulkQueueFull: [
+      'Brak miejsca na całą playlistę (maks. 1000 oczekujących pozycji). Nic nie dodano.',
+      'Not enough room for the whole playlist (1000 waiting tracks maximum). Nothing was added.',
+    ],
     limit: ['Masz już maksymalną liczbę utworów', 'Your queue limit was reached'],
     cooldown: ['Odczekaj przed kolejnym utworem', 'Wait before requesting again'],
     duplicate: [

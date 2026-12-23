@@ -175,7 +175,7 @@ async function act(op, params = {}) {
           ' · ' +
           t('pominięto ', 'skipped ') +
           (result.skipped || 0) +
-          (result.truncated ? ' · 200 max' : '')
+          (result.blocked ? ' · ' + t('zablokowane: ', 'blocked: ') + result.blocked : '')
       );
     else if (['settings', 'keys', 'createList', 'saveList', 'deleteList', 'append', 'drop'].includes(op))
       notify(L('saved'));
@@ -669,7 +669,8 @@ function music() {
     button(
       t('Wyczyść kolejkę', 'Clear queue'),
       async () => {
-        const ids = state.queue.map((x) => x.id);
+        const queueTag = state.queueTag,
+          ids = state.queue.map((x) => x.id);
         if (!ids.length) return;
         if (
           confirm(
@@ -683,7 +684,7 @@ function music() {
             )
           )
         )
-          await act('clearQueue', { ids });
+          await act('clearQueue', queueTag ? { queueTag } : { ids });
       },
       'secondary danger'
     );
@@ -1591,16 +1592,44 @@ function requestsView() {
   );
 }
 function playlists() {
-  const name = input('', t('Nazwa playlisty', 'Playlist name')),
+  const name = input(
+      '',
+      t('Nazwa playlisty (opcjonalna przy imporcie)', 'Playlist name (optional for import)')
+    ),
     q = input('', t('Link do playlisty YouTube', 'YouTube playlist URL'));
+  name.id = 'playlist-name';
+  name.maxLength = 54;
+  q.id = 'playlist-url';
+  q.maxLength = 2048;
+  const status = p();
+  status.id = 'playlist-import-status';
+  status.setAttribute('role', 'status');
   async function make(op) {
+    if (op === 'import')
+      status.textContent = t('Pobieram całą playlistę z YouTube…', 'Importing the whole YouTube playlist…');
     const result = await act(op, { name: name.value, q: q.value });
+    if (op === 'import')
+      status.textContent = result
+        ? t('Zaimportowano: ', 'Imported: ') +
+          result.added +
+          t(' · niedostępne: ', ' · unavailable: ') +
+          (result.skipped || 0)
+        : t(
+            'Nie potwierdzono importu. Sprawdź komunikat i zapisane playlisty.',
+            'Import not confirmed. Check the message and saved playlists.'
+          );
     if (result) {
       listId = null;
       await loadLists(true);
       name.value = q.value = '';
     }
   }
+  const importButton = button(
+    t('Importuj z YouTube', 'Import from YouTube'),
+    () => make('import'),
+    'primary'
+  );
+  importButton.id = 'playlist-import';
   const view = node(
     'div',
     'stack',
@@ -1612,8 +1641,14 @@ function playlists() {
         button(t('Zapisz kolejkę', 'Save queue'), () => make('saveList'))
       ),
       q,
-      button(t('Importuj z YouTube', 'Import from YouTube'), () => make('import'), 'primary'),
-      p(t('Do 200 pozycji z publicznej playlisty.', 'Up to 200 tracks from a public playlist.'))
+      importButton,
+      p(
+        t(
+          'Wklej link do publicznej playlisty YouTube lub playlisty dostępnej dla osób mających link. Pobieramy wszystkie dostępne pozycje w kolejności (do 1000). Nazwa może zostać pobrana automatycznie.',
+          'Paste a public or unlisted YouTube playlist URL. All available tracks are imported in order (up to 1000). The name can be filled automatically.'
+        )
+      ),
+      status
     ),
     slot('library', 'stack')
   );
@@ -1648,12 +1683,36 @@ async function loadLists(last = false) {
     ),
     box(
       pick,
+      p(t('Utwory: ', 'Tracks: ') + l.tracks.length),
       row(
-        button(t('Dodaj do kolejki', 'Enqueue'), () => act('enqueueList', { id: l.id }), 'primary'),
+        button(
+          t('Dodaj całą playlistę do kolejki', 'Enqueue entire playlist'),
+          async () => {
+            if (!l.tracks.length) return fail(Error('empty'));
+            if (
+              !confirm(
+                t(
+                  'Dodać wszystkie ' + l.tracks.length + ' utworów na koniec kolejki, w tym powtórki?',
+                  'Add all ' + l.tracks.length + ' tracks to the end of the queue, including repeats?'
+                )
+              )
+            )
+              return;
+            const result = await act('enqueueList', { id: l.id, whole: true });
+            if (result) navigate('player');
+          },
+          'primary'
+        ),
         button(L('remove'), async () => {
           if (confirm(L('remove') + ' ' + l.name + '?') && (await act('deleteList', { id: l.id })))
             await loadLists();
         })
+      ),
+      p(
+        t(
+          'Cała lista trafia na koniec kolejki w oryginalnej kolejności. Blokady i dostępność YouTube nadal obowiązują. Limit kolejki dla widzów pozostaje bez zmian.',
+          'The entire list goes to the end of the queue in its original order. Block rules and YouTube availability still apply. The viewer queue limit is unchanged.'
+        )
       ),
       node(
         'div',

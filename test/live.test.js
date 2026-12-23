@@ -904,3 +904,170 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   members = false;
   assert.equal((await init(host)).status, 403);
 });
+
+test('YouTube playlist import reads every page beyond 200, preserves ordering and repeats, counts unavailable and missing items', async () => {
+  const ids = Array.from({ length: 257 }, (_, i) => 'p' + String(i).padStart(10, '0'));
+  ids[241] = ids[2];
+  const unavailable = ids[55];
+  const entries = ids.map((videoId) => ({ contentDetails: { videoId } }));
+  entries[9] = {};
+  const calls = [];
+  const yt = youtube('fixture', 'PL', async (url) => {
+    const u = new URL(url),
+      params = u.searchParams;
+    calls.push(u.pathname);
+    if (u.pathname.endsWith('/playlistItems')) {
+      const start = Number(params.get('pageToken') || 0);
+      assert.equal(params.get('playlistId'), 'PLfixture12345');
+      assert.equal(params.get('maxResults'), '50');
+      return {
+        ok: true,
+        json: async () => ({
+          items: entries.slice(start, start + 50),
+          nextPageToken: start + 50 < entries.length ? String(start + 50) : undefined,
+        }),
+      };
+    }
+    if (u.pathname.endsWith('/playlists'))
+      return { ok: true, json: async () => ({ items: [{ snippet: { title: 'Full set' } }] }) };
+    assert.ok(u.pathname.endsWith('/videos'));
+    const batch = params.get('id').split(',');
+    assert.ok(batch.length <= 50);
+    return {
+      ok: true,
+      json: async () => ({
+        items: batch
+          .filter((id) => id !== unavailable)
+          .reverse()
+          .map((id) => ({
+            id,
+            status: { embeddable: true, uploadStatus: 'processed', privacyStatus: 'public' },
+            snippet: { title: 'Track ' + id, channelTitle: 'Artist', channelId: 'UCChannel' },
+            contentDetails: { duration: 'PT1H' },
+          })),
+      }),
+    };
+  });
+  const result = await yt.playlist('https://music.youtube.com/watch?v=' + one + '&list=PLfixture12345');
+  assert.equal(result.name, 'Full set');
+  assert.equal(result.skipped, 2);
+  assert.equal(result.truncated, false);
+  assert.equal(calls.filter((s) => s.endsWith('/playlistItems')).length, 6);
+  assert.deepEqual(
+    result.tracks.map((t) => t.video),
+    ids.filter((id, i) => i !== 9 && id !== unavailable)
+  );
+  assert.equal(result.tracks.filter((t) => t.video === ids[2]).length, 2);
+  assert.equal(identify('https://youtu.be/' + one + '?list=PLfixture12345', true), 'PLfixture12345');
+  assert.throws(() => identify('https://youtube.com.evil.example/playlist?list=PLfixture12345', true), /url/);
+});
+
+test('playlist import rejects oversize, repeated page tokens and mid-import failures instead of silently saving partial lists', async (t) => {
+  const listUrl = 'https://www.youtube.com/playlist?list=PLfixture12345';
+  const page = Array.from({ length: 50 }, () => ({ contentDetails: { videoId: one } }));
+  let n = 0;
+  const tooBig = youtube('fixture', 'PL', async (url) => {
+    assert.ok(url.includes('/playlistItems?'));
+    return { ok: true, json: async () => ({ items: page, nextPageToken: String(++n) }) };
+  });
+  await assert.rejects(tooBig.playlist(listUrl), /playlistTooLarge/);
+  assert.equal(n, 20);
+  const cyclic = youtube('fixture', 'PL', async () => ({
+    ok: true,
+    json: async () => ({ items: page, nextPageToken: 'same' }),
+  }));
+  await assert.rejects(cyclic.playlist(listUrl), /youtube/);
+  let broken = true;
+  const { r, run } = fixture(t, {
+    catalog: () => ({
+      playlist: async () => {
+        if (broken) throw Error('youtube');
+        return { tracks: [song(one)], truncated: true };
+      },
+    }),
+  });
+  await assert.rejects(run('import', { q: listUrl, name: '' }), /youtube/);
+  assert.equal(r.lists.length, 0);
+  broken = false;
+  await assert.rejects(run('import', { q: listUrl, name: '' }), /playlistTooLarge/);
+  assert.equal(r.lists.length, 0);
+});
+
+test('full-studio playlist enqueue preserves order, long songs and repeats, respects blocklists, retains viewers limits', async (t) => {
+  const original = Array.from({ length: 257 }, (_, i) => ({
+    ...song('p' + String(i).padStart(10, '0')),
+    duration: 3600,
+  }));
+  original[240] = { ...original[3] };
+  const blocked = original[17].video;
+  const { r, run, save, service } = fixture(t, {
+    catalog: () => ({
+      lookup: async (q) => song(q),
+      playlist: async () => ({ tracks: original, name: 'Imported set', skipped: 2 }),
+    }),
+  });
+  await save({ maxQueue: 2, maxSeconds: 100, approval: true, blockSongs: [blocked], cooldown: 0 });
+  await run('request', { q: one });
+  await service.act(r, { op: 'request', q: two }, actor);
+  const current = r.current.id,
+    pending = r.pending[0].id;
+  const imported = await run('import', { q: 'PLfixture12345', name: '' });
+  assert.equal(imported.added, 257);
+  assert.equal(imported.skipped, 2);
+  assert.equal(r.lists[0].name, 'Imported set');
+  await assert.rejects(
+    service.act(r, { op: 'enqueueList', id: r.lists[0].id, whole: true, admin: true }, actor),
+    /denied/
+  );
+  const result = await run('enqueueList', { id: r.lists[0].id, whole: true });
+  assert.deepEqual(result, { added: 256, skipped: 1, blocked: 1, unavailable: 0 });
+  assert.deepEqual(
+    r.queue.map((t) => t.video),
+    original.map((t) => t.video).filter((v) => v !== blocked)
+  );
+  assert.equal(new Set(r.queue.map((t) => t.id)).size, 256);
+  assert.equal(r.current.id, current);
+  assert.equal(r.pending[0].id, pending);
+  assert.equal(r.config.maxQueue, 2);
+  await assert.rejects(service.act(r, { op: 'request', q: three }, actor), /full/);
+  assert.equal(service.state(r, 'public').queue.length, 256);
+  assert.equal(service.state(r, 'queue').queue.length, 5);
+  assert.equal(service.state(r, 'public').queue[0].name, '');
+  const first = r.queue[0].id;
+  await run('skip', { id: current });
+  assert.equal(r.current.id, first);
+  assert.equal(r.current.duration, 3600);
+});
+
+test('bulk queue admits up to 1000 tracks atomically; compact clear tag rejects stale queue and is admin-only', async (t) => {
+  const tracks = Array.from({ length: 1000 }, (_, i) => song('q' + String(i).padStart(10, '0')));
+  const { r, run, service } = fixture(t, {
+    catalog: () => ({ lookup: async (q) => song(q), playlist: async () => ({ tracks }) }),
+  });
+  await run('request', { q: one });
+  await run('import', { name: 'Large', q: 'PLfixture12345' });
+  await run('request', { q: two });
+  const snapshot = r.queue.map((t) => t.id);
+  await assert.rejects(run('enqueueList', { id: r.lists[0].id, whole: true }), /bulkQueueFull/);
+  assert.deepEqual(
+    r.queue.map((t) => t.id),
+    snapshot
+  );
+  await run('clearQueue', { ids: snapshot });
+  await run('enqueueList', { id: r.lists[0].id, whole: true });
+  assert.equal(r.queue.length, 1000);
+  assert.equal(r.queue[999].video, tracks[999].video);
+  const tag = service.state(r, 'admin').queueTag;
+  assert.equal(tag.length, 43);
+  assert.equal(service.state(r, 'public').queueTag, undefined);
+  await assert.rejects(service.act(r, { op: 'clearQueue', queueTag: tag }, actor), /denied/);
+  await run('move', { id: r.queue[0].id, index: 1 });
+  await assert.rejects(run('clearQueue', { queueTag: tag }), /stale/);
+  assert.equal(r.queue.length, 1000);
+  const current = r.current.id;
+  assert.deepEqual(await run('clearQueue', { queueTag: service.state(r, 'admin').queueTag }), {
+    cleared: 1000,
+  });
+  assert.equal(r.current.id, current);
+  assert.equal(r.queue.length, 0);
+});
