@@ -27,8 +27,11 @@ const rows = (dir) =>
   );
 test('all received chat, including ordinary messages and blocked requests, is archived locally by broadcast', async (t) => {
   const dir = directory(t);
-  let receive, status;
+  let receive,
+    status,
+    ms = Date.now();
   const s = engine({
+    now: () => ms,
     chatLogDir: dir,
     provider: (o) => {
       receive = o.receive;
@@ -54,6 +57,7 @@ test('all received chat, including ordinary messages and blocked requests, is ar
   receive(normalize('chat', { user: { uniqueId: 'Other' }, content: '!sr test', common: { msgId: 'b' } }));
   receive(normalize('gift', { user: { uniqueId: 'Other' }, common: { msgId: 'c' } }));
   await run('disconnectChat');
+  ms += 15000;
   await run('connectChat');
   status({ state: 'connected', broadcast: 'live-B' });
   receive(

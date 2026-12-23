@@ -67,6 +67,7 @@ const queueTag = (r) =>
 const moderatorSettings = new Set([
   'profile',
   'tiktok',
+  'autoChat',
   'web',
   'commands',
   'region',
@@ -371,6 +372,7 @@ export function engine({
   function diagnostic(d, r) {
     return {
       euler: db.quota.euler(key(r.guild, 'euler'), now).snapshot(),
+      automatic: r.config.autoChat === true,
       state: d.state,
       live: d.live ?? null,
       checkedAt: d.checkedAt || 0,
@@ -607,6 +609,25 @@ export function engine({
       });
     } catch {}
   }
+  // Persist the user's intent, not the socket. All checks happen in the existing
+  // server loop; no per-browser polls and no external worker or notification.
+  function drain(d, stop) {
+    if (!stop) return;
+    try {
+      const result = stop();
+      if (result?.then) {
+        const pending = Promise.resolve(result).catch(() => {});
+        d.draining = pending;
+        d.drainingProfile = d.sessionProfile;
+        pending.finally(() => {
+          if (d.draining === pending) {
+            d.draining = null;
+            d.drainingProfile = null;
+          }
+        });
+      }
+    } catch {}
+  }
   function disconnect(r) {
     const d = rt.get(r.id);
     const stop = d.stop;
@@ -624,44 +645,116 @@ export function engine({
       probe: null,
       announce: 0,
     });
-    stop?.();
+    drain(d, stop);
+  }
+  function retryAt(r, d, state, hint = 0) {
+    const at = now();
+    if (state === 'offline' || state === 'ended') {
+      d.failures = 0;
+      return Math.max(at + 120000, hint);
+    }
+    d.failures = Math.min(7, (d.failures || 0) + 1);
+    // First recovery after a healthy stream: 15s. Repeated failures back off
+    // to 15min. Never override either the provider's cooldown or local budget.
+    const delay = Math.min(900000, 15000 * 2 ** (d.failures - 1));
+    return Math.max(at + delay, hint, db.quota.euler(key(r.guild, 'euler'), now).snapshot().next);
   }
   function connect(r) {
     const d = rt.get(r.id);
-    disconnect(r);
+    if (closed || d.session || d.draining || !r.config.autoChat || !r.config.profile) return;
     const session = (d.session = {});
+    d.sessionProfile = r.config.profile;
     d.chatLogSession = random();
     const active = () => !closed && d.session === session;
     const credential = key(r.guild, 'euler');
-    d.stop = provider({
-      profile: r.config.profile,
-      key: credential,
-      budget: db.quota.euler(credential, now),
-      receive: (e) => {
-        if (active() && d.state === 'connected') ingest(r, e);
-      },
-      status: (s) => {
-        if (!active()) return;
-        Object.assign(d, { next: 0 }, s);
-        if (s.state !== 'checking') d.checkedAt = now();
-        if (!['checking', 'connecting', 'connected'].includes(s.state)) {
-          d.session = null;
-          d.viewers = 0;
-          d.delay = null;
-          d.connectedAt = 0;
-          d.announce = 0;
-          if (s.state === 'lost') d.live = null;
-        }
-        log(r, s.state);
-        if (s.state === 'connected' && s.broadcast && r.lastBroadcast !== s.broadcast) {
+    const budget = db.quota.euler(credential, now);
+    const status = (s) => {
+      if (!active()) return;
+      const before = d.state;
+      const terminal = !['checking', 'connecting', 'connected'].includes(s.state);
+      if (s.state === 'checking') {
+        // Do not flicker between checking and offline on every background probe.
+        if (before === 'off') d.state = 'checking';
+        d.metrics = true;
+        return;
+      }
+      const connectedAt = d.connectedAt;
+      Object.assign(d, { next: 0 }, s);
+      d.checkedAt = now();
+      if (terminal) {
+        if (connectedAt && now() - connectedAt >= 300000) d.failures = 0;
+        d.session = null;
+        const stop = d.stop;
+        d.stop = null;
+        d.viewers = 0;
+        d.delay = null;
+        d.connectedAt = 0;
+        d.announce = 0;
+        if (s.state === 'lost' || s.state === 'failed') d.live = null;
+        d.retryAt = retryAt(r, d, s.state, Number(s.next) || 0);
+        d.next = d.retryAt;
+        drain(d, stop);
+      } else if (s.state === 'connected') {
+        d.connectedAt = now();
+        d.retryAt = 0;
+        // Automatic connection is intentionally silent even on a new broadcast.
+        if (s.broadcast && r.lastBroadcast !== s.broadcast) {
           commit(r, () => {
             r.lastBroadcast = s.broadcast;
           });
-          if (r.config.discord && r.config.notice) d.announce = now();
         }
-        send(r, 'state');
-      },
-    });
+        d.announce = 0;
+      }
+      d.metrics = true;
+      // Only meaningful transport transitions enter the bounded diagnostics.
+      if (
+        before !== s.state &&
+        ['connected', 'lost', 'failed', 'limited', 'saving', 'ended'].includes(s.state)
+      )
+        log(r, s.state);
+    };
+    try {
+      const stop = provider({
+        profile: r.config.profile,
+        key: credential,
+        budget,
+        receive: (e) => {
+          if (active() && d.state === 'connected') ingest(r, e);
+        },
+        status,
+      });
+      if (active()) d.stop = stop;
+      else drain(d, stop);
+    } catch {
+      status({ state: 'failed' });
+    }
+  }
+  function autoConnect(r, d) {
+    if (!r.config.autoChat || !r.config.profile || d.session || d.draining || now() < (d.retryAt || 0))
+      return;
+    // Never open two chats for the same profile at once, even across rooms.
+    if (
+      rooms.some(
+        (x) =>
+          x !== r &&
+          ((rt.get(x.id).session && rt.get(x.id).sessionProfile === r.config.profile) ||
+            (rt.get(x.id).draining && rt.get(x.id).drainingProfile === r.config.profile))
+      )
+    ) {
+      d.retryAt = now() + 120000;
+      d.next = d.retryAt;
+      d.metrics = true;
+      return;
+    }
+    const quota = db.quota.euler(key(r.guild, 'euler'), now).snapshot();
+    if (quota.next > now()) {
+      d.retryAt = quota.next;
+      d.next = quota.next;
+      d.state = quota.blocked ? 'limited' : 'saving';
+      d.metrics = true;
+      return;
+    }
+    connect(r);
   }
   async function admin(guild, b, a, channels, valid) {
     check(a.admin && valid(), 'denied');
@@ -786,22 +879,27 @@ export function engine({
     }
 
     if (b.op === 'disconnectChat') {
+      if (d.session) d.retryAt = Math.max(d.retryAt || 0, now() + 15000);
+      if (r.config.autoChat)
+        commit(r, () => {
+          r.config.autoChat = false;
+          r.version++;
+        });
       disconnect(r);
       send(r, 'state');
       return {};
     }
     if (b.op === 'connectChat') {
-      if (d.session) return {};
       check(r.config.profile, 'invalid');
-      check(
-        !rooms.some(
-          (x) =>
-            x !== r && x.guild === r.guild && x.config.profile === r.config.profile && rt.get(x.id).session
-        ),
-        'conflict'
-      );
-      limits.hit('connectChat:' + r.id, 4);
-      connect(r);
+      if (!r.config.autoChat) {
+        limits.hit('connectChat:' + r.id, 4);
+        commit(r, () => {
+          r.config.autoChat = true;
+          r.version++;
+        });
+      }
+      autoConnect(r, d);
+      send(r, 'state');
       return {};
     }
     if (b.op === 'keys') {
@@ -821,7 +919,12 @@ export function engine({
         }
       services.clear();
       for (const other of rooms.filter((x) => x.guild === guild)) {
-        if (b.euler !== undefined && key(guild, 'euler') !== previousEuler) disconnect(other);
+        if (b.euler !== undefined && key(guild, 'euler') !== previousEuler) {
+          disconnect(other);
+          const runtime = rt.get(other.id);
+          runtime.retryAt = other.config.autoChat ? now() + 15000 : 0;
+          runtime.failures = 0;
+        }
         send(other, 'state');
       }
       return {};
@@ -844,6 +947,7 @@ export function engine({
       check(valid() && r.version === b.version, 'stale');
       settings(r, c, channels, rooms);
       const reset = c.profile !== r.config.profile;
+      const autoChanged = c.autoChat !== r.config.autoChat;
       commit(r, () => {
         if (reset) {
           r.lastBroadcast = '';
@@ -869,7 +973,12 @@ export function engine({
         send(r, 'chat', []);
       }
       if (!c.discord || !c.notice || reset) d.announce = 0;
-      if (reset) disconnect(r);
+      if (reset || (autoChanged && !c.autoChat)) disconnect(r);
+      if (reset) {
+        d.retryAt = c.autoChat ? now() + 15000 : 0;
+        d.failures = 0;
+      }
+      if (c.autoChat) autoConnect(r, d);
       record(r);
       return {};
     }
@@ -905,6 +1014,7 @@ export function engine({
     archive?.maintain();
     for (const r of rooms) {
       const d = rt.get(r.id);
+      autoConnect(r, d);
       if (!d.refreshAt || d.refreshAt <= now()) {
         d.refreshAt = now() + 21600000;
         refresh(r, d).catch(() => console.error('Malina LIVE refresh failed'));
@@ -938,11 +1048,23 @@ export function engine({
       }
     }
   }
+  const publicRooms = rooms.filter((r) => r.guild === publicGuild && !!r.config.profile);
+  const automaticStudio =
+    publicRooms.find((r) => r.primary) ||
+    publicRooms.find((r) => r.config.profile === 'dretwyandrzej') ||
+    publicRooms.find((r) => r.current || r.queue.length) ||
+    publicRooms.sort((a, b) => a.id.localeCompare(b.id))[0];
   for (const r of rooms) {
-    // Old saved monitoring preferences never start TikTok after a restart.
+    // Enable the requested automation for the existing configured community studio.
+    // Other studios are opt-in. An explicit OFF survives every restart.
+    const migrate = !Object.hasOwn(r.config, 'autoChat') && r === automaticStudio;
     r.config = { ...defaults(), ...r.config };
     delete r.config.monitor;
-    rt.set(r.id, runtime());
+    if (migrate) {
+      r.config.autoChat = true;
+      db.save(r);
+    }
+    rt.set(r.id, { ...runtime(), retryAt: now() + (r.config.autoChat ? 15000 : 0) });
   }
   pulse();
   const timer = setInterval(() => {

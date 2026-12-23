@@ -233,3 +233,69 @@ test('Search quota stops repeated calls and keeps direct links usable', async (t
   await assert.rejects(yt.lookup('third song'), /quota/);
   assert.equal(count, 3);
 });
+
+test('Silent socket watchdog uses transport pong, not chat activity, and never signs twice', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.now() });
+  const db = store(),
+    budget = db.quota.euler('key');
+  t.after(() => db.close());
+  let state,
+    socket,
+    conn,
+    pings = 0,
+    disconnects = 0,
+    respond = true;
+  const stop = watch({
+    profile: 'test',
+    budget,
+    status: (s) => {
+      state = s.state;
+    },
+    receive: () => {},
+    load: async () => ({
+      makeConnection: (_p, _k, reserve) => {
+        socket = Object.assign(new EventEmitter(), {
+          ping: () => {
+            pings++;
+            if (respond) socket.emit('pong');
+          },
+        });
+        return (conn = Object.assign(new EventEmitter(), {
+          fetchIsLive: async () => {
+            assert.equal(reserve(), false);
+            return true;
+          },
+          connect: async () => {
+            assert.equal(reserve(), true);
+            assert.equal(reserve(), false);
+            conn.emit('websocketConnected', socket);
+            return { roomId: 'fake' };
+          },
+          disconnect: () => {
+            disconnects++;
+          },
+        }));
+      },
+    }),
+  });
+  t.after(stop);
+  await next();
+  assert.equal(state, 'connected');
+  for (let i = 0; i < 8; i++) {
+    t.mock.timers.tick(30000);
+    await next();
+  }
+  assert.equal(state, 'connected');
+  assert.equal(pings, 2);
+  assert.deepEqual(budget.snapshot().usage, [0, 1, 1]);
+  respond = false;
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(30000);
+    await next();
+  }
+  assert.equal(state, 'lost');
+  assert.equal(disconnects, 1);
+  assert.deepEqual(budget.snapshot().usage, [0, 1, 1]);
+  t.mock.timers.tick(3600000);
+  assert.equal(pings, 3);
+});

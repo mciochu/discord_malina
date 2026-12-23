@@ -19,6 +19,7 @@ export function label(k) {
     tiktok: ['Zamówienia z TikToka', 'TikTok requests'],
     discord: ['Włącz obsługę Discorda', 'Enable Discord integration'],
     notice: ['Ogłaszaj początek LIVE', 'Announce live streams'],
+    autoChat: ['Automatyczne połączenie z czatem TikTok', 'Automatic TikTok chat connection'],
     web: ['Zamówienia od słuchaczy', 'Listener requests'],
     links: ['Przyjmuj same linki', 'Accept direct links'],
     plain: ['Przyjmuj same tytuły', 'Accept plain titles'],

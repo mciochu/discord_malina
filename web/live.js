@@ -388,6 +388,10 @@ function badge(x) {
 function metrics() {
   if (!admin) return;
   const c = state.connection;
+  if (network) {
+    network.textContent = '● TikTok · ' + L(c.state);
+    network.classList.toggle('online', c.state === 'connected');
+  }
   const stat = document.querySelector('#metrics');
   if (stat)
     stat.replaceChildren(
@@ -405,26 +409,24 @@ function metrics() {
     const status = badge(L(c.state));
     if (on) status.classList.add('chat-online');
     const line = row(status);
-    if (c.live === true)
-      line.prepend(badge(on ? t('LIVE trwa', 'Live now') : t('Wykryto LIVE', 'Live detected')));
-    if (c.checkedAt && !on && !pending)
-      line.append(p(t('Sprawdzono o ', 'Checked at ') + moment(c.checkedAt)));
-    if (c.next > Date.now()) line.append(p(t('Możesz spróbować po ', 'Try again after ') + moment(c.next)));
-    if (!on && !pending && c.state !== 'off') line.append(p(t('Czat rozłączony', 'Chat disconnected')));
+    if (c.automatic && !on && !pending) {
+      line.append(p(t('Autołączenie włączone', 'Auto-connect enabled')));
+      if (c.next > Date.now() && c.state !== 'offline' && c.state !== 'ended')
+        line.append(p(t('Ponowna próba po ', 'Retry after ') + moment(c.next)));
+    }
     health.replaceChildren(line);
     const controls = document.querySelector('#chat-controls');
-    const action = !state.config.profile ? 'profile' : on ? 'stop' : pending ? 'cancel' : 'start';
+    const action = !state.config.profile ? 'profile' : c.automatic ? 'stop' : 'start';
     if (controls.dataset.action !== action) {
       controls.dataset.action = action;
       const btn =
         action === 'profile'
           ? button(t('Ustaw profil TikTok', 'Set TikTok profile'), () => navigate('settings'), 'primary')
           : action === 'start'
-            ? button(t('Połącz z czatem', 'Connect to chat'), () => act('connectChat'), 'primary')
-            : button(on ? t('Rozłącz czat', 'Disconnect chat') : t('Anuluj', 'Cancel'), () =>
-                act('disconnectChat')
-              );
+            ? button(t('Włącz autołączenie', 'Enable auto-connect'), () => act('connectChat'), 'primary')
+            : button(t('Wyłącz autołączenie', 'Disable auto-connect'), () => act('disconnectChat'));
       btn.id = 'chat-action';
+      btn.setAttribute('aria-pressed', String(!!c.automatic));
       controls.replaceChildren(btn);
     }
   }
@@ -772,7 +774,7 @@ function save(read, extra = () => ({})) {
 }
 function settings() {
   if (!fullStudio()) {
-    const f = form(['profile', 'tiktok', 'web', 'commands', 'region', 'autoplay']);
+    const f = form(['profile', 'tiktok', 'autoChat', 'web', 'commands', 'region', 'autoplay']);
     const lng = select(
       [
         { id: 'pl', name: 'Polski' },
@@ -800,6 +802,7 @@ function settings() {
   const f = form([
     'profile',
     'tiktok',
+    'autoChat',
     'web',
     'commands',
     'region',
@@ -807,7 +810,6 @@ function settings() {
     'discord',
     'plain',
     'links',
-    'notice',
   ]);
   const ch = select([{ id: '', name: '—' }, ...meta.channels], state.config.channel);
   const lng = select(

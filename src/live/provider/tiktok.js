@@ -29,6 +29,7 @@ export function makeConnection(profile, key, reserve) {
   return new TikTokLiveConnection(profile, {
     processInitialData: false,
     fetchRoomInfoOnConnect: true,
+    webClientOptions: { timeout: { request: 8000 }, retry: { limit: 0 } },
     apiClients: { tiktok: new Api(config()), tiktokLive },
   });
 }

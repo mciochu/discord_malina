@@ -27,6 +27,7 @@ const lists = [
 export const defaults = () => ({
   profile: '',
   tiktok: false,
+  autoChat: false,
   discord: false,
   channel: '',
   notice: false,

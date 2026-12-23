@@ -7,6 +7,7 @@ const { default: puppeteer } = await import(process.env.MALINA_PUPPETEER || 'pup
 import { communityGuild } from '../web/genshin-channels.js';
 let attempts = 0,
   disconnects = 0,
+  clockShift = 0,
   nextCode = 'mock';
 const guild = communityGuild,
   clientId = '123456789012345679',
@@ -51,6 +52,7 @@ const app = createPanel({
   liveOptions: {
     catalog,
     publicGuild: guild,
+    now: () => Date.now() + clockShift,
     provider: ({ status }) => {
       attempts++;
       status({ state: 'checking' });
@@ -252,16 +254,18 @@ try {
   await a.waitForFunction(() => document.querySelector('#health').textContent.includes('Brak transmisji'));
   assert.equal(attempts, 1);
   await a.evaluate(() => document.querySelectorAll('nav button')[1].click());
-  await a.click('#chat-action');
+  assert.equal(await a.$eval('#chat-action', (b) => b.getAttribute('aria-pressed')), 'true');
+  clockShift = 120000;
   await a.waitForFunction(() => document.querySelector('#health').textContent.includes('Czat połączony'));
   assert.equal(attempts, 2);
   await a.reload();
   await a.waitForSelector('#chat-action');
   assert.equal(attempts, 2);
-  assert.equal(await a.$eval('#chat-action', (b) => b.textContent), 'Rozłącz czat');
+  assert.equal(await a.$eval('#chat-action', (b) => b.textContent), 'Wyłącz autołączenie');
   await a.click('#chat-action');
-  await a.waitForFunction(() => document.querySelector('#chat-action').textContent === 'Połącz z czatem');
+  await a.waitForFunction(() => document.querySelector('#chat-action').textContent === 'Włącz autołączenie');
   assert.equal(disconnects, 2);
+  clockShift = 0;
   await layouts(a);
   await a.setViewport({ width: 375, height: 812 });
   await layouts(a);
@@ -671,7 +675,7 @@ try {
     await a.waitForFunction(() => document.documentElement.lang === 'en');
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login and direct playlist, public queue, 205-track playlist import/enqueue/clear, Discord listener, persistent local mute and listening across empty queue, off/on and reload, repeat, requests, logout, seek, pause/resume, skip, reconnect, OBS. Mock YouTube player.'
+      'PASS 9 pages x 2 widths, EN, PL, staff picker search/select/remove/save, block lists URL/channel/member, contextual block menu, moderator login and direct playlist, public queue, 205-track playlist import/enqueue/clear, Discord listener, persistent local mute and listening across empty queue, off/on and reload, repeat, requests, logout, seek, pause/resume, skip, silent automatic TikTok retry and stop, OBS. Mock YouTube player.'
     );
   }
 } finally {

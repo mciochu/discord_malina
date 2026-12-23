@@ -34,20 +34,35 @@ export function watch({
   budget,
   load = () => import('./provider/tiktok.js'),
 }) {
-  // Each invocation is one deliberate attempt. Only the connection deadline uses a timer.
+  // One bounded attempt; the engine schedules retries. Probing never permits signing.
   let timer,
+    watchdog,
+    socket,
+    drained,
+    lastTransport = 0,
+    pingAt = 0,
+    signingAllowed = false,
+    signed = false,
     client,
     stopped = false,
     connected = false;
   function stop() {
-    if (stopped) return;
+    if (stopped) return drained;
     stopped = true;
     clearTimeout(timer);
+    clearInterval(watchdog);
     const prev = client;
-    client = null;
+    client = socket = null;
     try {
-      Promise.resolve(prev?.disconnect()).catch(() => {});
-    } catch {}
+      drained = Promise.resolve(prev?.disconnect()).catch(() => {});
+    } catch {
+      drained = Promise.resolve();
+    }
+    return drained;
+  }
+  function activity() {
+    lastTransport = Date.now();
+    pingAt = 0;
   }
   function finish(state, details = {}) {
     if (stopped) return;
@@ -61,7 +76,19 @@ export function watch({
       timer.unref();
       const { makeConnection } = await load();
       if (stopped) return;
-      const conn = (client = makeConnection(profile, key, () => !stopped && (!budget || budget.reserve())));
+      const conn = (client = makeConnection(profile, key, () => {
+        if (stopped || !signingAllowed || signed) return false;
+        if (budget && !budget.reserve()) return false;
+        signed = true;
+        return true;
+      }));
+      conn.on('websocketConnected', (ws) => {
+        if (stopped) return;
+        socket = ws;
+        activity();
+        ws.on('pong', activity);
+      });
+      conn.on('websocketData', activity);
       // The connector also emits nonfatal parsing errors; only a closed transport ends the session.
       conn.on('error', () => {});
       conn.on('streamEnd', () => finish('ended', { live: false }));
@@ -76,11 +103,13 @@ export function watch({
       const live = await conn.fetchIsLive();
       if (stopped) return;
       const probe = Date.now() - start;
-      if (!live) return finish('offline', { probe, live: false });
+      if (live === false) return finish('offline', { probe, live: false });
+      if (live !== true) return finish('failed', { probe });
       const quota = budget?.snapshot();
       if (quota?.next > Date.now())
         return finish(quota.blocked ? 'limited' : 'saving', { next: quota.next, probe, live: true });
       status({ state: 'connecting', probe, live: true });
+      signingAllowed = true;
       const info = await conn.connect();
       if (stopped) {
         await conn.disconnect();
@@ -88,6 +117,26 @@ export function watch({
       }
       clearTimeout(timer);
       connected = true;
+      activity();
+      // Real transport frames/pongs, not comments: a quiet chat is not a dead chat.
+      // Keep the connector's own heartbeat; only probe a silent socket.
+      watchdog = setInterval(() => {
+        if (stopped) return;
+        if (conn.state?.isConnected === false) return finish('lost');
+        if (!socket || typeof socket.ping !== 'function') return;
+        const at = Date.now();
+        if (pingAt && at - pingAt >= 30000) return finish('lost');
+        if (pingAt || at - lastTransport < 120000) return;
+        pingAt = at;
+        try {
+          socket.ping(undefined, undefined, (e) => {
+            if (e && !stopped) finish('lost');
+          });
+        } catch {
+          finish('lost');
+        }
+      }, 30000);
+      watchdog.unref();
       status({
         state: 'connected',
         live: true,
@@ -104,8 +153,8 @@ export function watch({
         const reset = Number.isFinite(e.resetTime) && e.resetTime > at ? e.resetTime - at : 0;
         const wait = Math.max(30000, delay, reset) + 1000;
         const until = at + (delay || reset ? wait : /day/i.test(e.message) ? 3600000 : 300000);
-        budget?.block(until);
-        return finish('limited', { next: until });
+        if (signed) budget?.block(until);
+        return finish(signed ? 'limited' : 'failed', { next: until });
       }
       const limit = budget?.snapshot();
       if (limit?.next > Date.now()) return finish(limit.blocked ? 'limited' : 'saving', { next: limit.next });

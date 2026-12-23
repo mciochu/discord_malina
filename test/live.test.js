@@ -347,22 +347,30 @@ test('Connector lifecycle • stream end, offline and lost connections wait for 
   assert.equal(states.at(-1), 'offline');
   stop();
 });
-test('Manual chat only, even after restart with a legacy monitoring flag, profile and key changes', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'manual-chat-'));
+test('Automatic chat stays quiet, reconnects only when due, stops explicitly and survives restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'auto-chat-'));
   const path = join(dir, 'live.sqlite');
+  let ms = Date.now(),
+    stops = 0;
+  const attempts = [];
   const original = engine({ ...opts, path });
   const old = original.create(guild, 'Studio');
   original.close();
   const db = store(path);
+  // Simulate the old configured community room without an automation preference.
+  delete old.config.autoChat;
   old.config.monitor = true;
   old.config.profile = 'test123';
+  old.config.discord = true;
+  old.config.channel = channel;
+  old.config.notice = true;
   db.save(old);
   db.close();
-  let stops = 0;
-  const attempts = [];
-  const service = engine({
+  const config = {
     ...opts,
     path,
+    publicGuild: guild,
+    now: () => ms,
     provider: (options) => {
       attempts.push(options);
       options.status({ state: 'checking' });
@@ -370,45 +378,150 @@ test('Manual chat only, even after restart with a legacy monitoring flag, profil
         stops++;
       };
     },
-  });
+  };
+  let service = engine(config);
   t.after(() => {
     service.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const r = service.room(old.id);
-  const run = (op, args = {}) => service.admin(guild, { op, room: r.id, ...args }, admin, [], valid);
-  const status = () => service.state(r, 'admin').connection.state;
-  await run('init');
-  service.pulse();
-  await run('keys', { euler: 'example-0000000' });
-  assert.equal(attempts.length, 0);
-  assert.equal(status(), 'off');
+  let r = service.room(old.id);
+  const run = (op, args = {}) =>
+    service.admin(guild, { op, room: r.id, ...args }, admin, [{ id: channel }], valid);
+  const status = () => service.state(r, 'admin').connection;
+  const advance = (delta) => {
+    ms += delta;
+    service.pulse();
+  };
+  assert.equal(status().automatic, true);
   assert.ok(!('monitor' in r.config));
-  await assert.rejects(run('retry'));
-  await assert.rejects(run('testOverlay'));
-  await assert.rejects(service.act(r, { op: 'connectChat' }, actor));
   assert.equal(attempts.length, 0);
-  await Promise.all([run('connectChat'), run('connectChat')]);
+  assert.equal(service.state(r, 'public').connection, undefined);
+  await assert.rejects(service.act(r, { op: 'connectChat' }, actor));
+  advance(14999);
+  assert.equal(attempts.length, 0);
+  advance(1);
   assert.equal(attempts.length, 1);
-  assert.equal(status(), 'checking');
+  attempts[0].status({ state: 'offline', live: false });
+  assert.equal(status().state, 'offline');
+  assert.equal(status().next, ms + 120000);
+  assert.deepEqual(status().euler.usage, [0, 0, 0]);
+  // One day of offline checks: no signatures, no repeated diagnostic rows.
+  for (let i = 0; i < 720; i++) {
+    advance(119999);
+    assert.equal(attempts.length, i + 1);
+    advance(1);
+    attempts.at(-1).status({ state: 'offline', live: false });
+  }
+  assert.equal(attempts.length, 721);
+  assert.deepEqual(status().euler.usage, [0, 0, 0]);
+  assert.equal(service.state(r, 'admin').diag.length, 0);
+  advance(120000);
+  const first = attempts.at(-1);
+  assert.ok(first.budget.reserve());
+  first.status({ state: 'connected', live: true, broadcast: 'live-A' });
+  assert.equal(status().state, 'connected');
+  assert.equal(service.discordConfig(guild)[0].notice, null);
+  const connectedCount = attempts.length;
+  advance(600000);
+  assert.equal(attempts.length, connectedCount);
+  first.status({ state: 'lost' });
+  assert.equal(status().next, ms + 15000);
+  advance(14999);
+  assert.equal(attempts.length, connectedCount);
+  advance(1);
+  assert.equal(attempts.length, connectedCount + 1);
+  attempts.at(-1).status({ state: 'failed' });
+  assert.equal(status().next, ms + 30000);
+  advance(29999);
+  assert.equal(attempts.length, connectedCount + 1);
+  advance(1);
+  assert.equal(attempts.length, connectedCount + 2);
+  const retry = attempts.at(-1);
+  const blockedUntil = ms + 600000;
+  retry.budget.block(blockedUntil);
+  retry.status({ state: 'limited', next: blockedUntil });
+  advance(599999);
+  await run('connectChat');
+  assert.equal(attempts.length, connectedCount + 2);
+  advance(1);
+  assert.equal(attempts.length, connectedCount + 3);
+  attempts.at(-1).status({ state: 'connected', live: true, broadcast: 'live-A' });
   await run('disconnectChat');
+  assert.equal(status().automatic, false);
+  assert.equal(status().state, 'off');
+  attempts.at(-1).status({ state: 'connected', live: true, broadcast: 'stale' });
+  advance(3600000);
+  assert.equal(attempts.length, connectedCount + 3);
+  service.close();
+  service = engine(config);
+  r = service.room(old.id);
+  advance(3600000);
+  assert.equal(status().automatic, false);
+  assert.equal(attempts.length, connectedCount + 3);
+  await run('connectChat');
+  assert.equal(status().automatic, true);
+  assert.equal(attempts.length, connectedCount + 4);
+  service.close();
+  service = engine(config);
+  r = service.room(old.id);
+  assert.equal(status().automatic, true);
+  advance(15000);
+  assert.equal(attempts.length, connectedCount + 5);
+  assert.ok(stops >= connectedCount + 4);
+});
+
+test('Automatic chat deduplicates concurrent sessions and cancels stale profile/key callbacks', async (t) => {
+  let ms = Date.now(),
+    stops = 0;
+  const attempts = [];
+  const service = engine({
+    ...opts,
+    now: () => ms,
+    provider: (o) => {
+      attempts.push(o);
+      o.status({ state: 'checking' });
+      return () => {
+        stops++;
+      };
+    },
+  });
+  t.after(() => service.close());
+  const r = service.create(guild, 'Studio');
+  const second = service.create(guild, 'Other');
+  const run = (room, op, args = {}) =>
+    service.admin(guild, { op, room: room.id, ...args }, admin, [{ id: channel }], valid);
+  for (const room of [r, second])
+    await run(room, 'settings', { version: room.version, config: { profile: 'same123' } });
+  await Promise.all([run(r, 'connectChat'), run(r, 'connectChat'), run(second, 'connectChat')]);
+  assert.equal(attempts.length, 1);
+  const first = attempts[0];
+  first.status({ state: 'connected', live: true, broadcast: 'A' });
+  await run(r, 'settings', { version: r.version, config: { profile: 'new123' } });
   assert.equal(stops, 1);
-  attempts[0].status({ state: 'connected' });
-  assert.equal(status(), 'off');
-  await run('connectChat');
-  attempts[1].status({ state: 'connected', live: true });
-  await run('init');
-  await run('settings', { version: r.version, config: { web: true } });
-  assert.equal(status(), 'connected');
+  first.status({ state: 'connected', broadcast: 'stale' });
+  assert.equal(service.state(r, 'admin').connection.state, 'off');
+  ms += 15000;
+  service.pulse();
   assert.equal(attempts.length, 2);
-  await run('settings', { version: r.version, config: { profile: 'other123' } });
-  assert.equal(status(), 'off');
+  assert.equal(attempts[1].profile, 'new123');
+  await run(r, 'keys', { euler: 'example-0000000' });
   assert.equal(stops, 2);
-  assert.equal(attempts.length, 2);
-  await run('connectChat');
-  attempts[2].status({ state: 'offline', live: false });
-  assert.equal(status(), 'offline');
-  assert.equal(attempts.length, 3);
+  ms += 15000;
+  service.pulse();
+  assert.equal(attempts.length, 4);
+  assert.deepEqual(
+    attempts
+      .slice(2)
+      .map((a) => a.profile)
+      .sort(),
+    ['new123', 'same123']
+  );
+  assert.ok(attempts.slice(2).every((a) => a.key === 'example-0000000'));
+  await run(r, 'disconnectChat');
+  await run(second, 'disconnectChat');
+  ms += 3600000;
+  service.pulse();
+  assert.equal(attempts.length, 4);
 });
 test('Manual cancellation during the live probe prevents a late connection', async () => {
   let resolveProbe,
