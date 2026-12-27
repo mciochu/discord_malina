@@ -18,7 +18,7 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Moderacja](src/modules/moderation.js) | Discord OFF | ModerateMembers, KickMembers lub BanMembers według działania | Guilds | [suite](test/suite.test.js) |
 | [Macierz uprawnień](src/modules/permissions.js) | Discord OFF | ManageRoles, hierarchia i lista dozwolonych zmian | Guilds | [preview](test/preview.test.js) |
 | [Zarządzanie członkami](src/modules/members.js) | Discord OFF | ManageRoles, dodatkowo ViewAuditLog przy rolach czasowych | Guilds, GuildMembers przy wykrywaniu zmian ról | [leases](test/leases.test.js) |
-| [Narzędzia społeczności](src/modules/servertools.js) | Discord OFF | ManageChannels, ManageRoles, MoveMembers według operacji | Guilds, GuildVoiceStates | [leases](test/leases.test.js) |
+| [Zgłoszenia i role społeczności](src/modules/servertools.js) | Discord OFF | ManageChannels, ManageRoles według operacji | Guilds, GuildMembers dla powitań | [leases](test/leases.test.js) |
 | [Edycja masowa](src/modules/bulk.js) | Discord OFF | ManageChannels na wszystkich celach | Guilds | [suite](test/suite.test.js) |
 | [Szablony serwerów](src/modules/templates.js) | Discord OFF | ManageChannels | Guilds | [suite2](test/suite2.test.js) |
 | [Kreator reguł](src/modules/rules.js) | Discord OFF | Kontrola skutku przy każdym wywołaniu | Guilds, GuildMembers dla wejść | [suite2](test/suite2.test.js) |
@@ -27,7 +27,6 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Powitania i weryfikacja](src/modules/onboarding.js) | Discord OFF | SendMessages, EmbedLinks, ManageRoles dla przypisań | GuildMembers, GuildMessageReactions przy reakcjach | [replacement](test/replacement.test.js) |
 | [Poziomy i aktywność](src/modules/activity.js) | Discord OFF | SendMessages, ReadMessageHistory, ManageRoles według działania | GuildMessages, GuildMessageReactions, GuildModeration, MessageContent tylko dla treści | [commands](test/commands.test.js) |
 | [AutoMod Discorda](src/modules/automod.js) | Discord OFF | ManageGuild i zależności wybranej reakcji | Guilds | [replacement](test/replacement.test.js) |
-| [Muzyka i Last.fm](src/modules/music.js) | Discord OFF | Connect, Speak, ViewChannel dla odtwarzacza | GuildVoiceStates | [replacement](test/replacement.test.js) |
 
 ## Formularze WWW
 
@@ -35,33 +34,32 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 
 | Identyfikator | Sekcja | Narzędzie | Liczba pól |
 |---|---|---|---|
-| automation | Laboratorium | Harmonogram | 6 |
-| rules | Laboratorium | Kreator reguł | 8 |
-| bulk | Laboratorium | Edycja masowa | 3 |
-| templates | Laboratorium | Szablony | 2 |
-| archive | Archiwum | Kopie i odtwarzanie | 4 |
+| automation | Ogłoszenia i wydarzenia | Harmonogram | 6 |
+| rules | Ustawienia | Kreator reguł | 8 |
+| bulk | Kanały | Edycja masowa | 3 |
+| templates | Kanały | Szablony | 2 |
+| archive | Historia i kopie | Kopie i odtwarzanie | 4 |
 | moderation | Moderacja | Sprawy i odwołania | 7 |
-| permissions | Uprawnienia | Macierz uprawnień | 4 |
+| permissions | Role i uprawnienia | Macierz uprawnień | 4 |
 | members | Moderacja | Członkowie | 5 |
-| servertools | Społeczność | Pokoje i zgłoszenia | 9 |
+| servertools | Moderacja | Prywatne zgłoszenia | 5 |
 | onboarding | Powitania | Wejście i weryfikacja | 14 |
-| activity | Aktywność | Poziomy i aktywność | 14 |
-| automod | AutoMod | Ochrona czatu | 7 |
+| activity | Aktywność | Poziomy i aktywność | 7 |
+| activity-logs | Historia i kopie | Logi zdarzeń i alerty | 5 |
+| activity-responses | Interakcje | Autoresponder | 2 |
+| automod | Moderacja | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
 | stream-studio | TikTok LIVE | Studio transmisji | 12 |
-| music | Muzyka | Muzyka i Last.fm | 6 |
-| poll | Wydarzenia | Ankiety | 5 |
-| event | Wydarzenia | Wydarzenia | 8 |
-| contest | Wydarzenia | Konkurs | 7 |
-| emoji | Zasoby | Emoji | 3 |
-| post | Zasoby | Szablon ogłoszenia | 8 |
-| layout | Zasoby | Plan struktury | 6 |
-| migration | Migracja | Przenoszenie funkcji | 7 |
-| gpolicy | Zasoby | Ustawienia społeczności | 10 |
-| discussion | Zasoby | Forum i wątki | 9 |
-| rankplan | Zasoby | Hierarchia ról | 6 |
-| calendar | Wydarzenia | Plan tygodnia | 11 |
+| poll | Ogłoszenia i wydarzenia | Ankiety | 5 |
+| event | Ogłoszenia i wydarzenia | Wydarzenia | 8 |
+| contest | Ogłoszenia i wydarzenia | Konkurs | 7 |
+| emoji | Ustawienia | Emoji | 3 |
+| post | Ogłoszenia i wydarzenia | Szablon ogłoszenia | 8 |
+| layout | Kanały | Plan struktury | 6 |
+| migration | Ustawienia | Przenoszenie funkcji | 7 |
+| gpolicy | Ustawienia | Ustawienia społeczności | 10 |
+| discussion | Kanały | Forum i wątki | 9 |
+| rankplan | Role i uprawnienia | Hierarchia ról | 6 |
+| calendar | Ogłoszenia i wydarzenia | Plan tygodnia | 11 |
 | sources | Genshin | Źródła i kalendarz | 9 |
 | coop | Genshin | Drużyny i pomoc | 7 |
-| seasons | Aktywność | Sezon i zadania | 8 |
-| obs | TikTok LIVE | Nakładka OBS | 5 |

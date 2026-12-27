@@ -85,8 +85,8 @@
   },
   {
     "id": "servertools",
-    "name": "Narzędzia społeczności",
-    "description": "Tymczasowe pokoje, role do samodzielnego wyboru, powitania i zgłoszenia.",
+    "name": "Zgłoszenia i role społeczności",
+    "description": "Prywatne zgłoszenia, role do samodzielnego wyboru i powitania.",
     "kind": "action",
     "defaultOn": false
   },
@@ -143,13 +143,6 @@
     "id": "automod",
     "name": "AutoMod Discorda",
     "description": "Szkic filtrów słów i spamu wzmiankami; oddzielne przygotowanie i aktywacja reguł.",
-    "kind": "action",
-    "defaultOn": false
-  },
-  {
-    "id": "music",
-    "name": "Muzyka i Last.fm",
-    "description": "Publiczne statystyki słuchania i kolejka propozycji muzycznych.",
     "kind": "action",
     "defaultOn": false
   }

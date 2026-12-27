@@ -1,6 +1,6 @@
 import { gearLines } from './natural-cards.js';
 import { catalogLine, searchCharacters, elements } from './natural.js';
-import { election, playlist, attend, caseStep } from './events.js';
+import { election, attend, caseStep } from './events.js';
 import { botMap } from './simulations.js';
 import {
   migrationCheck,
@@ -526,24 +526,6 @@ export function playground(ctx, id, get) {
       )
     );
   }
-  if (id === 'music') {
-    let play, source;
-    const change = (name, action) =>
-      tryIt(name, (v) => {
-        const key = JSON.stringify([v.tracks, v.max]);
-        if (key !== source) {
-          play = playlist(lines(v.tracks), v.max);
-          source = key;
-        }
-        const r = play(action);
-        show(r.index + ' / ' + r.size + ' • ' + r.current + ' • ' + (r.paused ? 'pauza' : 'wybrany'));
-      });
-    return panel(
-      'Próba kolejki',
-      note('Symulacja sterowania bez odtwarzania dźwięku.'),
-      row(change('Start / pauza', 'toggle'), change('Następny', 'next'), change('Zatrzymaj', 'stop'))
-    );
-  }
   if (id === 'poll') {
     let vote,
       key,
@@ -585,39 +567,6 @@ export function playground(ctx, id, get) {
         })
       )
     );
-  }
-  if (id === 'obs') {
-    const view = el('div', 'obs-panel'),
-      likes = data(0, 'number'),
-      votes = data('0 / 0 / 0'),
-      meter = el('progress');
-    const paint = () => {
-      const v = get();
-      view.className = 'obs-panel ' + ({ Jasny: 'light', Grafitowy: 'graphite' }[v.palette] || 'red');
-      meter.max = v.goal;
-      meter.value = Math.max(0, likes.valueAsNumber || 0);
-      view.replaceChildren(
-        el('strong', '', v.name),
-        el('span', '', v.challenge),
-        meter,
-        el('b', '', (likes.valueAsNumber || 0) + ' / ' + v.goal),
-        v.showVotes ? el('span', '', 'Głosy • ' + votes.value) : el('span')
-      );
-    };
-    likes.oninput = votes.oninput = paint;
-    const pane = panel(
-      'Widok do przechwycenia',
-      note('Dane wpisujesz ręcznie. Przechwytuj wyłącznie nakładkę, aby chronić dane serwera.'),
-      row(field('Polubienia', likes), field('Wyniki głosowania', votes)),
-      view,
-      button('Pokaż na pełnym ekranie', async () => {
-        if (view.requestFullscreen) await view.requestFullscreen();
-        else show('Pełny ekran niedostępny w tej przeglądarce.');
-      })
-    );
-    pane.resetResult = paint;
-    paint();
-    return pane;
   }
   if (id === 'coop') {
     const queue = data('A / Europa / Pomoc / 1\nB / Europa / Pomoc / 3\nC / Azja / Domena / 2', 'area');
@@ -663,7 +612,7 @@ export function playground(ctx, id, get) {
           lines(x.lines).some((l) => l.split('/').length !== 2)
         )
           return show('Niewłaściwa struktura szablonu.');
-        ctx.navigate('Laboratorium', 'templates', { name: x.name, lines: x.lines });
+        ctx.navigate('Kanały', 'templates', { name: x.name, lines: x.lines });
       })
     );
   }

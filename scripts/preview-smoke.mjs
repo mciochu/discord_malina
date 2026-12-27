@@ -141,7 +141,11 @@ const server = http.createServer(async (req, res) => {
     if(path==='/api/guilds/'+id+'/tiktok-integration'){
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
-        connection:{state:'connected'},analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
+        connection:{state:'connected'},board:{available:true,entries:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1,trend:1,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-27',ranked:8}]}]},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
+    }
+    if(path==='/api/guilds/'+id+'/tiktok-announcements'){
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({version:0,enabled:false,profile:'',selectedProfile:'dretwyandrzej',channel:'',mention:'none',role:'',waiting:true,channels:[{id:'123456789012345679',name:'streamy'}],roles:[],last:null}));
     }
     if (path === '/api/guilds/' + id) {
       res.setHeader('content-type', 'application/json');
@@ -286,8 +290,8 @@ try {
           JSON.stringify(name) +
           ').click()'
       );
-    assert.ok(!nav.some(name => ['Przygody','Tawerna','Skarbiec','Gaming'].includes(name)));
-    assert.ok(nav.length === 23 && nav.includes('Genshin') && nav.includes('Aktywność'), 'Missing navigation ' + errors.join(' '));
+    assert.deepEqual(nav,['Przegląd','Kanały','Role i uprawnienia','Ustawienia','Ogłoszenia i wydarzenia','Historia i kopie','Bezpieczeństwo','Moderacja','Powitania','Aktywność','Interakcje','Genshin','TikTok LIVE']);
+    assert.ok(!nav.some(name=>['Zasoby','Laboratorium','Moduły','Migracja','Uprawnienia','Archiwum','AutoMod','Społeczność','Wydarzenia','Muzyka','Gaming'].includes(name)));
     assert.equal(await run('document.querySelector("nav a.live-link")?.getAttribute("href")'), '/live?guild='+id);
     for (const name of nav) {
       await pick('nav button', name);
@@ -300,9 +304,21 @@ try {
           await sleep(50);
         }
         assert.ok(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'));
-        if(name==='TikTok LIVE')assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
+        if(name==='Ustawienia'){
+          for(let i=0;i<30;i++){if(await run('document.querySelector("main").innerText.includes("Kanał pasujący do")'))break;await sleep(50);}
+          assert.ok(await run('document.querySelector("main").innerText.includes("Powiadomienia i podsumowania LIVE")'));
+          assert.ok(await run('document.querySelector("main").innerText.includes("Kanał pasujący do")'));
+        }
+        if(name==='TikTok LIVE'){
+          assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
+          assert.ok(await run('document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
+          assert.ok(await run('Array.from(document.querySelectorAll(".rank-tabs button"),b=>b.textContent).join("|").includes("Stali bywalcy")'));
+          assert.ok(await run('document.querySelector("main").innerText.includes("Karta TOP 10 na Discordzie")'));
+          await run('document.querySelector(".rank-details").open=true');
+          assert.ok(await run('!!document.querySelector(".rank-details progress")'));
+        }
       }
-      if (name === 'Moduły') assert.equal(await run('document.querySelectorAll("[role=switch]").length'), 7);
+      if (name === 'Ustawienia') assert.equal(await run('document.querySelectorAll("#module-settings [role=switch]").length'), 7);
       if (name === 'Interakcje') {
         assert.equal(await run('document.querySelectorAll(".nat-map select").length'), 7);
         assert.ok(await run('document.querySelector(".nat-out").innerText.includes("10 godz. 40 min")'));
@@ -427,6 +443,12 @@ try {
             assert.equal(await run('document.querySelector("[data-key=welcome]").value'), 'Cześć {user}');
         }
       }
+    }
+    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null]]){
+      await run('location.hash='+JSON.stringify(old));
+      for(let i=0;i<30;i++){if(await run('document.querySelector("main").dataset.section')===expected)break;await sleep(30);}
+      assert.equal(await run('document.querySelector("main").dataset.section'),expected);
+      if(draft)assert.equal(await run('document.querySelector(".draft").dataset.draft'),draft);
     }
     console.log(label, nav.length, 'sections,', Object.keys(catalog).length, 'drafts');
   }

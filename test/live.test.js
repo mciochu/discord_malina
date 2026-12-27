@@ -938,6 +938,10 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal(integrationView.status,200);
   assert.equal(integrationView.body.rankDiscord,false);
   assert.equal(integrationView.body.linkDiscord,false);
+  assert.ok(Array.isArray(integrationView.body.board.entries));
+  assert.equal((await call(integration,{action:'view',metric:'unsafe'},owner)).status,400);
+  assert.equal((await call(integration,{action:'board-publish',revision:0,card:{channel:'not-a-channel',period:'week',metric:'ranked'}},owner)).status,400);
+  assert.equal((await call(integration,{action:'board-publish',revision:0,card:{}},mod)).status,403);
   assert.ok(!Object.hasOwn(integrationView.body,'key'));
   assert.equal((await call(integration,{action:'settings',version:-1,config:{autoChat:false}},owner)).status,409);
   assert.equal((await call(integration,{action:'settings',version:integrationView.body.version,config:{tiktok:true}},owner)).status,400);

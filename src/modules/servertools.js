@@ -4,16 +4,8 @@ import {editableRole} from '../management.js';
 import {safeFlags} from './permissions.js';
 export async function action({guild,input,actor,member,me,roles,access,store}) {
   const config=store.get(guild.id,'servertools','config')||{};
-  if(input.action==='voice') {
-    exact(input,['action','trigger']);
-    requireThat(input.trigger===null||snowflake(input.trigger));
-    if(input.trigger!==null){
-      access.scope(P.ManageChannels);const c=await access.get(input.trigger,P.MoveMembers);
-      requireThat(c.type===T.GuildVoice&&c.permissionsFor(me)?.has([P.ManageChannels,P.ManageRoles,P.Connect]),403);
-      await access.parent(c.parentId??null);
-    }
-    config.voice=input.trigger;
-  } else if(input.action==='selfroles'){
+  requireThat(input.action!=='voice',403);
+  if(input.action==='selfroles'){
     exact(input,['action','roles']);
     requireThat(Array.isArray(input.roles)&&input.roles.length<=20&&input.roles.every(snowflake)&&new Set(input.roles).size===input.roles.length);
     access.scope(P.ManageRoles);

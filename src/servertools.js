@@ -1,4 +1,3 @@
-import {cleanupOne,roomSignature} from './leases.js';
 import {ChannelType as T,PermissionFlagsBits as P,ApplicationCommandOptionType as O,MessageFlags} from 'discord.js';
 import {Expiring,requireThat} from './policy.js';
 import {editableRole,guard} from './management.js';
@@ -89,44 +88,6 @@ export async function handleServerTools(i,host,store){
     const content='Operacja niedostępna. Sprawdź konfigurację i uprawnienia Maliny.';
     if(i.deferred)await i.editReply(content).catch(()=>{});
     else if(!i.replied)await i.reply({content,flags:MessageFlags.Ephemeral}).catch(()=>{});
-  }
-}
-export async function voiceRoom(state,host,store){
-  const g=state.guild,id=g.id,user=state.id;
-  if(!enabled(host,id)||state.member?.user.bot)return;
-  const config=store.get(id,'servertools','config')||{};
-  if(!config.voice||state.channelId!==config.voice)return;
-  const key=id+':voice:'+user;
-  if(locks.has(key))return;
-  locks.add(key);
-  try{
-    limits.hit(key,2,60000);
-    if(store.list(id,'rooms',100).length>=50)return;
-    const me=await g.members.fetchMe({force:true});
-    const trigger=await g.channels.fetch(config.voice,{force:true});
-    if(trigger?.type!==T.GuildVoice||!trigger.permissionsFor(me)?.has([P.ManageChannels,P.ManageRoles,P.MoveMembers,P.Connect,P.ViewChannel]))return;
-    if(g.voiceStates.cache.get(user)?.channelId!==trigger.id)return;
-    const name='Pokój '+(state.member?.displayName||'gracza').replace(/[\x00-\x1f\x7f]/g,'').slice(0,70);
-    const c=await g.channels.create({name,type:T.GuildVoice,parent:trigger.parentId,
-      permissionOverwrites:[...trigger.permissionOverwrites.cache.values()].map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield})),
-      reason:'Malina • pokój tymczasowy'});
-    store.put(id,'rooms',c.id,{created:Date.now(),name:c.name,parent:c.parentId,signature:roomSignature(c)},100);
-    if(g.voiceStates.cache.get(user)?.channelId===trigger.id)
-      await g.members.cache.get(user)?.voice.setChannel(c,'Malina • pokój tymczasowy');
-  }finally{locks.delete(key);}
-}
-export async function cleanupRooms(client,host,store,now=Date.now()){
-  for(const g of client.guilds.cache.values()){
-    if(!g.available||!enabled(host,g.id))continue;
-    for(const x of store.list(g.id,'rooms',100)){
-      if(x.data.created+90000>now)continue;
-      const key=g.id+':cleanup:'+x.key;
-      if(locks.has(key))continue;
-      locks.add(key);
-      try{await cleanupOne(g,store,x,now,()=>enabled(host,g.id))}
-      catch(e){if(e.status===404&&e.code===10003)store.remove(g.id,'rooms',x.key)}
-      finally{locks.delete(key)}
-    }
   }
 }
 export async function welcomeMember(member,host,store){

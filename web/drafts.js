@@ -296,7 +296,7 @@ export function draftView(ctx, section, wanted, seed) {
     );
     older.hidden = !older.childElementCount;
     stamp.textContent = saved
-      ? 'Szkic nr ' + saved.version + ' • ' + new Date(saved.updated).toLocaleString('pl-PL')
+      ? (saved.version===0?'Ustawienia przeniesione ze starego szkicu. Zapisz, by utworzyć osobny szkic.':'Szkic nr ' + saved.version + ' • ' + new Date(saved.updated).toLocaleString('pl-PL'))
       : 'Brak zapisanego szkicu • ustawienia domyślne';
     diff.replaceChildren(
       note(

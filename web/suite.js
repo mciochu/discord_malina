@@ -25,7 +25,7 @@ export function suiteView(ctx,section) {
         !suite.undo.length?note('Brak odwracalnych operacji.'):null)
     );
   }
-  if(section==='Laboratorium') {
+  if(section==='Harmonogram') {
     const channels=server.inventory?.channels.filter(c=>c.view&&c.send&&['GuildText','GuildAnnouncement'].includes(c.type))||[];
     const channel=select(channels.map(c=>[c.id,'# '+c.name]));
     const message=el('textarea');message.maxLength=2000;message.rows=4;
@@ -35,9 +35,11 @@ export function suiteView(ctx,section) {
       active('automation')?block(field('Kanał',channel),field('Treść',message),field('Termin lokalny',when),
         button('Zaplanuj',()=>{const due=new Date(when.value).getTime();if(!channel.value||!message.value.trim()||!Number.isFinite(due))return toast('Uzupełnij pola.',true);if(confirm('Zaplanować ogłoszenie na '+date(due)+'?'))return save('automation',{action:'schedule',channel:channel.value,content:message.value,due},'Zaplanowano.');},'primary')):go('automation','Harmonogram'),
       ...suite.jobs.map(j=>row(block(el('strong','',date(j.due)),note((statuses[j.state]||j.state)+(j.kind==='temporaryRole'?' • wygaśnięcie roli':j.kind==='action'?' • operacja administracyjna':''))),j.state==='pending'&&j.kind!=='temporaryRole'?button('Anuluj',()=>{if(confirm('Anulować zaplanowane ogłoszenie?'))return save('job-cancel',{id:j.id},'Anulowano.');}):null)),
-      !suite.jobs.length?note('Kolejka jest pusta.'):null),
-      box(title('Stan bota'),note('Uptime: '+(suite.health.uptime??'—')+' s • ping: '+(suite.health.ping??'—')+' ms • RAM: '+(suite.health.memory??'—')+' MB'))
+      !suite.jobs.length?note('Kolejka jest pusta.'):null)
     );
+  }
+  if(section==='Stan'){
+    return box(title('Stan bota'),note('Uptime: '+(suite.health.uptime??'—')+' s • ping: '+(suite.health.ping??'—')+' ms • RAM: '+(suite.health.memory??'—')+' MB'));
   }
   if(section==='Moderacja') {
     const member=input('','text',{placeholder:'ID użytkownika Discord'});
@@ -125,20 +127,19 @@ export function discordAudit(ctx){
     result.replaceChildren(...data.rows.map(x=>row(el('div','',el('strong','','Zdarzenie '+x.action),note((x.actor||'—')+' → '+(x.target||'—'))),el('time','',new Date(x.time).toLocaleString('pl-PL')))),!data.rows.length?note('Brak wpisów.'):null);
   }),result);
 }
-export function serverTools(ctx){
+export function serverTools(ctx,section){
   const {el,box,block,field,title,note,button,server,active,save,navigate}=ctx;
   if(!active('servertools')||!server.inventory)return box(title('Narzędzia społeczności'),note('Włącz przegląd i moduł narzędzi społeczności.'),button('Moduły',()=>navigate('Moduły')));
   const config=server.suite?.servertools||{}, channels=server.inventory.channels;
   const ch=(type,current)=>select([['','Wyłączone'],...channels.filter(c=>c.type===type&&c.view).map(c=>[c.id,c.name])],current||'');
-  const voice=ch('GuildVoice',config.voice),tickets=ch('GuildCategory',config.tickets),welcome=ch('GuildText',config.welcome?.channel);
+  const tickets=ch('GuildCategory',config.tickets),welcome=ch('GuildText',config.welcome?.channel);
   const content=el('textarea');content.value=config.welcome?.content||'Witaj w tawernie, {user}!';content.maxLength=1000;
   const roles=server.inventory.roles.filter(r=>r.editable&&r.permissions.every(p=>flags.includes(p)));
   const checks=roles.map(r=>[r,input((config.selfroles||[]).includes(r.id),'checkbox')]);
   return block(
-    box(title('Tymczasowe pokoje głosowe'),note('Dołączenie do kanału wejściowego tworzy osobny pokój. Usuwane są wyłącznie puste pokoje utworzone przez Malinę.'),field('Kanał wejściowy',voice),button('Zapisz',()=>save('servertools',{action:'voice',trigger:voice.value||null},'Zapisano ustawienia.'))),
-    box(title('Role do samodzielnego wyboru'),note('Użytkownicy użyją /rola. Zaznaczenie roli może przyznawać dostęp do prywatnych kanałów — sprawdź jej uprawnienia.'),...checks.map(([r,x])=>field(r.name,x)),button('Zapisz listę',()=>{if(confirm('Udostępnić wybrane role wszystkim członkom serwera?'))return save('servertools',{action:'selfroles',roles:checks.filter(([,x])=>x.checked).map(([r])=>r.id)},'Zapisano role.');})),
-    box(title('Prywatne zgłoszenia'),note('Komenda /zgloszenie tworzy prywatny kanał widoczny dla autora i administratorów. Zamknięcie zachowuje kanał.'),field('Kategoria',tickets),button('Zapisz',()=>save('servertools',{action:'tickets',category:tickets.value||null},'Zapisano zgłoszenia.'))),
-    box(title('Powitania'),note(server.suite?.welcomeAvailable?'Wpisz {user}, aby wstawić nazwę nowego członka.':'Wymaga włączenia Guild Members Intent w konfiguracji VPS i Discord Developer Portal.'),field('Kanał',welcome),field('Wiadomość',content),button('Zapisz',()=>save('servertools',{action:'welcome',channel:welcome.value||null,content:content.value},'Zapisano powitania.')))
+    section==='onboarding'?box(title('Role do samodzielnego wyboru'),note('Użytkownicy użyją /rola. Zaznaczenie roli może przyznawać dostęp do prywatnych kanałów — sprawdź jej uprawnienia.'),...checks.map(([r,x])=>field(r.name,x)),button('Zapisz listę',()=>{if(confirm('Udostępnić wybrane role wszystkim członkom serwera?'))return save('servertools',{action:'selfroles',roles:checks.filter(([,x])=>x.checked).map(([r])=>r.id)},'Zapisano role.');})):null,
+    section==='tickets'?box(title('Prywatne zgłoszenia'),note('Komenda /zgloszenie tworzy prywatny kanał widoczny dla autora i administratorów. Zamknięcie zachowuje kanał.'),field('Kategoria',tickets),button('Zapisz',()=>save('servertools',{action:'tickets',category:tickets.value||null},'Zapisano zgłoszenia.'))):null,
+    section==='onboarding'?box(title('Powitania'),note(server.suite?.welcomeAvailable?'Wpisz {user}, aby wstawić nazwę nowego członka.':'Wymaga włączenia Guild Members Intent w konfiguracji VPS i Discord Developer Portal.'),field('Kanał',welcome),field('Wiadomość',content),button('Zapisz',()=>save('servertools',{action:'welcome',channel:welcome.value||null,content:content.value},'Zapisano powitania.'))):null
   );
 }
 export function batchTools(ctx,templates){

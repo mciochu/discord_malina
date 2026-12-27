@@ -445,6 +445,7 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  for(const op of ['onboarding','migration-seed','rules','automation','archive','permissions','music','automod','genshin','stream-studio','members','moderation'])assert.equal((await post(op)).status,403,op);
  assert.equal((await post('economy')).status,404);
  assert.equal((await post('toggle',{id:'economy',enabled:true})).status,403);
+ assert.equal((await post('toggle',{id:'music',enabled:true})).status,403);
  assert.equal((await post('toggle',{id:'onboarding',enabled:true})).status,403);
  assert.equal((await post('structure',{action:'drag'})).status,403);
  assert.equal((await post('announcements',{embed:{}})).status,403);
@@ -456,8 +457,9 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  const auth=await login();
  const view=(await http(path,auth)).json();
  assert.equal(view.preview,true);
- assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,15);
+ assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,14);
  assert.deepEqual(view.drafts.onboarding.values,body.values);
+ assert.ok(!view.modules.some(m=>m.id==='music'));
  oauth.guilds=async()=>[];
  assert.equal((await post('draft',{...body,version:1},auth)).status,403);
  assert.ok(calls.every(r=>['view','guilds'].includes(r.op)));
@@ -496,4 +498,20 @@ test('live chat settings require OAuth, guild, CSRF, a readable text channel and
   assert.equal((await http(url,{body:cfg,...auth})).json().version,1);
   assert.equal(writes.length,1);assert.equal(writes[0].actor,actor);
   assert.ok(calls.every(x=>['guilds','view'].includes(x.op)));
+});
+
+ test('TikTok announcement settings require OAuth, CSRF, guild inventory and current admin',async t=>{
+  const channel='567890123456789012';
+  const {http,login}=await fixture(t,{channels:[{id:channel,name:'streamy',type:'GuildText',view:true,history:true,send:true}]});
+  const path='/api/guilds/'+guild+'/tiktok-announcements';
+  assert.equal((await http(path,{body:{action:'view'}})).status,401);
+  const credentials=await login();
+  assert.equal((await http(path,{cookie:credentials.cookie,body:{action:'view'}})).status,403);
+  const view=await http(path,{...credentials,body:{action:'view'}});
+  assert.equal(view.status,200);assert.equal(view.json().enabled,false);assert.equal(view.json().channels[0].id,channel);
+  assert.equal((await http('/api/guilds/'+other+'/tiktok-announcements',{...credentials,body:{action:'view'}})).status,403);
+  assert.equal((await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:true,channel:other,mention:'none',role:''}}})).status,403);
+  const save=await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:false,channel,mention:'everyone',role:''}}});
+  assert.equal(save.status,200);assert.equal(save.json().version,1);assert.equal(save.json().enabled,false);
+  assert.equal((await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:false,channel,mention:'none',role:''}}})).status,409);
 });

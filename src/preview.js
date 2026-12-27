@@ -95,6 +95,7 @@ export function drafts(path = ':memory:') {
       .map((row) => ({ version: row.version, updated: row.updated, values: visibleValues(module,row.body) }));
   }
   const list = db.prepare('SELECT * FROM drafts WHERE guild=?');
+  const existing = db.prepare('SELECT body FROM drafts WHERE guild=? AND module=?');
   const update = db.prepare(
     'UPDATE drafts SET version=version+1,body=?,updated=? WHERE guild=? AND module=? AND version=?'
   );
@@ -102,27 +103,24 @@ export function drafts(path = ':memory:') {
   return {
     close: () => db.close(),
     read(guild) {
-      return Object.fromEntries(
-        list
-          .all(guild)
-          .filter(r => Object.hasOwn(catalog,r.module))
-          .map((r) => [
-            r.module,
-            {
-              version: r.version,
-              updated: r.updated,
-              values: visibleValues(r.module,r.body),
-              history: revisions(guild, r.module),
-            },
-          ])
-      );
+      const stored=list.all(guild);
+      const result=Object.fromEntries(stored.filter(r=>Object.hasOwn(catalog,r.module)).map(r=>[r.module,{version:r.version,updated:r.updated,values:visibleValues(r.module,r.body),history:revisions(guild,r.module)}]));
+      const activity=stored.find(r=>r.module==='activity');
+      if(activity){
+        const raw=JSON.parse(activity.body);
+        for(const module of ['activity-logs','activity-responses']){
+          if(!result[module]&&catalog[module].fields.some(f=>Object.hasOwn(raw,f.key)))result[module]={version:0,updated:activity.updated,values:visibleValues(module,activity.body),history:[]};
+        }
+      }
+      return result;
     },
     save(guild, input, inventory) {
       requireThat(snowflake(guild), 403);
       validateDraft(input, inventory);
       const { module, version, values } = input,
         updated = Date.now();
-      const args = [JSON.stringify(values), updated, guild, module];
+      const previous=existing.get(guild,module);
+      const args = [JSON.stringify({...(previous?JSON.parse(previous.body):{}),...values}), updated, guild, module];
       requireThat((version === 0 ? add.run(...args) : update.run(...args, version)).changes === 1, 409);
       return { version: version + 1, updated, values, history: revisions(guild, module) };
     },

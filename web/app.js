@@ -1,10 +1,11 @@
 import {naturalView} from './natural-panel.js';
 import {catalog} from './blueprints.js';
+import {navGroups,sections as tabs,moduleSection as moduleCast,resolveSection,readRoute,routeHash} from './navigation.js';
 import {draftView,historySearch} from './drafts.js';
 let preferred,seed;
 function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany?')}
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
-import {onboardingView,activityView,automodView,musicView,migrationView} from './replacement.js';
+import {onboardingView,activityView,automodView,migrationView} from './replacement.js';
 import {creatorView} from './creator.js';
 import {tiktokIntegration} from './tiktok-integration.js';
 import {templates} from '../src/templates.js';
@@ -16,10 +17,11 @@ const root = document.querySelector('#app'),
   notice = document.querySelector('#notice');
 let session,
   server,
-  tab = 'Przegląd',
+  tab = readRoute(location.hash).section,
   timer,
   revision = 0,
   busy = false;
+preferred=readRoute(location.hash).draft;
 const icons = {
   Przegląd: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   Moduły: 'M12 2l10 5-10 5L2 7z M2 12l10 5 10-5 M2 17l10 5 10-5',
@@ -76,35 +78,23 @@ Object.assign(cast,{
 Object.assign(icons,{Uprawnienia:icons.Role,AutoMod:icons.Bezpieczeństwo,Wydarzenia:icons.Historia,Zasoby:icons.Archiwum});
 cast['Interakcje']=['Malina','malina','Sprawdź, kiedy Malina odpowie, i przypisz kanały do rozmów.'];
 icons['Interakcje']='M4 4h16v13H9l-5 4z M8 9h8 M8 13h5';
-const castOrder = ['Interakcje','Uprawnienia','AutoMod','Wydarzenia','Zasoby','Kanały', 'Role', 'Ogłoszenia', 'Historia', 'Bezpieczeństwo', 'Moduły', 'Ustawienia','Archiwum','Laboratorium','Moderacja','Społeczność','Genshin','TikTok LIVE','Powitania','Aktywność','Muzyka','Migracja'];
-const tabs = ['Przegląd', ...castOrder];
-const sectionDescription = {
-  Przegląd: 'Stan serwera, aktywne funkcje i ostatnie zmiany.',
-  Kanały: 'Zarządzaj kategoriami, kolejnością i ustawieniami kanałów.',
-  Role: 'Przeglądaj hierarchię, uprawnienia i wygląd ról.',
-  Ogłoszenia: 'Przygotuj wiadomość i opublikuj ją na wybranym kanale.',
-  Historia: 'Sprawdź operacje zapisane przez Malinę.',
-  Bezpieczeństwo: 'Kontroluj dostęp do panelu i uprawnienia bota.',
-  Moduły: 'Wybierz funkcje dostępne na tym serwerze.',
-  Ustawienia: 'Dostosuj podstawowe ustawienia Discorda.',
-};
-const navGroups = [
-  ['Serwer', ['Przegląd', 'Kanały', 'Role','Uprawnienia', 'Ustawienia','Zasoby']],
-  ['Automatyzacja', ['Ogłoszenia', 'Laboratorium','Moduły']],
-  ['Administracja', ['Historia', 'Bezpieczeństwo','Moderacja','AutoMod','Archiwum','Migracja']],
-  ['Społeczność',['Powitania','Aktywność','Społeczność','Wydarzenia','Muzyka']],
-  ['Studio twórcy',['Malina LIVE','Interakcje','Genshin','TikTok LIVE']],
-];
-
-const moduleCast = {
-  inventory: 'Przegląd',
-  changes: 'Historia',
-  announcements: 'Ogłoszenia',
-  channels: 'Kanały',
-  structure: 'Kanały',
-  roles: 'Role',
-  settings: 'Ustawienia',
-  archive:'Archiwum', automation:'Laboratorium', moderation:'Moderacja', permissions:'Role', members:'Moderacja',servertools:'Społeczność',bulk:'Laboratorium',templates:'Laboratorium',rules:'Laboratorium',genshin:'Genshin',onboarding:'Powitania',activity:'Aktywność',automod:'Bezpieczeństwo',music:'Muzyka','stream-studio':'TikTok LIVE',
+Object.assign(icons,{'Role i uprawnienia':icons.Role,'Ogłoszenia i wydarzenia':icons.Ogłoszenia,'Historia i kopie':icons.Historia});
+Object.assign(cast,{
+  'Role i uprawnienia':['Cerberus','cerberus','Hierarchia, role i macierze uprawnień.'],
+  'Ogłoszenia i wydarzenia':['Lucifer','lucifer','Ogłoszenia, kalendarz, ankiety i konkursy w jednym miejscu.'],
+  'Historia i kopie':['Azazel','azazel','Dzienniki, audyty, kopie struktury oraz cofanie bezpiecznych zmian.'],
+  Ustawienia:['Justice','justice','Wspólna konfiguracja, integracje i kontrola modułów.'],
+  Moderacja:['Judgement','judgement','Członkowie, filtry i prywatne zgłoszenia.'],
+  Aktywność:['Justice','justice','Poziomy, XP i dobrowolny ranking Discord.'],
+});
+const sectionDescription={
+  Przegląd:'Stan serwera, aktywne funkcje i ostatnie zmiany.',
+  Kanały:'Kategorie, kolejność, edycja masowa, szablony, forum i wątki.',
+  'Role i uprawnienia':'Hierarchia, role i kontrola dostępu.',
+  Ustawienia:'Ustawienia serwera, integracje, moduły, migracja i bezpieczne reguły.',
+  'Ogłoszenia i wydarzenia':'Wiadomości, harmonogram, kalendarz, ankiety i konkursy.',
+  'Historia i kopie':'Historia działań, logi, audyt, kopie struktury i cofanie zmian.',
+  Bezpieczeństwo:'Dostęp do panelu, zdrowie bota i kontrola uprawnień.',
 };
 function context() {
   const guild=server.id;
@@ -344,12 +334,24 @@ async function save(op, body, msg) {
     busy = false;
   }
 }
-function navigate(name,id,values) {
-  if(!leaveDraft())return;
-  preferred=id;seed=values;
-  tab = name;
+function navigate(name,id,values,confirmed=false) {
+  if(!confirmed&&!leaveDraft())return;
+  const route=resolveSection(name,id);
+  preferred=route.draft;seed=values;
+  tab=route.section;
+  history.replaceState(null,'',routeHash(tab,preferred));
   draw();
+  if(preferred)document.querySelector('.draft')?.scrollIntoView({block:'start'});
+  if(name==='Moduły'){
+    const target=document.getElementById('module-settings');if(target){target.open=true;target.scrollIntoView({block:'start'});}
+  }
 }
+window.addEventListener('hashchange',()=>{
+  const route=readRoute(location.hash);
+  if(!server){tab=route.section;preferred=route.draft;return;}
+  if(!leaveDraft()){history.replaceState(null,'',routeHash(tab,preferred));return;}
+  navigate(route.section,route.draft,undefined,true);
+});
 function draw({ preserveScroll = false } = {}) {
   const scrollY = preserveScroll ? window.scrollY : 0;
   const selector = el('select');
@@ -359,7 +361,7 @@ function draw({ preserveScroll = false } = {}) {
     if(!leaveDraft()){selector.value=server.id;return;}
     const id = selector.value;
     selector.disabled = true;
-    tab = tabs[0];
+    tab = tabs[0];preferred=undefined;history.replaceState(null,'',routeHash(tab));
     try {
       await load(id);
     } catch (e) {
@@ -398,28 +400,31 @@ function draw({ preserveScroll = false } = {}) {
     menu,
     el('div', 'sidebar-footer', el('span', 'connection-dot'), el('span', '', 'Dostęp zweryfikowany'))
   );
-  const view = {
-    Interakcje:()=>naturalView(context()),
-    Przegląd: overview,
-    Kanały: channels,
-    Role: roles,
-    Ogłoszenia: announcements,
-    Historia: () => server.preview?historySearch(context()):block(historyView(),auditHistory(context()),discordAudit(context())),
-    Bezpieczeństwo: () => server.preview?security():block(security(),automodView(context())),
-    Moduły: modules,
-    Ustawienia: settings,
-    Migracja:()=>migrationView(context()),
-    Powitania:()=>onboardingView(context()),
-    'Aktywność':()=>activityView(context()),
-    Muzyka:()=>musicView(context()),
-    Genshin:()=>creatorView(context(),'Genshin'),
-    'TikTok LIVE':()=>creatorView(context(),'TikTok LIVE'),
-    Społeczność:()=>serverTools(context()),
-    ...Object.fromEntries(['Archiwum','Laboratorium','Moderacja'].map(k=>[k,()=>k==='Moderacja'?block(suiteView(context(),k),memberTools(context())):k==='Laboratorium'?block(suiteView(context(),k),batchTools(context(),templates),ruleTools(context())):suiteView(context(),k)])),
+  // Real controls and non-executing drafts are distinct. Preview never exposes
+  // new operational forms that the gateway cannot authorize.
+  const ctx=context(), preview=server.preview;
+  const disclosure=(label,content,id)=>{const d=el('details','box',el('summary','',label),content);if(id)d.id=id;return d;};
+  const draftBox=()=>Object.values(catalog).some(d=>d.section===tab)
+    ? block(box(title('Szkice i podgląd'),note('Szkice nie zmieniają Discorda. Wybierz narzędzie poniżej.')),draftView(ctx,tab,preferred,seed)):null;
+  const rankIntro=()=>box(title('Ranking Discord'),note('Poziomy i aktywność. Użytkownik sam decyduje o udziale w rankingu: /poziomy ranking-tak albo ranking-nie. Ranking TikTok jest oddzielny.'));
+  const studioLink=()=>box(title('Song Request i nakładki'),note('Kolejka muzyczna i działające nakładki pozostają w Malina LIVE.'),el('a','secondary button','Otwórz Malina LIVE'));
+  const actual={
+    Przegląd:overview,
+    Kanały:()=>block(channels(),!preview?batchTools(ctx,templates):null),
+    'Role i uprawnienia':()=>block(roles(),!preview?permissionAudit(ctx):null),
+    Ustawienia:()=>block(tiktokIntegration(ctx,{showSettings:true}),disclosure('Moduły i ich stan',modules(),'module-settings'),disclosure('Ustawienia serwera',guildSettings(ctx)),!preview?disclosure('Migracja i zaawansowane reguły',block(migrationView(ctx),ruleTools(ctx))):null),
+    'Ogłoszenia i wydarzenia':()=>block(announcements(),!preview?block(suiteView(ctx,'Harmonogram'),activityView(ctx,'giveaways')):null),
+    'Historia i kopie':()=>preview?historySearch(ctx):block(historyView(),auditHistory(ctx),discordAudit(ctx),suiteView(ctx,'Archiwum'),activityView(ctx,'logs')),
+    Bezpieczeństwo:()=>block(security(),!preview?suiteView(ctx,'Stan'):null),
+    Moderacja:()=>!preview?block(suiteView(ctx,'Moderacja'),memberTools(ctx),automodView(ctx),serverTools(ctx,'tickets')):null,
+    Powitania:()=>!preview?block(onboardingView(ctx),serverTools(ctx,'onboarding')):null,
+    Aktywność:()=>block(rankIntro(),!preview?activityView(ctx,'xp'):null),
+    Interakcje:()=>block(naturalView(ctx),!preview?activityView(ctx,'responses'):null),
+    Genshin:()=>!preview?creatorView(ctx,'Genshin'):null,
+    'TikTok LIVE':()=>{const link=studioLink();link.querySelector('a').href='/live?guild='+server.id;return block(preview?tiktokIntegration(ctx,{showRanking:true}):creatorView(ctx,'TikTok LIVE'),link);},
   };
-  const draft=Object.values(catalog).some(d=>d.section===tab);
-  const sharedPreview=server.preview&&draft&&['Ustawienia','TikTok LIVE'].includes(tab)?tiktokIntegration(context(),{showSettings:tab==='Ustawienia',showRanking:tab==='TikTok LIVE'}):null;
-  const content = el('div','chapter-content',sharedPreview,draft&&(server.preview||!view[tab])?draftView(context(),tab,preferred,seed):view[tab]());
+  const page=actual[tab]?.();
+  const content=el('div','chapter-content',page,preview?draftBox():null);
   seed=undefined;
   content.id = 'chapter-workspace';
   const refresh = button('Odśwież', () => leaveDraft()&&load(server.id, true), 'secondary page-refresh', 'Odśwież');
@@ -474,8 +479,8 @@ function overview() {
     el('div', 'stat', el('div', 'stat-label', note(label), icon(symbol)), el('b', '', value ?? '—'));
   const actions = [
     ['Kanały', 'Struktura i ustawienia'],
-    ['Role', 'Hierarchia i uprawnienia'],
-    ['Ogłoszenia', 'Publikowanie wiadomości'],
+    ['Role i uprawnienia', 'Hierarchia i uprawnienia'],
+    ['Ogłoszenia i wydarzenia', 'Publikowanie wiadomości i kalendarz'],
     ['Ustawienia', 'Konfiguracja serwera'],
   ];
   const shortcuts = box(
@@ -515,7 +520,7 @@ function overview() {
       )
     ),
     shortcuts,
-    server.preview?box(row(title('Pracownia Maliny'),pill('Szkice',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Interakcje','Migracja','TikTok LIVE','Genshin','Moduły'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
+    server.preview?box(row(title('Pracownia Maliny'),pill('Szkice',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Interakcje','Ustawienia','TikTok LIVE','Genshin'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
     el('div', 'activity', modulesSummary, historyView(4)),
     server.administrator ? warning() : null
   );
@@ -529,7 +534,8 @@ function state(m) {
 function modules() {
   const groups = new Map();
   for (const m of server.modules) {
-    const section = (m.preview && catalog[m.id]?.section)||moduleCast[m.id] || 'Moduły';
+    if(!moduleCast[m.id])continue;
+    const section = (m.preview && catalog[m.id]?.section)||moduleCast[m.id] || 'Ustawienia';
     if (!groups.has(section)) groups.set(section, []);
     groups.get(section).push(m);
   }
@@ -551,7 +557,7 @@ function modules() {
       ),
       note('Moduły zapisu wymagają włączonego przeglądu serwera.')
     ),
-    server.preview?box(title('Dodatkowe narzędzia'),note('Tylko szkice. Włączenie na Discordzie jest zablokowane.'),row(...Object.entries(catalog).filter(([id])=>!server.modules.some(m=>m.id===id)).map(([id,d])=>button(d.name,()=>navigate(d.section,id))))):null,
+
     ...[...groups].map(([section, entries]) =>
       el(
         'section',
@@ -561,7 +567,7 @@ function modules() {
           'module-group-head',
           el('span', 'shortcut-symbol', icon(section)),
           title(section),
-          section !== 'Moduły' ? button('Otwórz', () => navigate(section), 'ghost') : null
+          section !== 'Ustawienia' ? button('Otwórz', () => navigate(section), 'ghost') : null
         ),
         ...entries.map((m) => {
           if(m.preview)return el('div','module-control',el('div','module-copy',el('strong','',m.name),note(m.description)),el('div','module-switch-row',pill('Discord OFF',false),button(server.drafts[m.id]?'Edytuj szkic':'Konfiguruj',()=>navigate(section,m.id))));
@@ -639,7 +645,7 @@ function announcements() {
       },
       'primary'
     )
-  ),server.preview?button('Przygotuj szkic embeda',()=>navigate('Zasoby','post')):embedBox);
+  ),server.preview?button('Przygotuj szkic embeda',()=>navigate('Ogłoszenia i wydarzenia','post')):embedBox);
 }
 function historyView(count = 50) {
   return box(
@@ -684,7 +690,7 @@ function security() {
     ),
     server.administrator ? warning() : null,
     metrics(),
-    server.preview?button('Otwórz macierz uprawnień',()=>navigate('Uprawnienia')):permissionAudit(context()),
+    server.preview?button('Otwórz macierz uprawnień',()=>navigate('Role i uprawnienia')):permissionAudit(context()),
     box(
       title('Uprawnienia Maliny'),
       note(server.inventory?.permissions.join(' · ') || 'Włącz przegląd serwera, aby odczytać uprawnienia.')

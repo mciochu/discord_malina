@@ -1,7 +1,6 @@
 import {allowed} from './scope.js';
 import {observedLive} from './stream-signal.js';
 import {migrationPlan,seedDrafts} from './replacement-plan.js';
-import {audioStatus} from './audio.js';
 import {configDefault as automodDefault} from './modules/automod.js';
 import {draft as activityDraft,active as activityActive} from './activity.js';
 import {drafts as onboardingDraft,current as onboardingCurrent} from './onboarding.js';
@@ -87,7 +86,6 @@ export function operations(client, host, store, onToggle = async () => {}) {
         suite: {
           jobs: store.jobs(id),
           migration:migrationPlan(inventory),
-          music:{draft:store.get(id,'music','draft')||{requestChannel:null},active:store.get(id,'music','config'),queue:store.get(id,'music','queue')||[],lastfm:!!process.env.MALINA_LASTFM_KEY,audioConfigured:!!process.env.MALINA_AUDIO_DIR,audio:audioStatus(id)},
           automod:{draft:store.get(id,'automod','draft')||automodDefault(),rules:store.get(id,'automod','rules')||{}},
           activity:{draft:activityDraft(store,id),active:activityActive(store,id),messageEvents:process.env.MALINA_ENABLE_MESSAGE_EVENTS==='1',messageContent:process.env.MALINA_ENABLE_MESSAGE_CONTENT==='1',giveaways:store.list(id,'activity-giveaways',100).map(({key,data})=>({key,prize:data.prize,ends:data.ends,state:data.state,participants:data.participants??Object.keys(data.entries||{}).length,winners:data.winners||[]}))},
           onboarding:{draft:onboardingDraft(store,id),active:onboardingCurrent(store,id),memberIntent:process.env.MALINA_ENABLE_MEMBER_INTENT==='1'},
@@ -157,7 +155,7 @@ export function operations(client, host, store, onToggle = async () => {}) {
         if(input.enabled && ['genshin','stream-studio'].includes(input.id)) await onToggle(guild);
         return { ok: true };
       }
-      const draftOnly=['onboarding','activity','automod','music'].includes(op)&&input?.action==='draft';
+      const draftOnly=['onboarding','activity','automod'].includes(op)&&input?.action==='draft';
       const m = host.configured(id).find((m) => m.kind === 'action' && m.id === op && (m.enabled||draftOnly));
       requireThat(m && host.configured(id).some((x) => x.id === 'inventory' && x.enabled), 403);
       requireThat(input && typeof input === 'object' && !Array.isArray(input));
@@ -180,7 +178,7 @@ export function operations(client, host, store, onToggle = async () => {}) {
             (op === 'roles' ? roles.get(subject) : guild.channels.cache?.get(subject))?.name ?? subject;
         else if (input.action === 'create' && typeof input.name === 'string')
           target = input.name.slice(0, 100);
-      } else requireThat(['settings','automation','archive','moderation','permissions','members','servertools','bulk','templates','rules','genshin','stream-studio','onboarding','activity','automod','music'].includes(op), 403);
+      } else requireThat(['settings','automation','archive','moderation','permissions','members','servertools','bulk','templates','rules','genshin','stream-studio','onboarding','activity','automod'].includes(op), 403);
       if (['moderation','members'].includes(op) && snowflake(input.member)) target=input.member;
       if (op==='permissions' && snowflake(input.role)) target=roles.get(input.role)?.name ?? input.role;
       store.record(id, actor, 'Zlecono • ' + m.name, target);

@@ -554,6 +554,7 @@ export function engine({
     if (e.type === 'roomUser') {
       d.viewers = e.viewers;
       d.metrics = true;
+      if(e.viewerObserved!==false)db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
       if (!d.analyticsViewerAt || now()-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak||0)) {
         d.analyticsViewerAt=now();
         d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
@@ -691,6 +692,8 @@ export function engine({
       if (terminal) {
         if (connectedAt && now() - connectedAt >= 300000) d.failures = 0;
         if (s.state === 'ended' || s.state === 'offline') db.analytics.end(r.guild,r.config.profile,d.broadcast||r.lastBroadcast);
+        if(s.live===false&&s.state==='offline')db.notices.offline(r.guild,d.sessionProfile);
+        if(s.live===false&&s.state==='ended'&&before==='connected')db.notices.ended(r.guild,d.sessionProfile,d.broadcast);
         d.session = null;
         const stop = d.stop;
         d.stop = null;
@@ -707,6 +710,7 @@ export function engine({
         d.retryAt = 0;
         d.analyticsPeak=0;
         db.analytics.connect(r.guild,r.config.profile,s.broadcast);
+        if(s.live===true)db.notices.connected(r.guild,d.sessionProfile,s.broadcast,s.liveMetadata);
         // Automatic connection is intentionally silent even on a new broadcast.
         if (s.broadcast && r.lastBroadcast !== s.broadcast) {
           commit(r, () => {
@@ -1025,6 +1029,7 @@ export function engine({
     archive?.maintain();
     for (const r of rooms) {
       const d = rt.get(r.id);
+      if(d.state==='connected'&&d.live===true)db.notices.touch(r.guild,r.config.profile,d.broadcast);
       autoConnect(r, d);
       if (!d.refreshAt || d.refreshAt <= now()) {
         d.refreshAt = now() + 21600000;
@@ -1187,7 +1192,7 @@ export function engine({
     access,
     async integration(guild,b,a,channels,valid){
       check(a.admin && valid(),'denied');
-      check(b&&['view','settings','key'].includes(b.action));
+      check(b&&['view','settings','key','board-config','board-publish','board-pause'].includes(b.action));
       const r=primary(guild), d=rt.get(r.id);
       if(b.action==='settings'){
         check(b.config&&Object.keys(b.config).every(k=>['profile','autoChat','rankDiscord','linkDiscord'].includes(k)));
@@ -1195,11 +1200,35 @@ export function engine({
       }
       if(b.action==='key') await studioOperation(r,{op:'keys',euler:b.euler},a,channels,valid);
       check(valid(),'denied');
-      const period=b.period||'all';
+      if(['board-config','board-publish','board-pause'].includes(b.action)){
+        check(guild===publicGuild,'denied');
+        try{db.analytics.cardAction(guild,r.config.profile,b.action,b,channels);}
+        catch(e){check(false,e.message==='stale card'?'stale':'invalid');}
+      }
+      const period=b.period||'all', metric=b.metric||'ranked';
+      check(['ranked','lives','likes','gifts','shares'].includes(metric));
       check(['day','week','month','all'].includes(period));
       return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
         keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
-        analytics:db.analytics.view(guild,r.config.profile,period)};
+        analytics:db.analytics.view(guild,r.config.profile,period),board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
+    },
+    liveNotificationsManaged(guild){return db.notices.managed(guild);},
+    liveNotificationSettings(guild,b,a,inventory,valid){
+      check(a.admin&&valid(),'denied');
+      check(b&&['view','settings'].includes(b.action));
+      const r=primary(guild), p=r.config.profile;
+      const candidates=rooms.filter(x=>x.guild===guild&&x.config.profile===p);
+      const selected=candidates.find(x=>rt.get(x.id).state==='connected')||r;
+      const d=rt.get(selected.id);
+      if(b.action==='view')return {...db.notices.view(guild,p,inventory),supported:guild===publicGuild};
+      check(valid()&&(!b.config?.enabled||guild===publicGuild),'denied');
+      return {...db.notices.configure(guild,p,b,inventory,{state:d.state,broadcast:d.state==='connected'&&d.live===true?d.broadcast:''}),supported:guild===publicGuild};
+    },
+    discordLiveAnnouncements(guild,b){
+      if(guild!==publicGuild)return {job:null};
+      const active=rooms.filter(r=>r.guild===guild&&rt.get(r.id).state==='connected'&&rt.get(r.id).live===true)
+        .map(r=>({profile:r.config.profile,broadcast:rt.get(r.id).broadcast}));
+      return db.notices.work(guild,b,active);
     },
     discordRanking(guild,period){
       const r=primary(guild);
@@ -1207,6 +1236,7 @@ export function engine({
       check(['day','week','month','all'].includes(period));
       return {ranking:db.analytics.view(guild,r.config.profile,period).ranking.slice(0,10).map(({discord,...row})=>row)};
     },
+    discordRankingCard(guild,b){if(guild!==publicGuild)return {idle:true};const r=primary(guild);return db.analytics.cardWork(guild,r.config.profile,b);},
     discordAccountLink(guild,b){
       const r=primary(guild);
       check(r.config.linkDiscord||b.action==='unlink'||b.action==='status','disabled');
