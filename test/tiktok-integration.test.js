@@ -180,15 +180,13 @@ test('uncertain initial delivery is never reissued; Discord renderer edits only 
   assert.throws(()=>db.analytics.cardAction(guild,profile,'board-publish',{revision:1,card:config},[{id:channel}]));
   assert.throws(()=>db.analytics.cardAction(guild,profile,'board-pause',{revision:1},[]));
   const board={period:'all',metric:'ranked',entries:[{name:'@everyone <@123> **A**',ranked:4,trend:null}]};
-  const payload=rankingCardPayload(board);
-  assert.equal(payload.allowedMentions.parse.length,0);
-  assert.doesNotMatch(JSON.stringify(payload.embeds[0]),/@everyone|<@/);
-  assert.match(payload.embeds[0].fields[0].name,/LIDER/);
-  assert.match(payload.embeds[0].fields[0].value,/\*\*4\*\* · wiadomości/);
+  const payload=rankingCardPayload(board), rendered=JSON.stringify(payload.components);
+  assert.equal(payload.flags,32768);assert.equal(payload.allowedMentions.parse.length,0);
+  assert.doesNotMatch(rendered,/@everyone|<@/);assert.match(rendered,/LIDER/);
   let current,send=0,edit=0,ack=[];
   const g={id:guild,members:{me:{}}},client={user:{id:bot}};
   const ch={id:channel,type:0,guild:g,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>current},
-    send:async p=>{send++;current={id,channelId:channel,author:{id:bot},embeds:p.embeds,edit:async x=>{edit++;current.embeds=x.embeds;}};return current;}};
+    send:async p=>{send++;current={id,channelId:channel,author:{id:bot},flags:p.flags,components:p.components,embeds:[],edit:async x=>{edit++;Object.assign(current,{flags:x.flags,components:x.components,embeds:x.embeds,content:x.content});}};return current;}};
   g.channels={fetch:async()=>ch};
   let message='';
   const call=async (g,b)=>b.action==='poll'?{channel,message,token:'token',board}:(ack.push(b.action),b.action==='ack'&&(message=b.message),{});
@@ -197,13 +195,11 @@ test('uncertain initial delivery is never reissued; Discord renderer edits only 
   assert.equal(send,1);assert.equal(edit,0);assert.deepEqual(ack,['ack','ack']);
   board.entries[0].ranked=5;await syncRankingCard(g,client,call);assert.equal(edit,1);
   // An existing card made by the previous renderer is migrated in place.
-  current.embeds=[{title:'Malina • Ranking widzów TikTok',description:'Stary ranking',color:0x9d1c45,footer:{text:'Malina LIVE · TOP 10 • zdarzenia, nie wartość prezentów'}}];
-  await syncRankingCard(g,client,call);assert.equal(edit,2);assert.equal(send,1);
-  assert.match(current.embeds[0].fields[0].value,/\*\*5\*\*/);
-  assert.match(current.embeds[0].timestamp,/T/);
-  const oldStamp=current.embeds[0].timestamp;
-  await syncRankingCard(g,client,call);assert.equal(edit,2);assert.equal(current.embeds[0].timestamp,oldStamp);
-  current.embeds[0].fields[0].value='uszkodzone pole';await syncRankingCard(g,client,call);assert.equal(edit,3);
+  current.flags=0;current.components=[];current.embeds=[{title:'Malina • Ranking widzów TikTok',description:'Stary ranking',color:0x9d1c45,footer:{text:'Malina LIVE · TOP 10 • zdarzenia, nie wartość prezentów'}}];
+  await syncRankingCard(g,client,call);assert.equal(edit,2);assert.equal(send,1);assert.equal(current.flags,32768);assert.deepEqual(current.embeds,[]);
+  assert.match(JSON.stringify(current.components),/\*\*5\*\*/);
+  await syncRankingCard(g,client,call);assert.equal(edit,2);
+  current.components[1].accent_color=1;await syncRankingCard(g,client,call);assert.equal(edit,3);
   current.author.id=other;await syncRankingCard(g,client,call);assert.equal(edit,3);assert.equal(send,1);assert.equal(ack.at(-1),'fail');
 });
 
@@ -221,19 +217,15 @@ test('trend compares calendar positions only with sufficient recorded coverage',
   assert.deepEqual(board.entries.map(x=>[x.name,x.trend]),[['viewer1',1],['viewer2',-1]]);
 });
 
-test('ranking embed has compact podium, readable remaining fields and a friendly empty state',()=>{
-  const entries=Array.from({length:10},(_,i)=>({name:'Widz '+(i+1),ranked:1000-i,likes:i,identity:i===1?'nickname':'account',trend:i===0?2:0}));
-  const card=rankingCardPayload({period:'week',metric:'ranked',entries,comparable:true}).embeds[0];
-  assert.equal(card.title,'Malina • Ranking widzów TikTok');
-  assert.match(card.description,/Ostatnie 7 dni/);
-  assert.equal(card.fields.length,4);assert.equal(card.fields[0].inline,false);
-  assert.equal(card.fields[1].inline,true);assert.match(card.fields[1].value,/\(nick\)/);
-  assert.match(card.fields[3].value,/10\.\*\* Widz 10/);
-  assert.ok(card.fields.every(f=>f.name.length<=256&&f.value.length<=1024));
-  assert.doesNotMatch(JSON.stringify(card),/spam|po filtrze|wartość prezentów/);
-  const empty=rankingCardPayload({period:'day',metric:'likes',entries:[]}).embeds[0];
-  assert.match(empty.description,/Jeszcze nie ma wyników/);assert.equal(empty.fields,undefined);
-  assert.match(empty.footer.text,/zdarzenia/);
+test('ranking uses native colored containers, readable rows and a friendly empty state',()=>{
+  const entries=Array.from({length:10},(_,i)=>({name:'Widz '+(i+1),ranked:1000-i,likes:i,identity:i===1?'nickname':'account',trend:i===0?2:0,profileKey:i.toString(16).padStart(32,'0')}));
+  const card=rankingCardPayload({period:'week',metric:'ranked',entries,comparable:true});
+  assert.equal(card.flags,32768);assert.equal(card.embeds,undefined);
+  assert.equal(card.components.length,12);assert.equal(card.components[1].accent_color,0xd9ac51);
+  const rendered=JSON.stringify(card.components);assert.match(rendered,/Ostatnie 7 dni/);assert.match(rendered,/niezweryfikowany nick/);
+  assert.match(rendered,/Widz 10/);assert.doesNotMatch(rendered,/spam|po filtrze|wartość prezentów/);
+  const empty=rankingCardPayload({period:'day',metric:'likes',entries:[]});
+  assert.match(JSON.stringify(empty.components),/Jeszcze nie ma wyników/);assert.equal(empty.components.length,2);
 });
 
 test('no text/rate filtering, only trusted event-ID dedup and explicit anonymous nick namespace',async t=>{

@@ -7,6 +7,8 @@ import http from 'node:http';
 import { PermissionFlagsBits as P } from 'discord.js';
 import { slashRegistry } from '../slash-registry.js';
 import { parse } from './room.js';
+import { rankingCardPayload, syncRankingCard as runRankingCard, rankingInteractions } from './ranking-discord.js';
+export { rankingCardPayload };
 const definition = {
   name: 'malina-live',
   description: 'Malina LIVE • YouTube',
@@ -119,79 +121,12 @@ export function reply(result, op, lang) {
 const allowed = (ch) =>
   ch?.type === 0 &&
   ch.permissionsFor(ch.guild.members.me)?.has([P.ViewChannel, P.SendMessages, P.ReadMessageHistory]);
-const rankLabels={
-  ranked:{name:'Rozmowni',unit:'wiadomości',note:'Każda zarejestrowana wiadomość to jeden punkt.'},
-  lives:{name:'Stali bywalcy',unit:'aktywne transmisje',note:'Każdy LIVE z co najmniej jedną wiadomością.'},
-  likes:{name:'Polubienia',unit:'zdarzenia polubień',note:'Otrzymane zdarzenia, nie suma wszystkich kliknięć.'},
-  gifts:{name:'Prezenty',unit:'zdarzenia prezentów',note:'Otrzymane zdarzenia, nie wartość pieniężna.'},
-  shares:{name:'Udostępnienia',unit:'zdarzenia udostępnień',note:'Otrzymane zdarzenia, nie estymacja zasięgu.'},
-};
-const rankPeriod={day:'Dzisiaj',week:'Ostatnie 7 dni',month:'Ostatnie 30 dni',all:'Cały okres'};
-const safeRankName=(value)=>String(value||'Widz TikToka').replace(/[\p{Cc}\p{Cf}*_~`@<>\\[\]#|]/gu,'').trim().slice(0,64)||'Widz TikToka';
-const rankTitle='Malina • Ranking widzów TikTok', rankMarker='Malina LIVE · TOP 10';
-const formatRank=(value)=>value.toLocaleString('pl-PL');
-const rankingTrend=u=>Number.isSafeInteger(u.trend)&&u.trend!==0?(u.trend>0?' · ↑ '+u.trend:' · ↓ '+Math.abs(u.trend)):'';
-export function rankingCardPayload(board){
-  const label=rankLabels[board?.metric], period=rankPeriod[board?.period];
-  if(!label||!period||!Array.isArray(board?.entries))throw Error('invalid board');
-  const top=board.entries.slice(0,10).map(u=>{
-    const value=board.metric==='ranked'?(u.messages??u.ranked):u[board.metric];
-    if(!Number.isSafeInteger(value)||value<0)throw Error('invalid ranking value');
-    return {name:safeRankName(u.name)+(u.identity==='nickname'?' (nick)':''),score:formatRank(value),trend:rankingTrend(u)};
-  });
-  const fields=[];
-  const medal=['🥇  LIDER','🥈  2. MIEJSCE','🥉  3. MIEJSCE'];
-  for(let i=0;i<Math.min(3,top.length);i++){
-    const u=top[i];
-    fields.push({name:medal[i],value:'**'+u.name+'**\n**'+u.score+'** · '+label.unit+u.trend,inline:i!==0});
-  }
-  if(top.length>3)fields.push({name:'4–10  •  POZOSTALI WIDZOWIE',value:top.slice(3).map((u,i)=>'**'+String(i+4).padStart(2,'0')+'.** '+u.name+' · **'+u.score+'**'+u.trend).join('\n'),inline:false});
-  const description='**'+label.name+'**  ·  '+period+'\n'+label.unit+(top.length?'':'\n\n**Jeszcze nie ma wyników.** Gdy pojawi się aktywność widzów, Malina uzupełni tę kartę automatycznie.');
-  const embed={title:rankTitle,description,color:0xd51c36,
-    author:{name:'MALINA LIVE  /  SPOŁECZNOŚĆ'},footer:{text:rankMarker+' • '+label.note+(board.comparable?' ↑↓ zmiana względem poprzedniego okresu.':'')}};
-  if(fields.length)embed.fields=fields;
-  return {embeds:[embed],allowedMentions:{parse:[]}};
-}
-// Discord serializes inline=false and optional fields differently; compare the visible
-// payload, not the timestamp. The latter is assigned only at a real send/edit.
-function sameRankingEmbed(old,wanted){
-  const shape=e=>({title:e?.title||'',description:e?.description||'',color:e?.color??null,
-    author:e?.author?.name||'',authorIcon:e?.author?.iconURL||e?.author?.icon_url||'',authorUrl:e?.author?.url||'',
-    footer:e?.footer?.text||'',footerIcon:e?.footer?.iconURL||e?.footer?.icon_url||'',
-    url:e?.url||'',image:e?.image?.url||'',thumbnail:e?.thumbnail?.url||'',
-    fields:(e?.fields||[]).map(f=>({name:f.name,value:f.value,inline:!!f.inline}))});
-  return JSON.stringify(shape(old))===JSON.stringify(shape(wanted));
-}
-const stampRanking=payload=>({...payload,embeds:payload.embeds.map(e=>({...e,timestamp:new Date().toISOString()}))});
-export async function syncRankingCard(guild,client,call=localCall){
-  const job=await call(guild.id,{op:'ranking-card',action:'poll'});
-  if(!job||job.idle||job.error||!job.token||!job.board)return;
-  const ack=(action,extra={})=>call(guild.id,{op:'ranking-card',action,token:job.token,...extra});
-  try{
-    if(!/^\d{17,20}$/.test(job.channel||'')||!job.token)throw Error('invalid job');
-    const ch=await guild.channels.fetch(job.channel,{force:true});
-    if(!ch||ch.guild?.id!==guild.id||!allowed(ch)||!ch.permissionsFor(guild.members.me)?.has(P.EmbedLinks))throw Error('channel unavailable');
-    const payload=rankingCardPayload(job.board);
-    let id=job.message;
-    if(id){
-      if(!/^\d{17,20}$/.test(id))throw Error('invalid message');
-      const current=await ch.messages.fetch(id);
-      const old=current?.embeds?.[0], wanted=payload.embeds[0];
-      if(current?.author?.id!==client.user?.id||current.channelId!==ch.id||old?.title!==rankTitle||!old?.footer?.text?.startsWith(rankMarker))throw Error('not our ranking card');
-      if(!sameRankingEmbed(old,wanted))await current.edit(stampRanking(payload));
-    }else{
-      const sent=await ch.send(stampRanking(payload));
-      id=sent?.id;
-      if(!/^\d{17,20}$/.test(id||''))throw Error('uncertain send');
-    }
-    await ack('ack',{message:id});
-  }catch{await ack('fail').catch(()=>{});}
-}
+export const syncRankingCard=(guild,client,call=localCall)=>runRankingCard(guild,client,call);
 export function discordLive(client, call = localCall, rankGuild = null) {
   const registry = slashRegistry(definition, definition.description),
     registered = new Set(),
     notices = new Set(),
-    panelLimits = new Expiring(2000);
+    panelLimits = new Expiring(2000), rankUI=rankingInteractions(client,call,rankGuild);
   let map = new Map(),
     busy = false,
     closed = false,
@@ -264,6 +199,7 @@ export function discordLive(client, call = localCall, rankGuild = null) {
       closed = true;
       clearInterval(timer);
       clearInterval(rankTimer);
+      rankUI.close();
       map.clear();
     },
     async message(m) {
@@ -293,6 +229,7 @@ export function discordLive(client, call = localCall, rankGuild = null) {
       return true;
     },
     async interaction(i) {
+      if(await rankUI.interaction(i))return true;
       // The legacy viewer shortcut needs no configured room or queue IPC.
       // All other LIVE commands remain bound to their configured channel.
       if (
