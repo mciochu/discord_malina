@@ -63,3 +63,24 @@ test('v1 TikTok quality upgrade creates one verified native backup and preserves
  assert.equal(result.quality.legacyStableMessages,9);
  updated.close();v1.close();const again=store(path);again.close();assert.equal(backups().length,1);
 });
+
+test('viewer metadata upgrade backs up current quality database and assigns persistent opaque keys without guessing historical handles',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-viewer-migration-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'live.sqlite'),g='123456789012345678',p='streamer';
+ const original=store(path);original.close();
+ const v2=new DatabaseSync(path);v2.exec('DROP TABLE tt_viewers; PRAGMA journal_mode=WAL');
+ v2.prepare('INSERT INTO tt_users VALUES(?,?,?,?,?)').run(g,p,'1','looks_like_handle',1);
+ v2.prepare('INSERT INTO tt_daily VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(g,p,'old','2026-12-01','1',9,2,0,0,0,0,0);
+ const updated=store(path,()=>Date.parse('2026-12-27T20:00:00Z'));
+ const backups=()=>readdirSync(dir).filter(n=>n.includes('.pre-tiktok-viewers-'));
+ assert.equal(backups().length,1);assert.equal(statSync(join(dir,backups()[0])).mode&0o777,0o600);
+ const copy=new DatabaseSync(join(dir,backups()[0]),{readOnly:true});
+ assert.equal(copy.prepare('PRAGMA quick_check').get().quick_check,'ok');
+ assert.equal(copy.prepare('SELECT chat FROM tt_daily').get().chat,9);
+ assert.equal(copy.prepare("SELECT count(*) n FROM sqlite_master WHERE name='tt_viewers'").get().n,0);
+ copy.close();
+ const row=updated.analytics.board(g,p).entries[0];
+ assert.equal(row.messages,9);assert.equal(row.url,undefined);assert.match(row.profileKey,/^[a-f0-9]{32}$/);
+ updated.close();v2.close();const again=store(path);
+ assert.equal(again.analytics.board(g,p).entries[0].profileKey,row.profileKey);again.close();assert.equal(backups().length,1);
+});

@@ -1249,6 +1249,7 @@ export function engine({
       return {ranking:db.analytics.view(guild,r.config.profile,period).ranking.slice(0,10).map(({discord,...row})=>row)};
     },
     discordRankingCard(guild,b){if(guild!==publicGuild)return {idle:true};const r=primary(guild);return db.analytics.cardWork(guild,r.config.profile,b);},
+    discordRankingRead(guild,b,mode){if(guild!==publicGuild)return {error:'unavailable'};const r=primary(guild);return db.analytics.cardRead(guild,r.config.profile,b,mode);},
     discordAccountLink(guild,b){
       const r=primary(guild);
       check(r.config.linkDiscord||b.action==='unlink'||b.action==='status','disabled');

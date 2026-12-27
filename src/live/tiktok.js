@@ -6,6 +6,26 @@ export function roomMetadata(info, now=Date.now()) {
     cover:d.cover,avatar:d.owner?.avatar_thumb,followers:d.owner?.follow_info?.follower_count,
     start:d.live_start_time??d.start_time},now);
 }
+export function trustedHandle(value) {
+  return typeof value==='string'&&/^[A-Za-z0-9._]{2,24}$/.test(value)&&!value.endsWith('.')?value.toLowerCase():'';
+}
+export function trustedAvatar(value) {
+  if(typeof value!=='string'||value.length>1800||/[\s\x00-\x1f\x7f]/.test(value))return '';
+  try{
+    const u=new URL(value);
+    return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.hash&&u.pathname!=='/'&&
+      /(^|\.)(tiktokcdn(?:-[a-z]{2})?\.com)$/i.test(u.hostname)?u.href:'';
+  }catch{return '';}
+}
+function viewerAvatar(u) {
+  const values=[u.avatarThumb,u.avatarMedium,u.avatarLarge,u.avatar_thumb,u.avatar_medium,u.avatar_large,u.profilePictureUrl,u.avatarUrl];
+  for(const value of values){
+    const urls=typeof value==='string'?[value]:value?.urlList||value?.url_list||[];
+    if(!Array.isArray(urls))continue;
+    for(const url of urls.slice(0,5)){const valid=trustedAvatar(url);if(valid)return valid;}
+  }
+  return '';
+}
 export function normalize(type, e, now = Date.now()) {
   const u = e.user ?? {},
     ident = e.userIdentity ?? u.userIdentity ?? {},
@@ -26,7 +46,8 @@ export function normalize(type, e, now = Date.now()) {
   return {
     type,
     name,
-    handle: String(u.uniqueId||u.displayId||'').slice(0,24),
+    handle: trustedHandle(u.uniqueId)||trustedHandle(u.displayId),
+    avatarUrl: viewerAvatar(u),
     id,
     accountId: /^\d{1,32}$/.test(accountId) ? accountId : '',
     mod: !!(ident.isModeratorOfAnchor || ident.isAnchor || u.isModerator || u.isAdmin),
