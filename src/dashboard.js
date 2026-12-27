@@ -288,7 +288,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|community|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed))?$/.exec(
             path
           );
         requireThat(match, 404);

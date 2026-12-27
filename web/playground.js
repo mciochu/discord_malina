@@ -1,6 +1,6 @@
 import { gearLines } from './natural-cards.js';
 import { catalogLine, searchCharacters, elements } from './natural.js';
-import { leaguePlan, election, playlist, attend, caseStep } from './events.js';
+import { election, playlist, attend, caseStep } from './events.js';
 import { botMap } from './simulations.js';
 import {
   migrationCheck,
@@ -10,8 +10,6 @@ import {
   resinTime,
   pity,
   materials,
-  teams,
-  bracket,
   draw,
 } from './lab.js';
 import { automod, snapshot, diff, lines } from './simulations.js';
@@ -690,36 +688,6 @@ export function playground(ctx, id, get) {
     return pane;
   }
 
-  if (id === 'gaming') {
-    const list = data('Ola / 10\nJan / 8\nAla / 7\nAda / 5', 'area');
-    return panel(
-      'Organizator meczu',
-      field('Gracz / poziom • przykładowa lista', list),
-      row(
-        tryIt('Podziel drużyny', (v) =>
-          show(
-            ...teams(list.value, v.limit).map(
-              (g, i) => 'Drużyna ' + (i + 1) + ' • ' + g.total + ' pkt • ' + g.members.join(', ')
-            )
-          )
-        ),
-        tryIt('Rozpisz ligę', (v) =>
-          show(
-            ...leaguePlan(teams(list.value, v.limit).flatMap((g) => g.members)).map(
-              (r, i) => 'Runda ' + (i + 1) + ' • ' + r.map((p) => p.join(' ↔ ')).join(', ')
-            )
-          )
-        ),
-        tryIt('Pierwsza runda', (v) =>
-          show(
-            ...bracket(teams(list.value, v.limit).flatMap((g) => g.members)).map(
-              ([a, b]) => a + ' ↔ ' + (b || 'wolny los')
-            )
-          )
-        )
-      )
-    );
-  }
   if (id === 'contest') {
     const input = data('A\nB\nC\nD', 'area');
     return panel(

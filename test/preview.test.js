@@ -123,31 +123,31 @@ test('removed games are not registered or writable, remaining activities are ava
  const store=drafts();
  const view=previewData({id:g,modules:[]},store);
  assert.ok(!view.modules.some(m=>m.id==='economy'));
- for(const module of ['economy','adventures']) {
+ for(const module of ['economy','adventures','community','gaming']) {
    assert.equal(Object.hasOwn(catalog,module),false);
    assert.throws(()=>store.save(g,{module,version:0,values:{}}),{status:400});
  }
- assert.ok(catalog.gaming && catalog.activity && catalog.poll && catalog.contest);
+ assert.ok(!catalog.gaming && !catalog.community && catalog.genshin && catalog.activity && catalog.poll && catalog.contest);
+ assert.ok(!view.modules.some(m=>m.id==='community'));
  assert.equal(catalog.seasons.section,'Aktywność');
  assert.ok(!catalog['stream-studio'].fields.some(f=>f.key==='mode'));
  store.close();
 });
 
-test('legacy saves do not expose retired sections or prevent a new community save',t=>{
+test('legacy Gaming drafts stay stored but cannot be exposed or edited',t=>{
   const dir=mkdtempSync(join(tmpdir(),'malina-forms-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const path=join(dir,'drafts.sqlite');
   drafts(path).close();
   const db=new DatabaseSync(path);
   const old=db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)');
-  for (const id of ['economy','adventures','community'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
+  for (const id of ['economy','adventures','community','gaming'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
   db.close();
   const saved=drafts(path);
   t.after(()=>saved.close());
-  assert.deepEqual(Object.keys(saved.read(g)),['community']);
-  const info=saved.read(g).community;
-  assert.deepEqual(info.values, defaults('community'));
-  const r=saved.save(g,{module:'community',version:info.version,values:{...info.values,gaming:true}});
-  assert.equal(r.version,4);
-  assert.deepEqual(r.history[0].values,defaults('community'));
+  assert.deepEqual(saved.read(g),{});
+  for(const module of ['community','gaming']) assert.throws(()=>saved.save(g,{module,version:3,values:{}}),{status:400});
+  const check=new DatabaseSync(path);
+  assert.equal(check.prepare('SELECT count(*) AS n FROM drafts').get().n,4);
+  check.close();
 });

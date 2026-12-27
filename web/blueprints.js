@@ -272,12 +272,6 @@ define(
     dispatch,
   ]
 );
-define('community', 'Gaming', 'Ekipy i ankiety', 'Wybierz funkcje społeczności dostępne na życzenie.', [
-  flag('gaming', 'Szukanie ekipy'),
-  flag('polls', 'Ankiety społeczności'),
-  flag('tasks', 'Zadania dnia'),
-  flag('living', 'Dialogi postaci'),
-]);
 define(
   'music',
   'Muzyka',
@@ -292,16 +286,6 @@ define(
     options('tracks', 'Lista utworów z lokalnej biblioteki', []),
   ]
 );
-define('gaming', 'Gaming', 'Wspólne granie', 'Zaplanuj turniej, spotkanie i dobór zbalansowanych zespołów.', [
-  ch,
-  text('game', 'Gra', ''),
-  choice('format', 'Format', ['Wspólna gra', 'Turniej', 'Liga']),
-  limit,
-  start,
-  zone,
-  options('mods', 'Biblioteka modów', []),
-  text('host', 'Nazwa serwera gry • bez hasła'),
-]);
 define('poll', 'Wydarzenia', 'Ankiety', 'Przygotuj natywną ankietę i sprawdź opcje.', [
   ch,
   text('question', 'Pytanie', 'W co gramy?', 250),

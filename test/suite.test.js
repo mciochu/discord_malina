@@ -7,7 +7,6 @@ import {DatabaseSync} from 'node:sqlite';
 import {PermissionsBitField,PermissionFlagsBits as P} from 'discord.js';
 import {openStore} from '../src/store.js';
 import {auditPermissions,reversePatch} from '../src/safety-audit.js';
-import {play} from '../src/community.js';
 import {action as permissions} from '../src/modules/permissions.js';
 import {action as members} from '../src/modules/members.js';
 import {action as moderation} from '../src/modules/moderation.js';
@@ -62,14 +61,6 @@ test('schedule validates permissions, date, and message length',async t=>{
   const input={action:'schedule',channel,content:'hello',due:Date.now()+60000};
   await automation({...ctx,input});assert.equal(s.jobs(g).length,1);
   await assert.rejects(automation({...ctx,input:{...input,due:0}}),{status:400});
-});
-test('retired commands stay inaccessible with legacy configuration',t=>{
-  const s=storeFixture(t);
-  s.put(g,'community','settings',{economy:true,fun:true,gaming:true,living:true,tasks:true});
-  for(const name of ['daily','karta','profil','gra','cytat','cytaty','pojedynek','boss','wyrocznia','chaos','kostka','ruletka','kawa','kolekcja','ranking'])
-    assert.throws(()=>play(s,g,actor,name),{status:403});
-  assert.match(play(s,g,actor,'zadanie'),/Zadanie dnia/);
-  assert.match(play(s,g,actor,'postac','',1000,()=>0),/Lucifer/);
 });
 function moderationFixture(){
   const permissions=new PermissionsBitField(P.Administrator);

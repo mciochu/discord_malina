@@ -95,7 +95,6 @@ export function operations(client, host, store, onToggle = async () => {}) {
           stream:{access:store.get(id,'stream-studio','access'),config:store.get(id,'stream-studio','config'),suggestedHandle:null,signal:store.get(id,'stream-studio','signal'),session:studioView(store,id),relayConfigured:id===process.env.MALINA_STREAM_GUILD},
           snapshots: store.list(id,'snapshots',20).map(({key,data,updated})=>({key,name:data.name,updated})),
           undo: store.list(id,'undo',30).map(({key,data,updated})=>({key,op:data.op,target:data.target,updated})),
-          community: store.get(id,'community','settings') || {},
           servertools:store.get(id,'servertools','config')||{},
           welcomeAvailable:process.env.MALINA_ENABLE_MEMBER_INTENT==='1',
           rules:store.list(id,'rules',20).map(({key,data})=>({key,...data})),
@@ -181,7 +180,7 @@ export function operations(client, host, store, onToggle = async () => {}) {
             (op === 'roles' ? roles.get(subject) : guild.channels.cache?.get(subject))?.name ?? subject;
         else if (input.action === 'create' && typeof input.name === 'string')
           target = input.name.slice(0, 100);
-      } else requireThat(['settings','automation','archive','community','moderation','permissions','members','servertools','bulk','templates','rules','genshin','stream-studio','onboarding','activity','automod','music'].includes(op), 403);
+      } else requireThat(['settings','automation','archive','moderation','permissions','members','servertools','bulk','templates','rules','genshin','stream-studio','onboarding','activity','automod','music'].includes(op), 403);
       if (['moderation','members'].includes(op) && snowflake(input.member)) target=input.member;
       if (op==='permissions' && snowflake(input.role)) target=roles.get(input.role)?.name ?? input.role;
       store.record(id, actor, 'Zlecono • ' + m.name, target);

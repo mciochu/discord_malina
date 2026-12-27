@@ -63,13 +63,6 @@
     "defaultOn": false
   },
   {
-    "id": "community",
-    "name": "Wspólne granie i ankiety",
-    "description": "Ogłoszenia drużyn, ankiety, codzienne zadania i dialogi postaci.",
-    "kind": "action",
-    "defaultOn": false
-  },
-  {
     "id": "moderation",
     "name": "Moderacja",
     "description": "Bezpieczne wyciszenia z kontrolą hierarchii.",

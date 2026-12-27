@@ -73,7 +73,6 @@ W tabelach skrót testu wskazuje plik w katalogu test z rozszerzeniem .test.js. 
 | music | Kod odczytu Last.fm i audio lokalnego, próba sterowania listą. replacement, events | Klucz dostawcy, biblioteka, test głosowy z DAVE i ranking publicznych profili |
 | Społeczność | Ankiety, ekipy, zadania dnia i dialogi. suite, suite2 | Test na serwerze testowym |
 | Quizy i konkursy | Quizy Genshin i konkursy społeczności. creator, events | Testy integracyjne |
-| Gaming | Podział zespołów według podanych ocen, pierwsza runda, rozpiska ligi. lab, events, smoke | Monitorowanie serwerów gier, wersje modów, premiery, preferencje i statystyki opt-in |
 | Design i dostępność | Dotychczasowe grafiki, kategorie i menu, test układu 390, 768, 1440 i 1920 px. smoke | Pełna kontrola czytnikiem ekranu i klawiaturą, porównanie każdego formularza z długimi nazwami na prawdziwym urządzeniu |
 
 ## Wydanie i wycofanie

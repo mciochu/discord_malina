@@ -303,12 +303,8 @@ export function report(id, v, s) {
             (chan(v[k])?.name || 'bez kanału')
         ),
       ];
-    case 'community':
-      return [v.gaming?'Ekipy włączone':'Ekipy wyłączone',v.polls?'Ankiety włączone':'Ankiety wyłączone',v.tasks?'Zadania włączone':'Zadania wyłączone',v.living?'Dialogi włączone':'Dialogi wyłączone'];
     case 'music':
       return [v.period + ' • kolejka ' + lines(v.tracks).length + ' / ' + v.max, ...lines(v.tracks)];
-    case 'gaming':
-      return [v.game + ' • ' + v.format + ' • ' + v.limit + ' miejsc', ...date, ...lines(v.mods)];
     case 'automod':
       return [lines(v.keywords).length + ' reguł słownych • ' + v.action];
     case 'activity':

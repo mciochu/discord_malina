@@ -281,8 +281,8 @@ try {
           JSON.stringify(name) +
           ').click()'
       );
-    assert.ok(!nav.some(name => ['Przygody','Tawerna','Skarbiec'].includes(name)));
-    assert.ok(nav.length === 24 && nav.includes('Gaming') && nav.includes('Aktywność'), 'Missing navigation ' + errors.join(' '));
+    assert.ok(!nav.some(name => ['Przygody','Tawerna','Skarbiec','Gaming'].includes(name)));
+    assert.ok(nav.length === 23 && nav.includes('Genshin') && nav.includes('Aktywność'), 'Missing navigation ' + errors.join(' '));
     assert.equal(await run('document.querySelector("nav a.live-link")?.getAttribute("href")'), '/live?guild='+id);
     for (const name of nav) {
       await pick('nav button', name);
@@ -352,10 +352,6 @@ try {
           poll: [
             ['Zagłosuj', 'głosujący 1'],
             ['Wycofaj głos', 'głosujący 0'],
-          ],
-          gaming: [
-            ['Podziel drużyny', '15 pkt'],
-            ['Rozpisz ligę', 'Runda 3'],
           ],
           genshin: [
             ['Porównaj statystyki', 'ATK'],

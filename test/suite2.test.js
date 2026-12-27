@@ -5,7 +5,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PermissionsBitField,PermissionFlagsBits as P} from 'discord.js';
 import {openStore} from '../src/store.js';
-import {play} from '../src/community.js';
 import {exportBackup,restoreBackup,encryptBackup,decryptBackup} from '../src/backup-export.js';
 import {weeklyKey,riskIncreased,runRules} from '../src/rules-engine.js';
 import {action as bulk} from '../src/modules/bulk.js';
@@ -60,22 +59,10 @@ test('bulk queue is scoped, validates stale inputs before enqueue and is atomic'
 test('template refuses collisions, queues rather than mutating Discord immediately',async t=>{
   const s=fixture(t);const channels=new Map();
   const ctx={guild:{id:g,channels:{fetch:async()=>channels}},actor,access:{scope:()=>{}},store:s,host:{configured:()=>[{id:'structure',enabled:true}]}};
-  await templates({...ctx,input:{action:'queue',template:'gaming'}});assert.equal(s.jobs(g).length,1);
-  channels.set(channel,{type:4,name:'Gry'});
-  await assert.rejects(templates({...ctx,input:{action:'queue',template:'gaming'}}),{status:409});
-});
-test('social polls persist distinct voters',t=>{
-  const s=fixture(t);s.put(g,'community','settings',{polls:true,gaming:true});
-  const msg=play(s,g,actor,'ankieta','Gra?|A|B');const id=msg.match(/Ankieta ([a-f0-9]+)/)[1];
-  play(s,g,actor,'glos',id+' 1');play(s,g,actor,'glos',id+' 2');play(s,g,target,'glos',id+' 2');
-  assert.match(play(s,g,actor,'wyniki',id),/B: 2/);
-  assert.throws(()=>play(s,other,actor,'wyniki',id),{status:403});
-});
-test('gaming LFG remains available',t=>{
-  const s=fixture(t);s.put(g,'community','settings',{polls:true,gaming:true});
-  const now=Date.now(),msg=play(s,g,actor,'lfg','Vintage Story',now),id=msg.match(/LFG ([a-f0-9]+)/)[1];
-  assert.match(play(s,g,target,'dolacz',id,now),/Dołączono/);
-  assert.match(play(s,g,actor,'ekipy','',now),/2 osób/);
+  await templates({...ctx,input:{action:'queue',template:'community'}});assert.equal(s.jobs(g).length,1);
+  channels.set(channel,{type:4,name:'Informacje'});
+  await assert.rejects(templates({...ctx,input:{action:'queue',template:'community'}}),{status:409});
+  await assert.rejects(templates({...ctx,input:{action:'queue',template:'gaming'}}),{status:400});
 });
 test('self role setup rejects elevated roles and invalid triggers',async t=>{
   const s=fixture(t),member={id:actor,permissions:new PermissionsBitField(P.Administrator),roles:{highest:{comparePositionTo:()=>1}}};

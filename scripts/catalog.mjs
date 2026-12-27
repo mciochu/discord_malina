@@ -14,7 +14,6 @@ const references = {
   settings: ['ManageGuild', 'Guilds', 'management'],
   automation: ['Według operacji docelowej', 'Guilds', 'suite2'],
   archive: ['Odczyt widocznych metadanych', 'Guilds', 'preview'],
-  community: ['Odpowiedzi na interakcje', 'Guilds', 'commands'],
   moderation: ['ModerateMembers, KickMembers lub BanMembers według działania', 'Guilds', 'suite'],
   permissions: ['ManageRoles, hierarchia i lista dozwolonych zmian', 'Guilds', 'preview'],
   members: [

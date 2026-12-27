@@ -49,18 +49,6 @@ export function suiteView(ctx,section) {
       button('Wykonaj',()=>{if(confirm(action.selectedOptions[0].text+' użytkownika '+member.value+'?'))return save('moderation',{action:action.value,member:member.value.trim(),reason:reason.value.trim(),minutes:action.value==='timeout'?Number(minutes.value):0},'Zakończono operację.');},'primary')
     ):go('moderation','Moderacja');
   }
-  if(section==='Gaming') {
-    const options=[
-      ['gaming','Szukanie ekipy','lfg, ekipy, dolacz'],
-      ['polls','Ankiety','ankieta, glos, wyniki'],
-      ['tasks','Zadanie dnia','zadanie'],
-      ['living','Dialogi postaci','postac']
-    ];
-    return active('community')?block(box(title(section),note('Dobrowolne komendy /tawerna. Odpowiedzi są prywatne; nie czytamy rozmów i nie śledzimy aktywności.')),
-      ...options.map(([id,label,desc])=>box(row(title(label),pill(suite.community[id]?'Włączone':'Wyłączone',!!suite.community[id])),note(desc),
-        button(suite.community[id]?'Wyłącz':'Włącz',()=>save('community',{action:'configure',setting:id,enabled:!suite.community[id]},'Zapisano ustawienie.'),suite.community[id]?'secondary':'primary')))
-    ):go('community','Wspólne granie i ankiety');
-  }
   return box(note('Nieznana sekcja.'));
 }
 export function permissionAudit(ctx) {

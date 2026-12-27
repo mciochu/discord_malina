@@ -403,12 +403,18 @@ test('temporary Discord refresh outage does not delete the remembered session', 
 test('roadmap endpoints are protected by live authorization and CSRF',async t=>{
   const {http,login}=await fixture(t);
   const {cookie,csrf}=await login();
-  for(const op of ['automation','archive','community','moderation','permissions','members','servertools','bulk','templates','rules','undo','audit-page','snapshot-download','member-lookup','discord-audit','job-cancel','onboarding','activity','automod','automod-list','music','migration-seed']){
+  for(const op of ['automation','archive','moderation','permissions','members','servertools','bulk','templates','rules','undo','audit-page','snapshot-download','member-lookup','discord-audit','job-cancel','onboarding','activity','automod','automod-list','music','migration-seed']){
     const path='/api/guilds/'+guild+'/'+op;
     assert.equal((await http(path,{body:{}})).status,401);
     assert.equal((await http(path,{cookie,body:{}})).status,403);
     assert.equal((await http('/api/guilds/'+other+'/'+op,{cookie,csrf,body:{}})).status,403);
   }
+});
+
+test('retired Gaming endpoint is absent even for an authenticated admin',async t=>{
+ const {http,login}=await fixture(t);
+ const {cookie,csrf}=await login();
+ assert.equal((await http('/api/guilds/'+guild+'/community',{cookie,csrf,body:{}})).status,404);
 });
 
 test('stream relay uses its own secret, cannot select guild or use administrator operations',async t=>{
@@ -450,7 +456,7 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  const auth=await login();
  const view=(await http(path,auth)).json();
  assert.equal(view.preview,true);
- assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,16);
+ assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,15);
  assert.deepEqual(view.drafts.onboarding.values,body.values);
  oauth.guilds=async()=>[];
  assert.equal((await post('draft',{...body,version:1},auth)).status,403);

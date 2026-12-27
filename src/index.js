@@ -17,7 +17,6 @@ import {registerServerTools,handleServerTools,voiceRoom,cleanupRooms,welcomeMemb
 import {runRules,riskIncreased} from './rules-engine.js';
 import {exportBackup} from './backup-export.js';
 import { scheduler } from './scheduler.js';
-import { registerCommunity, handleCommunity } from './community.js';
 import {registerStream,handleStream,forgetStream} from './stream-studio.js';
 import {registerGenshin,handleGenshin,forgetGenshin} from './genshin.js';
 import { serveBot } from './ipc.js';
@@ -54,7 +53,7 @@ async function register(guild) {
     if (!guild.available || !process.env.PUBLIC_ORIGIN) return;
     await commandsByGuild.sync(guild,client.user.id,host.preview,command,async commands=>{
     await registerEnabled(host,guild,commands,[
-      ['community',registerCommunity],['genshin',registerGenshin],['stream-studio',registerStream],
+      ['genshin',registerGenshin],['stream-studio',registerStream],
       ['activity',registerActivity],['music',registerMusic],['music',registerAudio],
       ['servertools',registerServerTools]
     ]);
@@ -105,10 +104,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if(interaction.isChatInputCommand()&&interaction.commandName==='genshin'&&interaction.inCachedGuild()){await handleGenshin(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&['rola','zgloszenie'].includes(interaction.commandName)&&interaction.inCachedGuild()){
     await handleServerTools(interaction,host,store).catch(()=>console.error('Server tools failed'));return;
-  }
-  if (interaction.isChatInputCommand() && interaction.commandName==='tawerna' && interaction.inCachedGuild()) {
-    await handleCommunity(interaction,host,store).catch(()=>console.error('Community interaction failed'));
-    return;
   }
   }
   if (

@@ -15,7 +15,6 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Ustawienia serwera](src/modules/settings.js) | Zastane ustawienia | ManageGuild | Guilds | [management](test/management.test.js) |
 | [Harmonogram](src/modules/automation.js) | Discord OFF | Według operacji docelowej | Guilds | [suite2](test/suite2.test.js) |
 | [Archiwum struktury](src/modules/archive.js) | Discord OFF | Odczyt widocznych metadanych | Guilds | [preview](test/preview.test.js) |
-| [Wspólne granie i ankiety](src/modules/community.js) | Discord OFF | Odpowiedzi na interakcje | Guilds | [commands](test/commands.test.js) |
 | [Moderacja](src/modules/moderation.js) | Discord OFF | ModerateMembers, KickMembers lub BanMembers według działania | Guilds | [suite](test/suite.test.js) |
 | [Macierz uprawnień](src/modules/permissions.js) | Discord OFF | ManageRoles, hierarchia i lista dozwolonych zmian | Guilds | [preview](test/preview.test.js) |
 | [Zarządzanie członkami](src/modules/members.js) | Discord OFF | ManageRoles, dodatkowo ViewAuditLog przy rolach czasowych | Guilds, GuildMembers przy wykrywaniu zmian ról | [leases](test/leases.test.js) |
@@ -50,9 +49,7 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | automod | AutoMod | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
 | stream-studio | TikTok LIVE | Studio transmisji | 12 |
-| community | Gaming | Ekipy i ankiety | 4 |
 | music | Muzyka | Muzyka i Last.fm | 6 |
-| gaming | Gaming | Wspólne granie | 8 |
 | poll | Wydarzenia | Ankiety | 5 |
 | event | Wydarzenia | Wydarzenia | 8 |
 | contest | Wydarzenia | Konkurs | 7 |
