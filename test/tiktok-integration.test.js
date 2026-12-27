@@ -182,7 +182,7 @@ test('uncertain initial delivery is never reissued; Discord renderer edits only 
   const board={period:'all',metric:'ranked',entries:[{name:'@everyone <@123> **A**',ranked:4,trend:null}]};
   const payload=rankingCardPayload(board), rendered=JSON.stringify(payload.components);
   assert.equal(payload.flags,32768);assert.equal(payload.allowedMentions.parse.length,0);
-  assert.doesNotMatch(rendered,/@everyone|<@/);assert.match(rendered,/LIDER/);
+  assert.doesNotMatch(rendered,/@everyone|<@/);assert.match(rendered,/🥇/);
   let current,send=0,edit=0,ack=[];
   const g={id:guild,members:{me:{}}},client={user:{id:bot}};
   const ch={id:channel,type:0,guild:g,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>current},
@@ -199,7 +199,7 @@ test('uncertain initial delivery is never reissued; Discord renderer edits only 
   await syncRankingCard(g,client,call);assert.equal(edit,2);assert.equal(send,1);assert.equal(current.flags,32768);assert.deepEqual(current.embeds,[]);
   assert.match(JSON.stringify(current.components),/\*\*5\*\*/);
   await syncRankingCard(g,client,call);assert.equal(edit,2);
-  current.components[1].accent_color=1;await syncRankingCard(g,client,call);assert.equal(edit,3);
+  current.components[0].accent_color=1;await syncRankingCard(g,client,call);assert.equal(edit,3);
   current.author.id=other;await syncRankingCard(g,client,call);assert.equal(edit,3);assert.equal(send,1);assert.equal(ack.at(-1),'fail');
 });
 
@@ -217,15 +217,15 @@ test('trend compares calendar positions only with sufficient recorded coverage',
   assert.deepEqual(board.entries.map(x=>[x.name,x.trend]),[['viewer1',1],['viewer2',-1]]);
 });
 
-test('ranking uses native colored containers, readable rows and a friendly empty state',()=>{
+test('ranking uses one native container, compact rows and a friendly empty state',()=>{
   const entries=Array.from({length:10},(_,i)=>({name:'Widz '+(i+1),ranked:1000-i,likes:i,identity:i===1?'nickname':'account',trend:i===0?2:0,profileKey:i.toString(16).padStart(32,'0')}));
   const card=rankingCardPayload({period:'week',metric:'ranked',entries,comparable:true});
   assert.equal(card.flags,32768);assert.equal(card.embeds,undefined);
-  assert.equal(card.components.length,12);assert.equal(card.components[1].accent_color,0xd9ac51);
+  assert.equal(card.components.length,1);assert.equal(card.components[0].accent_color,0xb52a46);
   const rendered=JSON.stringify(card.components);assert.match(rendered,/Ostatnie 7 dni/);assert.match(rendered,/niezweryfikowany nick/);
   assert.match(rendered,/Widz 10/);assert.doesNotMatch(rendered,/spam|po filtrze|wartość prezentów/);
   const empty=rankingCardPayload({period:'day',metric:'likes',entries:[]});
-  assert.match(JSON.stringify(empty.components),/Jeszcze nie ma wyników/);assert.equal(empty.components.length,2);
+  assert.match(JSON.stringify(empty.components),/Jeszcze nie ma wyników/);assert.equal(empty.components.length,1);
 });
 
 test('no text/rate filtering, only trusted event-ID dedup and explicit anonymous nick namespace',async t=>{

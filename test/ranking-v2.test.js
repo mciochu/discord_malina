@@ -18,22 +18,24 @@ function serial(p){
   try {return MessagePayload.create({client:c},p).resolveBody().body;} finally {c.destroy();}
 }
 
-test('native ranking is valid Discord Components V2, has ten individually accented rows and no generated image',()=>{
+test('native ranking is valid Discord Components V2, has ten one-line rows in a single container and no generated image',()=>{
   const p=rankingCardPayload(board);
   assert.equal(p.flags,MessageFlags.IsComponentsV2);
   assert.equal(p.embeds,undefined);assert.equal(p.content,undefined);assert.equal(p.files,undefined);
-  assert.equal(p.components.length,12);assert.ok(components(p).length<=40);
+  assert.equal(p.components.length,1);assert.ok(components(p).length<=40);
   assert.ok(textOf(p).length<4000);
-  assert.deepEqual(p.components.slice(1,4).map(c=>c.accent_color),[0xd9ac51,0xb6c1d1,0xb9825e]);
+  assert.equal(p.components[0].accent_color,0xb52a46);
+  const lines=p.components[0].components[1].content.split('\n');
+  assert.equal(lines.length,10); assert.match(lines[0],/^🥇  \*\*119\*\*/); assert.match(lines[9],/^10\.  \*\*110\*\*/);
   assert.match(textOf(p),/Ranking widzów TikTok/);assert.match(textOf(p),/Ostatnie 7 dni/);
   assert.match(textOf(p),/\[Widz 10\]\(https:\/\/www.tiktok.com\/@viewer10\)/);
   assert.match(textOf(p),/Każda zarejestrowana wiadomość to jeden punkt/);
-  assert.equal(components(p).filter(c=>c.type===11).length,3);
+  assert.equal(components(p).filter(c=>c.type===11).length,0);
   assert.ok(components(p).filter(c=>c.type===11).every(c=>c.media.url.startsWith('https://p16.tiktokcdn.com/')));
   assert.equal(componentBy(p,c=>c.type===3&&c.custom_id.includes(':viewer:')).options.length,10);
   assert.equal(componentBy(p,c=>c.type===3&&c.custom_id.includes(':metric:')).options.length,5);
   for(const c of p.components)new ContainerBuilder(c).toJSON();
-  const body=serial(p);assert.equal(body.flags,32768);assert.equal(body.components.length,12);assert.deepEqual(body.allowed_mentions.parse,[]);
+  const body=serial(p);assert.equal(body.flags,32768);assert.equal(body.components.length,1);assert.deepEqual(body.allowed_mentions.parse,[]);
   const edit=serial({...p,content:null,embeds:[],attachments:[]});assert.equal(edit.flags,32768);assert.equal(edit.content,'');assert.deepEqual(edit.embeds,[]);assert.deepEqual(edit.attachments,[]);
 });
 
@@ -41,14 +43,14 @@ test('native profile displays verified masked link and trusted avatar, never arb
   const p=rankingProfilePayload(profile,{session:'private',metric:'ranked'});
   assert.equal(p.flags,32768);assert.match(textOf(p),/\[Widz 1\]\(https:\/\/www.tiktok.com\/@viewer1\)/);
   assert.ok(componentBy(p,c=>c.type===2&&c.style===5&&c.url===profile.url));
-  assert.ok(componentBy(p,c=>c.type===11));
+  assert.ok(componentBy(p,c=>c.type===11));assert.equal(p.components.length,1);
   assert.match(textOf(p),/119\*\* wiadomości/);assert.match(textOf(p),/27\.12\.2026/);
   for(const c of p.components)new ContainerBuilder(c).toJSON();
   const unsafe=rankingProfilePayload({...profile,identity:'nickname',avatarUrl:'https://evil.example/x.png',url:'https://evil.example',name:'@everyone [x](https://bad.example)'},{session:'private'});
   assert.equal(componentBy(unsafe,c=>c.type===11),undefined);assert.equal(componentBy(unsafe,c=>c.type===2&&c.style===5),undefined);
   assert.doesNotMatch(textOf(unsafe),/@everyone|https:\/\/evil/);assert.match(textOf(unsafe),/niezweryfikowany nick/);
   const external=rankingCardPayload({...board,entries:[{...row(1),avatarUrl:'https://tiktokcdn.com.evil.example/a',url:'https://evil.example'}]});
-  assert.equal(componentBy(external,c=>c.type===11),undefined);assert.ok(componentBy(external,c=>c.type===2&&c.label==='Profil'));
+  assert.equal(componentBy(external,c=>c.type===11),undefined);assert.ok(componentBy(external,c=>c.type===3&&c.custom_id.includes(':viewer:')));
   assert.doesNotMatch(textOf(external),/https:\/\/evil/);
 });
 
@@ -65,8 +67,12 @@ test('existing owned legacy ranking is converted in place, API-added IDs do not 
   const call=async (_,b)=>b.action==='poll'?{channel,message,token:'token',board}:(acks.push(b.action),{});
   await syncRankingCard(g,client,call);assert.equal(edits,1);assert.equal(sends,0);assert.equal(acks.at(-1),'ack');
   await syncRankingCard(g,client,call);assert.equal(edits,1);assert.equal(acks.at(-1),'ack');
-  current.components[2].accent_color=1;await syncRankingCard(g,client,call);assert.equal(edits,2);
-  current.components[0].components[0].content='another card';await syncRankingCard(g,client,call);assert.equal(edits,2);assert.equal(sends,0);assert.equal(acks.at(-1),'fail');
+  current.components[0].accent_color=1;await syncRankingCard(g,client,call);assert.equal(edits,2);
+
+  current.components=[{type:17,accent_color:0xb52a46,components:[{type:10,content:'-# Malina LIVE · TOP 10\n# Ranking widzów TikTok\nold header'}]},{type:17,components:[{type:10,content:'old row'}]}];
+  await syncRankingCard(g,client,call);assert.equal(edits,3);assert.equal(sends,0);assert.equal(current.components.length,1);
+  await syncRankingCard(g,client,call);assert.equal(edits,3);
+  current.components[0].components[0].content='another card';await syncRankingCard(g,client,call);assert.equal(edits,3);assert.equal(sends,0);assert.equal(acks.at(-1),'fail');
 });
 
 function interaction(customId,msg,{user=actor,values=null}={}){

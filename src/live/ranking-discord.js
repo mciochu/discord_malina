@@ -14,7 +14,7 @@ const metricInfo={
   shares:{name:'Udostępnienia',unit:'zdarzenia udostępnień',note:'Zarejestrowane zdarzenia, nie estymacja zasięgu.'},
 };
 const shortPeriods={day:'Dzisiaj',week:'7 dni',month:'30 dni',all:'Całość'};
-const rankColors=[0xd9ac51,0xb6c1d1,0xb9825e], burgundy=0xb52a46, quiet=0x5e3444;
+const burgundy=0xb52a46;
 const text=content=>({type:10,content});
 const container=(accent_color,...components)=>({type:17,accent_color,components:components.filter(Boolean)});
 const section=(content,accessory)=>({type:9,components:[text(content)],accessory});
@@ -57,45 +57,42 @@ function periodActions(prefix,period,metric,mode='view'){
 function rankControls(board,prefix){
   const seen=new Set();
   const options=board.entries.slice(0,10).flatMap((u,i)=>{if(!validKey(u.profileKey)||seen.has(u.profileKey))return [];seen.add(u.profileKey);return [{label:(i+1)+'. '+safeName(u.name),description:fmt(score(u,board.metric))+' '+metricInfo[board.metric].unit,value:u.profileKey}];});
-  return container(burgundy,text('-# Zmień okres lub kryterium • nowy widok zobaczysz tylko Ty.'),
+  return [
     periodActions(prefix,board.period,board.metric),
     actions(select(prefix+':metric:'+board.period,'Wybierz kryterium rankingu',Object.entries(metricInfo).map(([value,m])=>({label:m.name,value,description:m.unit,default:value===board.metric})))),
-    options.length?actions(select(prefix+':viewer:'+board.period+':'+board.metric,'Wybierz widza — prywatny profil',options)):null);
+    options.length?actions(select(prefix+':viewer:'+board.period+':'+board.metric,'Wybierz widza — profil prywatny',options)):null];
 }
 export function rankingCardPayload(board,{session=null}={}){
   if(!validMetric(board?.metric)||!validPeriod(board?.period)||!Array.isArray(board?.entries))throw Error('invalid board');
   const label=metricInfo[board.metric], period=rankPeriod[board.period], prefix=session?'mlrank:p:'+session:'mlrank:u';
   const top=board.entries.slice(0,10);
   if(top.some(u=>!Number.isSafeInteger(score(u,board.metric))||score(u,board.metric)<0))throw Error('invalid score');
-  const header=container(burgundy,text(nativeMarker+'\n# Ranking widzów TikTok\n**'+label.name+'** · '+period+'\n-# '+label.note+(session?' · Prywatny podgląd':'')+'\n'+(top.length?'**'+top.length+'/10 miejsc**'+(board.comparable?' · ↑↓ zmiana względem poprzedniego okresu':''):'**Jeszcze nie ma wyników.** Malina uzupełni ranking po zarejestrowaniu aktywności.')));
   const rows=top.map((u,i)=>{
-    const place=String(i+1).padStart(2,'0'), name=viewerName(u), count=fmt(score(u,board.metric));
-    if(i<3){
-      const medal=['🥇  LIDER','🥈  2. MIEJSCE','🥉  3. MIEJSCE'][i];
-      const body='-# '+medal+nickname(u)+'\n## '+name+'\n**'+count+'** '+label.unit+trend(u);
-      const accessory=avatar(u)||(validKey(u.profileKey)?btn('Profil',prefix+':profile:'+board.period+':'+u.profileKey+':'+board.metric):null);
-      return container(rankColors[i],accessory?section(body,accessory):text(body));
-    }
-    const body='**'+place+'**  ·  '+name+'\n**'+count+'** '+label.unit+trend(u)+(u.identity==='historical'?' · *nick historyczny*':u.identity==='nickname'?' · *nick*':'');
-    return container(quiet,text(body));
+    const place=['🥇','🥈','🥉'][i]||String(i+1).padStart(2,'0')+'.';
+    const mark=u.identity==='historical'?' †':u.identity==='nickname'?' ‡':'';
+    return place+'  **'+fmt(score(u,board.metric))+'** · '+viewerName(u)+mark+trend(u);
   });
-  return payload([header,...rows,rankControls(board,prefix)]);
+  const legend=[label.note,
+    top.some(u=>u.identity==='historical')?'† nick historyczny':null,
+    top.some(u=>u.identity==='nickname')?'‡ niezweryfikowany nick':null,
+    board.comparable?'↑↓ zmiana pozycji':null].filter(Boolean).join(' · ');
+  const heading=nativeMarker+'\n**Ranking widzów TikTok** · '+period+'\n**'+label.unit[0].toLocaleUpperCase('pl-PL')+label.unit.slice(1)+'**';
+  return payload([container(burgundy,text(heading),
+    text(rows.length?rows.join('\n'):'**Jeszcze nie ma wyników.**'),
+    text('-# '+legend),separator(),...rankControls(board,prefix))]);
 }
 export function rankingProfilePayload(profile,{session,metric='ranked'}){
   if(!profile||!validPeriod(profile.period)||!validKey(profile.profileKey)||!session)throw Error('invalid profile');
   const prefix='mlrank:p:'+session, name=viewerName(profile), link=verifiedUrl(profile);
-  const title='-# Malina LIVE · PROFIL WIDZA\n# '+name+'\n**'+rankPeriod[profile.period]+'**'+nickname(profile);
-  const heading=avatar(profile)?section(title,avatar(profile)):text(title);
+  const title='-# Malina LIVE · PROFIL WIDZA\n**'+name+'** · '+rankPeriod[profile.period]+nickname(profile);
+  const thumb=avatar(profile), heading=thumb?section(title,thumb):text(title);
   const position=Number.isSafeInteger(profile.position)&&profile.position>0?'#'+fmt(profile.position):'—';
   const daily=Array.isArray(profile.daily)?profile.daily.slice(-7):[];
-  return payload([
-    container(burgundy,heading,separator(),text('## Aktywność\n**'+fmt(profile.messages)+'** wiadomości · **'+fmt(profile.lives)+'** aktywne LIVE\n-# Pozycja wg wiadomości: '+position),separator(),
-      text('**'+fmt(profile.likes)+'** zd. polubień · **'+fmt(profile.gifts)+'** zd. prezentów · **'+fmt(profile.shares)+'** zd. udostępnień\n-# Pierwszy zapis: '+safeDate(profile.first)+' · ostatni: '+safeDate(profile.last))),
-    container(quiet,text('### Ostatnie zarejestrowane dni\n'+(daily.length?daily.map(d=>'**'+safeDate(d.day)+'**  ·  '+fmt(d.messages??d.ranked)+' wiadomości').join('\n'):'Brak aktywności w tym okresie.'))),
-    container(burgundy,periodActions(prefix,profile.period,metric,'profile'),
-      actions(btn('Wróć do rankingu',prefix+':back:'+profile.period+':'+(validMetric(metric)?metric:'ranked')),link?linkBtn('Otwórz TikTok',link):null),
-      text('-# Ten profil jest prywatnym podglądem danych aktywności, nie historią treści wiadomości.'))
-  ]);
+  return payload([container(burgundy,heading,
+    text('**'+fmt(profile.messages)+'** wiadomości · **'+fmt(profile.lives)+'** aktywne LIVE · pozycja '+position+'\n**'+fmt(profile.likes)+'** zd. polubień · **'+fmt(profile.gifts)+'** zd. prezentów · **'+fmt(profile.shares)+'** zd. udostępnień\n-# Pierwszy zapis: '+safeDate(profile.first)+' · ostatni: '+safeDate(profile.last)),
+    text('**Ostatnie dni**\n'+(daily.length?daily.map(d=>safeDate(d.day)+' · **'+fmt(d.messages??d.ranked)+'**').join('\n'):'Brak aktywności w tym okresie.')),
+    separator(),periodActions(prefix,profile.period,metric,'profile'),
+    actions(btn('Wróć do rankingu',prefix+':back:'+profile.period+':'+(validMetric(metric)?metric:'ranked')),link?linkBtn('Otwórz TikTok',link):null))]);
 }
 const plain=c=>typeof c?.toJSON==='function'?c.toJSON():c;
 function normal(c){
@@ -122,7 +119,7 @@ function interactiveIn(message,id){
 function flagsOf(message){return Number(message?.flags?.bitfield??message?.flags??0);}
 function isNative(message){
   const first=normal(message?.components?.[0]);
-  return !!(flagsOf(message)&V2)&&first?.type===17&&first.components?.[0]?.type===10&&first.components[0].content.startsWith(nativeMarker+'\n# Ranking widzów TikTok\n');
+  return !!(flagsOf(message)&V2)&&first?.type===17&&first.components?.[0]?.type===10&&(first.components[0].content.startsWith(nativeMarker+'\n# Ranking widzów TikTok\n')||first.components[0].content.startsWith(nativeMarker+'\n**Ranking widzów TikTok** · '));
 }
 function isOwnedRank(message,client,channel,id){
   if(message?.author?.id!==client.user?.id||message.channelId!==channel||message.id!==id)return false;
@@ -149,9 +146,10 @@ export async function syncRankingCard(guild,client,call){
       if(!isOwnedRank(current,client,ch.id,id))throw Error('not our ranking card');
       // V2 is irreversible. Empty legacy content and embeds on the same message; do not send another.
       if(!sameNative(current,wanted)){
-        const wasNative=(flagsOf(current)&V2)!==0;
+        const wasNative=(flagsOf(current)&V2)!==0, wasExpanded=(current.components||[]).length>1;
         await current.edit({...wanted,flags:flagsOf(current)|V2,content:null,embeds:[],attachments:[]});
         if(!wasNative)console.info('TikTok ranking card converted to Components V2');
+        else if(wasExpanded)console.info('TikTok ranking card compact layout applied');
       }
     }else{
       const sent=await ch.send(wanted);
