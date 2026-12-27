@@ -421,13 +421,13 @@ function draw({ preserveScroll = false } = {}) {
     Aktywność:()=>block(rankIntro(),!preview?activityView(ctx,'xp'):null),
     Interakcje:()=>block(naturalView(ctx),!preview?activityView(ctx,'responses'):null),
     Genshin:()=>!preview?creatorView(ctx,'Genshin'):null,
-    'TikTok LIVE':()=>{const link=studioLink();link.querySelector('a').href='/live?guild='+server.id;return block(preview?tiktokIntegration(ctx,{showRanking:true}):creatorView(ctx,'TikTok LIVE'),link);},
+    'TikTok LIVE':()=>{const live=tiktokIntegration(ctx,{showRanking:true});const link=studioLink();link.querySelector('a').href='/live?guild='+server.id;const page=block(live,link);page.refresh=live.refresh;return page;},
   };
   const page=actual[tab]?.();
   const content=el('div','chapter-content',page,preview?draftBox():null);
   seed=undefined;
   content.id = 'chapter-workspace';
-  const refresh = button('Odśwież', () => leaveDraft()&&load(server.id, true), 'secondary page-refresh', 'Odśwież');
+  const refresh = button('Odśwież', () => page?.refresh ? page.refresh() : leaveDraft()&&load(server.id, true), 'secondary page-refresh', 'Odśwież');
   const pageHead = el(
     'div',
     'page-head',
@@ -570,6 +570,7 @@ function modules() {
           section !== 'Ustawienia' ? button('Otwórz', () => navigate(section), 'ghost') : null
         ),
         ...entries.map((m) => {
+          if(m.id==='stream-studio')return el('div','module-control',el('div','module-copy',el('strong','','TikTok LIVE'),note('Rzeczywiste statystyki i powiadomienia z jednego odbiornika.')),button('Otwórz integrację',()=>navigate('Ustawienia'),'secondary'));
           if(m.preview)return el('div','module-control',el('div','module-copy',el('strong','',m.name),note(m.description)),el('div','module-switch-row',pill('Discord OFF',false),button(server.drafts[m.id]?'Edytuj szkic':'Konfiguruj',()=>navigate(section,m.id))));
           const toggle = button(
             '',

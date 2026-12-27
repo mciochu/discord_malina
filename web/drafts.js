@@ -211,10 +211,7 @@ export function draftView(ctx, section, wanted, seed) {
       ctx,
       f,
       seed?.[f.key] ?? base[f.key],
-      genshinHelp[id]?.[f.key] ??
-        (id === 'stream-studio' && f.key === 'streamerRole'
-          ? 'Jedna rola do prowadzenia transmisji i kolejki. Administratorzy mają dostęp automatycznie. Widzowie nie potrzebują tej roli.'
-          : undefined)
+      genshinHelp[id]?.[f.key]
     )
   );
   const grid = el('div', 'draft-grid', ...controls.map((x) => x.wrap));
@@ -280,7 +277,7 @@ export function draftView(ctx, section, wanted, seed) {
       : null,
     box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, older, grid, diff, toolbar),
     box(title('Podgląd zmian'), result),
-    id === 'genshin' || id === 'stream-studio' ? commandGuide(ctx, id === 'genshin') : null,
+    id === 'genshin' ? commandGuide(ctx, true) : null,
     test
   );
   shell.classList.add('draft');

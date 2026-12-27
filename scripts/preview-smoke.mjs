@@ -139,6 +139,7 @@ const server = http.createServer(async (req, res) => {
       );
     }
     if(path==='/api/guilds/'+id+'/tiktok-integration'){
+      await new Promise(resolve=>setTimeout(resolve,150));
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
         connection:{state:'connected'},board:{available:true,entries:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1,trend:1,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-27',ranked:8}]}]},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
@@ -300,7 +301,7 @@ try {
       if(name==='Ustawienia'||name==='TikTok LIVE'){
         const expected=name==='Ustawienia'?'Integracja TikTok':'Ranking aktywności TikTok';
         for(let i=0;i<30;i++){
-          if(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'))break;
+          if(await run('document.querySelector(".tiktok-workspace")?.getAttribute("aria-busy")==="false" && document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'))break;
           await sleep(50);
         }
         assert.ok(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'));
@@ -310,12 +311,18 @@ try {
           assert.ok(await run('document.querySelector("main").innerText.includes("Kanał pasujący do")'));
         }
         if(name==='TikTok LIVE'){
+          assert.ok(await run('!document.querySelector(".draft") && !document.querySelector("main").innerText.includes("Próba transmisji")'));
           assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
           assert.ok(await run('document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
           assert.ok(await run('Array.from(document.querySelectorAll(".rank-tabs button"),b=>b.textContent).join("|").includes("Stali bywalcy")'));
           assert.ok(await run('document.querySelector("main").innerText.includes("Karta TOP 10 na Discordzie")'));
           await run('document.querySelector(".rank-details").open=true');
           assert.ok(await run('!!document.querySelector(".rank-details progress")'));
+          await run('window.__liveMain=document.querySelector("main");document.querySelector(".page-refresh").click()');
+          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
+          for(let i=0;i<30;i++){if(await run('document.querySelector(".tiktok-workspace")?.getAttribute("aria-busy")==="false"'))break;await sleep(50);}
+          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-details")?.open && !document.querySelector(".draft")'));
+          await run('delete window.__liveMain');
         }
       }
       if (name === 'Ustawienia') assert.equal(await run('document.querySelectorAll("#module-settings [role=switch]").length'), 7);
@@ -374,10 +381,6 @@ try {
         }
         if (key === 'genshin')
           assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 23);
-        if (key === 'stream-studio') {
-          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 12);
-          assert.ok(await run('!!document.querySelector("[data-key=streamerRole]")'));
-        }
         const tasks = {
           poll: [
             ['Zagłosuj', 'głosujący 1'],
@@ -388,11 +391,6 @@ try {
             ['Policz regenerację', '26 godz. 40 min'],
             ['Policz do progu', 'Do progu: 90'],
             ['Podlicz braki', 'brakuje 6'],
-          ],
-          'stream-studio': [
-            ['Dodaj pomiar', 'Na żywo'],
-            ['Przerwa 60 s', 'Brak sygnału'],
-            ['Zakończ próbę', 'Zakończono'],
           ],
           servertools: [
             ['Zgłoś', 'Otwarte'],
@@ -432,7 +430,7 @@ try {
           )
             await sleep(30);
           assert.equal(storage.read(id)[key]?.version, 1, key + ' save failure');
-          if (process.env.MALINA_SHOTS && ['onboarding', 'stream-studio'].includes(key))
+          if (process.env.MALINA_SHOTS && key === 'onboarding')
             await writeFile(
               join(process.env.MALINA_SHOTS, key + '-' + label + '.png'),
               Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64')
@@ -444,7 +442,7 @@ try {
         }
       }
     }
-    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null]]){
+    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null],['TikTok%20LIVE/stream-studio','TikTok LIVE',null]]){
       await run('location.hash='+JSON.stringify(old));
       for(let i=0;i<30;i++){if(await run('document.querySelector("main").dataset.section')===expected)break;await sleep(30);}
       assert.equal(await run('document.querySelector("main").dataset.section'),expected);

@@ -27,7 +27,8 @@ test('preview masks all new modules and never claims jobs', async () => {
     [...legacy].sort()
   );
   for (const m of modules.filter((m) => m.preview)) {
-    assert.ok(catalog[m.id]);
+    if(m.id==='stream-studio')assert.ok(!catalog[m.id]);
+    else assert.ok(catalog[m.id]);
     assert.equal(allowed('toggle', { id: m.id }), false);
     assert.equal(allowed(m.id, {}), false);
   }
@@ -131,7 +132,8 @@ test('removed games are not registered or writable, remaining activities are ava
  assert.ok(!catalog.seasons&&!catalog.music&&!catalog.obs);
  assert.equal(catalog['activity-logs'].section,'Historia i kopie');
  assert.equal(catalog['activity-responses'].section,'Interakcje');
- assert.ok(!catalog['stream-studio'].fields.some(f=>f.key==='mode'));
+ assert.ok(!catalog['stream-studio']);
+ assert.throws(()=>store.save(g,{module:'stream-studio',version:0,values:{}}),{status:400});
  store.close();
 });
 
@@ -142,14 +144,14 @@ test('legacy Gaming drafts stay stored but cannot be exposed or edited',t=>{
   drafts(path).close();
   const db=new DatabaseSync(path);
   const old=db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)');
-  for (const id of ['economy','adventures','community','gaming','music','seasons','obs'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
+  for (const id of ['economy','adventures','community','gaming','music','seasons','obs','stream-studio'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
   db.close();
   const saved=drafts(path);
   t.after(()=>saved.close());
   assert.deepEqual(saved.read(g),{});
-  for(const module of ['community','gaming','music','seasons','obs']) assert.throws(()=>saved.save(g,{module,version:3,values:{}}),{status:400});
+  for(const module of ['community','gaming','music','seasons','obs','stream-studio']) assert.throws(()=>saved.save(g,{module,version:3,values:{}}),{status:400});
   const check=new DatabaseSync(path);
-  assert.equal(check.prepare('SELECT count(*) AS n FROM drafts').get().n,7);
+  assert.equal(check.prepare('SELECT count(*) AS n FROM drafts').get().n,8);
   check.close();
 });
 

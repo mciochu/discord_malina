@@ -20,6 +20,7 @@ test('existing links, drafts, saved sections and encoded browser hashes resolve 
   assert.deepEqual(readRoute('#Muzyka/music'),{section:'Ustawienia',draft:undefined});
   assert.deepEqual(readRoute('#Aktywność/seasons'),{section:'Aktywność',draft:undefined});
   assert.deepEqual(readRoute('#TikTok%20LIVE/obs'),{section:'TikTok LIVE',draft:undefined});
+  assert.deepEqual(readRoute('#TikTok%20LIVE/stream-studio'),{section:'TikTok LIVE',draft:undefined});
   assert.equal(readRoute('#%bad').section,'Przegląd');
   assert.equal(resolveSection('nonsense').section,'Przegląd');
   assert.equal(catalog['activity-logs'].section,'Historia i kopie');

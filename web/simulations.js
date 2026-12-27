@@ -284,15 +284,6 @@ export function report(id, v, s) {
           : v.hours + ' godz.',
       ];
     }
-    case 'stream-studio':
-      return [
-        v.live
-          .replaceAll('{creator}', '@' + (v.handle || 'twórca'))
-          .replaceAll('{url}', v.handle ? 'https://www.tiktok.com/@' + v.handle + '/live' : '[link LIVE]'),
-        v.video.replaceAll('{creator}', '@' + (v.handle || 'twórca')),
-        'Cel polubień • ' + v.likes,
-        'Stan nieznany • most wyłączony',
-      ];
     case 'genshin':
       return [
         v.region + ' • ' + v.approval,

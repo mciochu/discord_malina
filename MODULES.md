@@ -23,7 +23,7 @@ Tylko administrator lub właściciel może otworzyć panel. Rozszerzenia są wy�
 | [Szablony serwerów](src/modules/templates.js) | Discord OFF | ManageChannels | Guilds | [suite2](test/suite2.test.js) |
 | [Kreator reguł](src/modules/rules.js) | Discord OFF | Kontrola skutku przy każdym wywołaniu | Guilds, GuildMembers dla wejść | [suite2](test/suite2.test.js) |
 | [Genshin Impact](src/modules/genshin.js) | Discord OFF | SendMessages dla publikacji | Guilds | [lab](test/lab.test.js) |
-| [Studio TikTok LIVE](src/modules/stream-studio.js) | Discord OFF | SendMessages dla alertów | Guilds | [creator](test/creator.test.js) |
+| [Studio TikTok LIVE](src/modules/stream-studio.js) | Wspólna integracja TikTok | SendMessages dla alertów | Guilds | [creator](test/creator.test.js) |
 | [Powitania i weryfikacja](src/modules/onboarding.js) | Discord OFF | SendMessages, EmbedLinks, ManageRoles dla przypisań | GuildMembers, GuildMessageReactions przy reakcjach | [replacement](test/replacement.test.js) |
 | [Poziomy i aktywność](src/modules/activity.js) | Discord OFF | SendMessages, ReadMessageHistory, ManageRoles według działania | GuildMessages, GuildMessageReactions, GuildModeration, MessageContent tylko dla treści | [commands](test/commands.test.js) |
 | [AutoMod Discorda](src/modules/automod.js) | Discord OFF | ManageGuild i zależności wybranej reakcji | Guilds | [replacement](test/replacement.test.js) |
@@ -49,7 +49,6 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | activity-responses | Interakcje | Autoresponder | 2 |
 | automod | Moderacja | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
-| stream-studio | TikTok LIVE | Studio transmisji | 12 |
 | poll | Ogłoszenia i wydarzenia | Ankiety | 5 |
 | event | Ogłoszenia i wydarzenia | Wydarzenia | 8 |
 | contest | Ogłoszenia i wydarzenia | Konkurs | 7 |

@@ -1281,3 +1281,7 @@ nav {
 .rank-details .row { flex-wrap:nowrap; gap:.4rem; }
 .rank-details .row .muted { white-space:nowrap; }
 @media(max-width:850px) { .rank-podium { grid-template-columns:1fr; } }
+
+/* Keep the LIVE workspace steady during asynchronous refreshes. */
+.tiktok-load-status{min-height:1.35em;margin:0;font-size:.85rem;color:var(--muted,#adb5bd)}
+.tiktok-workspace[aria-busy=true] .tiktok-content{cursor:progress}

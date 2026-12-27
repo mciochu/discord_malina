@@ -50,14 +50,14 @@ export function renderCatalog() {
     return '[' + name + '](' + p + ')';
   };
   const rows = manifest.map((m) => {
-    if (!legacy.includes(m.id) && (!catalog[m.id] || m.defaultOn !== false))
+    if (!legacy.includes(m.id) && ((!catalog[m.id]&&m.id!=='stream-studio') || m.defaultOn !== false))
       throw Error('Missing safe preview ' + m.id);
     const [rights, intents, test] = references[m.id];
     return (
       '| ' +
       path('src/modules/' + m.id + '.js', m.name) +
       ' | ' +
-      (legacy.includes(m.id) ? 'Zastane ustawienia' : 'Discord OFF') +
+      (legacy.includes(m.id) ? 'Zastane ustawienia' : m.id==='stream-studio' ? 'Wspólna integracja TikTok' : 'Discord OFF') +
       ' | ' +
       rights +
       ' | ' +

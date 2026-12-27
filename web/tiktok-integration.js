@@ -7,18 +7,37 @@ const states={off:'Wyłączone',checking:'Sprawdzanie',offline:'Poza transmisją
 export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onData=()=>{}}={}) {
   const {el,block,box,row,title,note,field,button,pill,call,toast,navigate}=ctx;
   let current=null, seq=0, metric='ranked';
-  const target=el('div','block'), period=select(choices,'all');
+  const target=el('div','block tiktok-workspace'), period=select(choices,'all');
+  const content=el('div','block tiktok-content');
+  const feedback=note('');
+  feedback.className='muted tiktok-load-status';
+  feedback.setAttribute('role','status');
+  target.append(feedback,content);
+  let presentedPeriod=null,presentedMetric=null;
   const notifications=showSettings?liveNotifications(ctx):null;
   async function load(action='view',extra={}){
-    const req=++seq;
+    const req=++seq, requestedPeriod=period.value, requestedMetric=metric;
+    target.setAttribute('aria-busy','true');
+    feedback.textContent=current?'Aktualizuję dane…':'Ładowanie danych TikTok LIVE…';
     try{
-      const data=await call('tiktok-integration',{action,period:period.value,metric,...extra});
-      if(req!==seq)return;
+      const data=await call('tiktok-integration',{action,period:requestedPeriod,metric:requestedMetric,...extra});
+      if(req!==seq||!target.isConnected)return;
       const profileChanged=current&&current.profile!==data.profile;
-      current=data;onData(data);render();
+      const sameView=presentedPeriod===requestedPeriod&&presentedMetric===requestedMetric;
+      const opened=sameView?new Set([...content.querySelectorAll('.rank-details[open]')].map(d=>d.dataset.profile)):new Set();
+      current=data;presentedPeriod=requestedPeriod;presentedMetric=requestedMetric;onData(data);render();
+      for(const d of content.querySelectorAll('.rank-details'))if(opened.has(d.dataset.profile))d.open=true;
       if(profileChanged||action==='settings')notifications?.refresh();
       if(action!=='view')toast('Zapisano integrację TikTok.');
-    }catch(e){if(req!==seq)return;if(!current)target.replaceChildren(note('Brak dostępu do integracji lub błąd połączenia.'));toast(e.status===409?'Ustawienia zmieniono w innym panelu. Odśwież.':'Nie udało się odczytać lub zapisać ustawień TikTok.',true);}
+      feedback.textContent='';
+    }catch(e){
+      if(req!==seq||!target.isConnected)return;
+      if(current){period.value=presentedPeriod;metric=presentedMetric;feedback.textContent='Aktualizacja nieudana. Wyświetlam ostatnie pobrane dane.';}
+      else {feedback.textContent='Nie udało się pobrać danych TikTok LIVE.';content.replaceChildren(box(title('TikTok LIVE'),note('Sprawdź połączenie lub spróbuj ponownie.'),button('Spróbuj ponownie',()=>load())));}
+      if(action!=='view')toast(e.status===409?'Ustawienia zmieniono w innym panelu. Odśwież.':'Nie udało się zapisać ustawień TikTok.',true);
+    }finally{
+      if(req===seq)target.setAttribute('aria-busy','false');
+    }
   }
   function render(){
     const c=current, con=c.connection||{}, a=c.analytics;
@@ -27,9 +46,12 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const discord=input(c.rankDiscord,'checkbox');
     const linking=input(c.linkDiscord,'checkbox');
     const key=input('','password',{maxLength:256,placeholder:c.keyConfigured?'Klucz jest zapisany':'Wklej klucz Euler'});
-    const status=box(title('Wspólny odbiornik TikTok LIVE'),row(pill(states[con.state]||con.state||'Nieznany stan',con.state==='connected'),note(c.profile?'@'+c.profile:'Nie wybrano konta')),
-      note('Ten sam odbiornik obsługuje Malinę LIVE, Song Request i ranking. Wyłączenie zamawiania piosenek nie zatrzymuje statystyk.'),
-      row(button('Odśwież',()=>load()),button(showSettings?'Ranking TikTok LIVE':'Ustawienia integracji',()=>navigate(showSettings?'TikTok LIVE':'Ustawienia'))));
+    const connected=con.state==='connected', live=con.live===true||connected;
+    const when=value=>Number.isFinite(value)&&value>0?new Date(value).toLocaleString('pl-PL'):'—';
+    const status=box(title(showRanking?'Aktualny TikTok LIVE':'Wspólny odbiornik TikTok LIVE'),
+      row(pill(live?'🔴 LIVE':con.live===false?'Poza transmisją':states[con.state]||'Nieznany stan',live),note(c.profile?'@'+c.profile:'Nie wybrano konta')),
+      showRanking?row(note('Odbiornik: '+(states[con.state]||'Nieznany stan')),note('Widzowie: '+(connected&&Number.isFinite(con.viewers)&&con.viewers>0?con.viewers:'—')),note('Połączono: '+when(con.connectedAt)),note('Sprawdzono: '+when(con.checkedAt))):note('Ten sam odbiornik obsługuje Malinę LIVE, Song Request i ranking. Wyłączenie zamawiania piosenek nie zatrzymuje statystyk.'),
+      row(button('Odśwież dane',()=>load()),button(showSettings?'Ranking TikTok LIVE':'Ustawienia integracji',()=>navigate(showSettings?'TikTok LIVE':'Ustawienia'))));
     const settings=showSettings?box(title('Integracja TikTok'),field('Profil TikTok',profile),field('Automatyczne wykrywanie i łączenie z LIVE',automatic),
       field('Udostępnij ranking w Discord przez /stream ranking',discord),
       field('Zezwól widzom na dobrowolne powiązanie kont przez /stream konto-tiktok',linking),
@@ -50,6 +72,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const trend=u=>Number.isSafeInteger(u.trend)?(u.trend>0?'↑ '+u.trend:u.trend<0?'↓ '+Math.abs(u.trend):'bez zmian'):'—';
     const detail=u=>{
       const details=el('details','rank-details'), summary=el('summary','','Profil aktywności');
+      details.dataset.profile=String(u.name||'')+'|'+String(u.first||'');
       const chart=el('div','block'), daily=u.daily||[], max=Math.max(1,...daily.map(d=>d[metric]||0));
       for(const d of daily){
         const bar=el('progress','');bar.max=max;bar.value=d[metric]||0;bar.setAttribute('aria-label',d.day+': '+bar.value);
@@ -90,10 +113,13 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const archive=showRanking?box(title('Archiwum transmisji'),note('Ostatnie 50 transmisji od momentu uruchomienia statystyk. Utrata połączenia nie oznacza zakończenia LIVE.'),
       ...a.sessions.map(s=>row(block(el('strong','',new Date(s.started).toLocaleString('pl-PL')),note((s.ended?'Zakończono '+new Date(s.ended).toLocaleString('pl-PL'):'Ostatnie dane: '+new Date(s.last).toLocaleString('pl-PL'))+' • komentarze: '+s.messages+' • szczyt: '+s.peak)))),
       !a.sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null):null;
-    target.replaceChildren(...[status,settings,notifications,ranking,publishing,archive].filter(Boolean));
+    content.replaceChildren(...[status,settings,notifications,ranking,publishing,archive].filter(Boolean));
   }
   period.onchange=()=>load();
-  target.replaceChildren(note('Ładowanie integracji TikTok…'));
-  load();
+  content.replaceChildren(box(title(showRanking?'Aktualny TikTok LIVE':'Integracja TikTok'),note('Pobieram aktualny stan odbiornika.')),
+    ...(showRanking?[box(title('Ranking aktywności TikTok'),note('Pobieram ranking i historię transmisji.'))]:[]));
+  target.refresh=()=>load();
+  // Start after the workspace has been mounted; detached requests cannot update the next tab.
+  queueMicrotask(()=>{if(target.isConnected)load();});
   return target;
 }

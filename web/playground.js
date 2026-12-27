@@ -5,7 +5,6 @@ import { botMap } from './simulations.js';
 import {
   migrationCheck,
   csvCheck,
-  makeStudio,
   compareBuilds,
   resinTime,
   pity,
@@ -384,94 +383,6 @@ export function playground(ctx, id, get) {
     const tools = el('div', 'block genshin-tools', profilePanel, builds, resin, wish, materialsPanel);
     tools.id = 'genshin-player-tools';
     return tools;
-  }
-  if (id === 'stream-studio') {
-    const studio = makeStudio(),
-      room = data('100000001'),
-      viewers = data(0, 'number'),
-      likes = data(0, 'number'),
-      label = data(),
-      question = data(),
-      consent = data('', 'checkbox');
-    const alias = data('Widz 1'),
-      choice = data(1, 'number');
-    const summary = el('div', 'draft-report'),
-      chart = el('div', 'metric-chart'),
-      questions = el('div', 'draft-report');
-    const start = Date.now();
-    let now = start;
-    function paint(s) {
-      const v = get();
-      summary.replaceChildren(
-        el(
-          'strong',
-          '',
-          { online: 'Na żywo', offline: 'Zakończono', unknown: 'Brak sygnału' }[s.status] +
-            ' • ' +
-            s.viewers +
-            ' widzów • rekord ' +
-            s.peak
-        ),
-        note('Polubienia ' + s.likes + ' / ' + v.likes + ' • znaczniki ' + s.markers.length),
-        note('Głosy 1–5 • ' + s.counts.join(' / '))
-      );
-      chart.replaceChildren(
-        ...s.series.map((x) => {
-          const bar = el('meter');
-          bar.value = x.viewers;
-          bar.max = Math.max(1, s.peak);
-          bar.title = String(x.viewers);
-          return bar;
-        })
-      );
-      questions.replaceChildren(note('Do decyzji: ' + s.pending), ...s.questions.map((x) => el('p', '', x)));
-    }
-    const run = (action, payload) => {
-      now = Math.max(now, Date.now());
-      paint(studio.run(action, payload, now));
-    };
-    paint(studio.inspect(now));
-    return panel(
-      'Próba transmisji',
-      note('Dane przykładowe. Próba trwa do zmiany ekranu. Nie łączy się z TikTokiem ani Discordem.'),
-      row(field('Numer pokoju', room), field('Widzowie', viewers), field('Łącznie polubień', likes)),
-      row(
-        tryIt('Dodaj pomiar', () =>
-          run('pulse', { room: room.value, viewers: viewers.valueAsNumber, likes: likes.valueAsNumber })
-        ),
-        button('Przerwa 60 s', () => {
-          now += 60000;
-          paint(studio.inspect(now));
-        }),
-        tryIt('Zakończ próbę', () => run('end', { room: room.value }))
-      ),
-      summary,
-      chart,
-      row(
-        field('Znacznik klipu', label),
-        tryIt('Oznacz moment', () => run('mark', { label: label.value })),
-        button('Eksport znaczników', () => download(studio.inspect(now).markers, 'klipy'))
-      ),
-      title('Pytania i głosowanie'),
-      note('Przykładowe pytania czekają do 2 minut czasu próby. Bez archiwizacji czatu.'),
-      field('Pytanie testowe', question),
-      el('label', 'draft-check', consent, 'Zgoda na pokazanie pytania'),
-      row(
-        tryIt('Dodaj pytanie', () => {
-          run('ask', { consent: consent.checked, text: question.value });
-          question.value = '';
-          consent.checked = false;
-        }),
-        tryIt('Zatwierdź pierwsze', () => run('approve')),
-        tryIt('Odrzuć pierwsze', () => run('reject'))
-      ),
-      questions,
-      row(
-        field('Pseudonim testowy', alias),
-        field('Opcja 1–5', choice),
-        tryIt('Oddaj głos', () => run('vote', { alias: alias.value, choice: choice.valueAsNumber }))
-      ),
-    );
   }
   if (id === 'event') {
     const user = data('Osoba 1');

@@ -247,27 +247,6 @@ define(
     flag('optin', 'Proponuj zapisy do katalogu UID'),
   ]
 );
-define(
-  'stream-studio',
-  'TikTok LIVE',
-  'Studio transmisji',
-  'Szkic głosowań, filmów i alertów. Konto oraz rzeczywiste wykrywanie LIVE są we wspólnej integracji TikTok.',
-  [
-    text('handle', 'Nazwa twórcy tylko do symulacji', '', 32),
-    ref('streamerRole','Rola streamera (jedna dla całego studia)','role'),
-    ch,
-    ref('videos', 'Nowe filmy'),
-    ref('questions', 'Pytania po akceptacji'),
-    text('live', 'Wiadomość LIVE', '{creator} nadaje na żywo! {url}', 700),
-    text('video', 'Wiadomość o filmie', 'Nowy film od {creator} • {url}', 700),
-    num('likes', 'Cel polubień', 500, 1, 100000000),
-    num('interval', 'Odstęp alertów w minutach', 30, 1, 1440),
-    flag('questionsOnly', 'Pokazuj tylko zatwierdzone pytania'),
-    flag('overlay', 'Przygotuj układ OBS'),
-    dispatch,
-  ]
-);
-
 define('poll', 'Ogłoszenia i wydarzenia', 'Ankiety', 'Przygotuj natywną ankietę i sprawdź opcje.', [
   ch,
   text('question', 'Pytanie', 'W co gramy?', 250),
