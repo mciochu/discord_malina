@@ -454,6 +454,19 @@ define(
 );
 
 
+// Retired prototypes are neither rendered nor accepted by the draft write API.
+// The historical rows remain in SQLite; this map also redirects their old URLs.
+export const retiredDrafts=Object.freeze({
+  'stream-studio':{section:'TikTok LIVE',reason:'Zastąpiono działającą wspólną integracją i statystykami transmisji.'},
+  emoji:{section:'Ustawienia',reason:'Wyłącznie lokalny test nazwy i pliku; brak bezpiecznej operacji importu.'},
+  gpolicy:{section:'Ustawienia',reason:'Dubluje działające ustawienia serwera, pozostałe pola nie są obsługiwane.'},
+  rankplan:{section:'Role i uprawnienia',reason:'Dubluje tworzenie i wygląd ról; zmiana hierarchii nie jest zaimplementowana.'},
+  layout:{section:'Kanały',reason:'Tworzenie, edycja, przenoszenie i kolejność kanałów mają rzeczywiste kontrolki.'},
+  coop:{section:'Genshin',reason:'Dubluje działające zgłoszenia i drużyny Genshin w bocie.'},
+  calendar:{section:'Ogłoszenia i wydarzenia',reason:'Ręczna symulacja tygodnia, dubluje docelowy harmonogram.'},
+  event:{section:'Ogłoszenia i wydarzenia',reason:'Próbna lista uczestników bez rzeczywistych wydarzeń Discord.'},
+});
+for(const id of Object.keys(retiredDrafts))delete catalog[id];
 export const accepts = (type, c) =>
   type === 'any' ||
   (type === 'voice' && c.type === 'GuildVoice') ||

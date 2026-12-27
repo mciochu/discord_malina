@@ -370,6 +370,11 @@ try {
           )
         );
       assert.ok(layout <= width + 1, name + ' overflow ' + layout + '/' + width);
+      if(await run('!!document.querySelector("#advanced-plans")')){
+        assert.equal(await run('document.querySelector("#advanced-plans").open'),false);
+        await run('document.querySelector("#advanced-plans").open=true');
+      }
+      if(name==='Genshin')assert.ok(await run('!!document.querySelector("#genshin-player-tools")&&!document.querySelector("#advanced-plans").contains(document.querySelector("#genshin-player-tools"))'));
       const pages = Object.entries(catalog).filter(([, v]) => v.section === name);
       for (const [key, d] of pages) {
         if (pages.length > 1) await pick('.draft-tabs button', d.name);
@@ -382,32 +387,19 @@ try {
         if (key === 'genshin')
           assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 23);
         const tasks = {
-          poll: [
-            ['Zagłosuj', 'głosujący 1'],
-            ['Wycofaj głos', 'głosujący 0'],
-          ],
           genshin: [
             ['Porównaj statystyki', 'ATK'],
             ['Policz regenerację', '26 godz. 40 min'],
             ['Policz do progu', 'Do progu: 90'],
             ['Podlicz braki', 'brakuje 6'],
           ],
-          servertools: [
-            ['Zgłoś', 'Otwarte'],
-            ['Przejmij', 'W toku'],
-            ['Zamknij', 'Zamknięte'],
-            ['Odwołaj się', 'W odwołaniu'],
-            ['Uchyl decyzję', 'Decyzja uchylona'],
-          ],
-          event: [['Zapisz uczestnika', 'osoba 1']],
-          coop: [['Dobierz chętnych', 'A, B']],
         };
         for (const [label, expected] of tasks[key] ?? []) {
-          await pick('.draft button', label);
+          await pick(key==='genshin'?'main button':'.draft button', label);
           await sleep(12);
           assert.ok(
             await run(
-              'document.querySelector(".draft").innerText.includes(' + JSON.stringify(expected) + ')'
+              (key==='genshin'?'document.querySelector("#genshin-player-tools").innerText.includes(':'document.querySelector(".draft").innerText.includes(') + JSON.stringify(expected) + ')'
             ),
             key + ' ' + label + ' ' + JSON.stringify(errors)
           );
@@ -442,7 +434,7 @@ try {
         }
       }
     }
-    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null],['TikTok%20LIVE/stream-studio','TikTok LIVE',null]]){
+    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null],['TikTok%20LIVE/stream-studio','TikTok LIVE',null],['Zasoby/layout','Kanały',null],['Wydarzenia/event','Ogłoszenia i wydarzenia',null],['Genshin/coop','Genshin',null]]){
       await run('location.hash='+JSON.stringify(old));
       for(let i=0;i<30;i++){if(await run('document.querySelector("main").dataset.section')===expected)break;await sleep(30);}
       assert.equal(await run('document.querySelector("main").dataset.section'),expected);

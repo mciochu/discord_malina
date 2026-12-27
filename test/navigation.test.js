@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {catalog} from '../web/blueprints.js';
+import {catalog,retiredDrafts} from '../web/blueprints.js';
 import {sections,navGroups,aliases,moduleSection,resolveSection,readRoute,routeHash} from '../web/navigation.js';
 test('exact canonical 13 dashboard sections and one external LIVE link',()=>{
   assert.deepEqual(sections,['Przegląd','Kanały','Role i uprawnienia','Ustawienia','Ogłoszenia i wydarzenia','Historia i kopie','Bezpieczeństwo','Moderacja','Powitania','Aktywność','Interakcje','Genshin','TikTok LIVE']);
@@ -25,6 +25,7 @@ test('existing links, drafts, saved sections and encoded browser hashes resolve 
   assert.equal(resolveSection('nonsense').section,'Przegląd');
   assert.equal(catalog['activity-logs'].section,'Historia i kopie');
   assert.equal(catalog['activity-responses'].section,'Interakcje');
+  for(const [id,d] of Object.entries(retiredDrafts))assert.deepEqual(resolveSection('Zasoby',id),{section:d.section,draft:undefined});
   assert.equal(catalog.servertools.section,'Moderacja');
   assert.ok(!catalog.servertools.fields.some(f=>['voice','category','capacity','empty'].includes(f.key)));
 });

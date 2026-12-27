@@ -200,7 +200,7 @@ function control(ctx, f, value, help) {
   return { wrap, read, valid };
 }
 
-export function draftView(ctx, section, wanted, seed) {
+export function draftView(ctx, section, wanted, seed, {playerTools=true}={}) {
   const { server, el, block, box, title, row, pill, note, button, navigate, toast, call } = ctx;
   const subset = Object.entries(catalog).filter(([, d]) => d.section === section);
   const [id, d] = subset.find(([k]) => k === wanted) ?? subset[0];
@@ -219,7 +219,8 @@ export function draftView(ctx, section, wanted, seed) {
   const stamp = note(''),
     diff = el('div', 'draft-diff'),
     result = el('div', 'draft-report');
-  const test = playground(ctx, id, get);
+  const localHelpers=new Set(['archive','automod','migration','templates','post']);
+  const test = (localHelpers.has(id)||id==='genshin'&&playerTools )?playground(ctx,id,get):null;
   const submit = button(
     'Zapisz szkic',
     async () => {
@@ -277,7 +278,7 @@ export function draftView(ctx, section, wanted, seed) {
       : null,
     box(row(title(d.name), pill('Discord OFF', false)), note(d.about), stamp, older, grid, diff, toolbar),
     box(title('Podgląd zmian'), result),
-    id === 'genshin' ? commandGuide(ctx, true) : null,
+    id === 'genshin' && playerTools ? commandGuide(ctx, true) : null,
     test
   );
   shell.classList.add('draft');

@@ -2,6 +2,8 @@ import {naturalView} from './natural-panel.js';
 import {catalog} from './blueprints.js';
 import {navGroups,sections as tabs,moduleSection as moduleCast,resolveSection,readRoute,routeHash} from './navigation.js';
 import {draftView,historySearch} from './drafts.js';
+import {playground} from './playground.js';
+import {commandGuide} from './command-guide.js';
 let preferred,seed;
 function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||confirm('Porzucić niezapisane zmiany?')}
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
@@ -404,9 +406,16 @@ function draw({ preserveScroll = false } = {}) {
   // new operational forms that the gateway cannot authorize.
   const ctx=context(), preview=server.preview;
   const disclosure=(label,content,id)=>{const d=el('details','box',el('summary','',label),content);if(id)d.id=id;return d;};
-  const draftBox=()=>Object.values(catalog).some(d=>d.section===tab)
-    ? block(box(title('Szkice i podgląd'),note('Szkice nie zmieniają Discorda. Wybierz narzędzie poniżej.')),draftView(ctx,tab,preferred,seed)):null;
-  const rankIntro=()=>box(title('Ranking Discord'),note('Poziomy i aktywność. Użytkownik sam decyduje o udziale w rankingu: /poziomy ranking-tak albo ranking-nie. Ranking TikTok jest oddzielny.'));
+  const draftBox=()=>{
+    if(!Object.values(catalog).some(d=>d.section===tab))return null;
+    const plans=disclosure('Zaawansowane • zapisane plany (nieaktywne)',block(
+      note('Te formularze służą wyłącznie do przygotowania konfiguracji. Nie sterują obecnym botem Discord i nie włączają żadnej funkcji.'),
+      draftView(ctx,tab,preferred,seed,{playerTools:tab!=='Genshin'})
+    ),'advanced-plans');
+    plans.open=!!preferred;
+    return plans;
+  };
+  const rankIntro=()=>box(title('Ranking Discord'),note(preview?'System poziomów Discord nie jest uruchomiony w obecnym bocie. Działający ranking TikTok jest w sekcji TikTok LIVE.':'Poziomy i aktywność. Użytkownik sam decyduje o udziale w rankingu: /poziomy ranking-tak albo ranking-nie. Ranking TikTok jest oddzielny.'));
   const studioLink=()=>box(title('Song Request i nakładki'),note('Kolejka muzyczna i działające nakładki pozostają w Malina LIVE.'),el('a','secondary button','Otwórz Malina LIVE'));
   const actual={
     Przegląd:overview,
@@ -416,11 +425,11 @@ function draw({ preserveScroll = false } = {}) {
     'Ogłoszenia i wydarzenia':()=>block(announcements(),!preview?block(suiteView(ctx,'Harmonogram'),activityView(ctx,'giveaways')):null),
     'Historia i kopie':()=>preview?historySearch(ctx):block(historyView(),auditHistory(ctx),discordAudit(ctx),suiteView(ctx,'Archiwum'),activityView(ctx,'logs')),
     Bezpieczeństwo:()=>block(security(),!preview?suiteView(ctx,'Stan'):null),
-    Moderacja:()=>!preview?block(suiteView(ctx,'Moderacja'),memberTools(ctx),automodView(ctx),serverTools(ctx,'tickets')):null,
-    Powitania:()=>!preview?block(onboardingView(ctx),serverTools(ctx,'onboarding')):null,
+    Moderacja:()=>!preview?block(suiteView(ctx,'Moderacja'),memberTools(ctx),automodView(ctx),serverTools(ctx,'tickets')):box(title('Moderacja Discord'),note('Operacje na członkach, AutoMod i zgłoszenia nie są jeszcze podłączone do obecnego bota. Dotychczasowy Discord działa bez zmian.')),
+    Powitania:()=>!preview?block(onboardingView(ctx),serverTools(ctx,'onboarding')):box(title('Powitania i role startowe'),note('Konfiguracja powitań i weryfikacji nie jest jeszcze uruchomiona w obecnym bocie. Nie zmieniamy istniejących integracji.')),
     Aktywność:()=>block(rankIntro(),!preview?activityView(ctx,'xp'):null),
     Interakcje:()=>block(naturalView(ctx),!preview?activityView(ctx,'responses'):null),
-    Genshin:()=>!preview?creatorView(ctx,'Genshin'):null,
+    Genshin:()=>preview?block(commandGuide(ctx,true),playground(ctx,'genshin',()=>({}))):creatorView(ctx,'Genshin'),
     'TikTok LIVE':()=>{const live=tiktokIntegration(ctx,{showRanking:true});const link=studioLink();link.querySelector('a').href='/live?guild='+server.id;const page=block(live,link);page.refresh=live.refresh;return page;},
   };
   const page=actual[tab]?.();
@@ -520,7 +529,7 @@ function overview() {
       )
     ),
     shortcuts,
-    server.preview?box(row(title('Pracownia Maliny'),pill('Szkice',false)),note(Object.keys(server.drafts).length+' z '+Object.keys(catalog).length+' zapisanych konfiguracji. Szkice są wspólne dla administratorów tego serwera.'),row(...['Interakcje','Ustawienia','TikTok LIVE','Genshin'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
+    server.preview?box(title('Działające funkcje'),row(...['Interakcje','Ustawienia','TikTok LIVE','Genshin'].map(t=>button(t,()=>navigate(t),'secondary',t)))):null,
     el('div', 'activity', modulesSummary, historyView(4)),
     server.administrator ? warning() : null
   );
@@ -571,7 +580,7 @@ function modules() {
         ),
         ...entries.map((m) => {
           if(m.id==='stream-studio')return el('div','module-control',el('div','module-copy',el('strong','','TikTok LIVE'),note('Rzeczywiste statystyki i powiadomienia z jednego odbiornika.')),button('Otwórz integrację',()=>navigate('Ustawienia'),'secondary'));
-          if(m.preview)return el('div','module-control',el('div','module-copy',el('strong','',m.name),note(m.description)),el('div','module-switch-row',pill('Discord OFF',false),button(server.drafts[m.id]?'Edytuj szkic':'Konfiguruj',()=>navigate(section,m.id))));
+          if(m.preview)return el('div','module-control',el('div','module-copy',el('strong','',m.name),note(m.description)),el('div','module-switch-row',pill('Nieaktywne',false),button('Plan zaawansowany',()=>navigate(section,m.id))));
           const toggle = button(
             '',
             () => save('toggle', { id: m.id, enabled: !m.enabled }, 'Zapisano ustawienia modułu.'),

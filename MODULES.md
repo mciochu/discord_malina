@@ -50,15 +50,21 @@ Wszystkie formularze używają [definicji pól](web/blueprints.js), [walidatora]
 | automod | Moderacja | Ochrona czatu | 7 |
 | genshin | Genshin | Centrum Teyvatu | 12 |
 | poll | Ogłoszenia i wydarzenia | Ankiety | 5 |
-| event | Ogłoszenia i wydarzenia | Wydarzenia | 8 |
 | contest | Ogłoszenia i wydarzenia | Konkurs | 7 |
-| emoji | Ustawienia | Emoji | 3 |
 | post | Ogłoszenia i wydarzenia | Szablon ogłoszenia | 8 |
-| layout | Kanały | Plan struktury | 6 |
 | migration | Ustawienia | Przenoszenie funkcji | 7 |
-| gpolicy | Ustawienia | Ustawienia społeczności | 10 |
 | discussion | Kanały | Forum i wątki | 9 |
-| rankplan | Role i uprawnienia | Hierarchia ról | 6 |
-| calendar | Ogłoszenia i wydarzenia | Plan tygodnia | 11 |
 | sources | Genshin | Źródła i kalendarz | 9 |
-| coop | Genshin | Drużyny i pomoc | 7 |
+
+## Wycofane prototypy
+
+Poniższych prototypów nie można otworzyć ani zapisać. Dotychczasowe dane pozostają w archiwalnych rekordach SQLite.
+
+- `stream-studio` — Zastąpiono działającą wspólną integracją i statystykami transmisji.
+- `emoji` — Wyłącznie lokalny test nazwy i pliku; brak bezpiecznej operacji importu.
+- `gpolicy` — Dubluje działające ustawienia serwera, pozostałe pola nie są obsługiwane.
+- `rankplan` — Dubluje tworzenie i wygląd ról; zmiana hierarchii nie jest zaimplementowana.
+- `layout` — Tworzenie, edycja, przenoszenie i kolejność kanałów mają rzeczywiste kontrolki.
+- `coop` — Dubluje działające zgłoszenia i drużyny Genshin w bocie.
+- `calendar` — Ręczna symulacja tygodnia, dubluje docelowy harmonogram.
+- `event` — Próbna lista uczestników bez rzeczywistych wydarzeń Discord.

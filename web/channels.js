@@ -97,7 +97,7 @@ export function channelWorkspace(ctx) {
   }
   let dragged=null;
   function enableDrop(node,c,group=false) {
-    if(!canArrange||!c.view||!c.manage)return;
+    if(server.preview||!canArrange||!c.view||!c.manage)return;
     node.draggable=true;
     node.ondragstart=e=>{dragged=c;e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move';};
     node.ondragend=()=>{dragged=null;};
@@ -107,12 +107,6 @@ export function channelWorkspace(ctx) {
       const from=dragged;dragged=null;
       if(!from||from.id===c.id)return;
       try{
-        if(server.preview){
-          const move=group&&!category(from)&&from.parentId!==c.id;
-          if(!move&&!siblings(items,from).some(x=>x.id===c.id))return toast("Wybierz kategorię lub kanał tego samego typu.",true);
-          const values={target:from.id,role:"",category:move?c.id:from.parentId??"",plan:move?"Przenieś":"Uporządkuj",name:from.name,position:move?0:c.position};
-          return navigate("Zasoby","layout",values);
-        }
         if(group&&!category(from)&&from.parentId!==c.id){
           if(confirm('Przenieść '+from.name+' do '+c.name+' bez zmiany uprawnień?'))await save('structure',{action:'move',channel:from.id,parentId:c.id,previousParentId:from.parentId??null},'Przeniesiono kanał.');
         }else if(siblings(items,from).some(x=>x.id===c.id)){
@@ -322,7 +316,7 @@ export function channelWorkspace(ctx) {
       cards.push(
         box(
           title('Położenie'),
-          note('Kolejność w obrębie tego samego rodzaju kanałów.'),
+          note(server.preview?'Użyj strzałek lub listy kategorii — to rzeczywiste operacje. Przeciąganie nie jest dostępne w obecnym bocie.':'Kolejność w obrębie tego samego rodzaju kanałów.'),
           el('div', 'inline-actions', ...arrows),
           !category(c) ? field('Przenieś do kategorii', move) : null,
           !category(c)

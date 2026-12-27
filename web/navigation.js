@@ -1,5 +1,5 @@
 // One canonical navigation map for the dashboard, shortcuts and old internal links.
-import { catalog } from './blueprints.js';
+import { catalog, retiredDrafts } from './blueprints.js';
 export const navGroups = [
   ['Serwer',['Przegląd','Kanały','Role i uprawnienia','Ustawienia']],
   ['Administracja',['Ogłoszenia i wydarzenia','Historia i kopie','Bezpieczeństwo','Moderacja']],
@@ -23,6 +23,7 @@ export const moduleSection=Object.freeze({
 });
 export function resolveSection(name,id){
   if(id&&Object.hasOwn(catalog,id))return {section:catalog[id].section,draft:id};
+  if(id&&Object.hasOwn(retiredDrafts,id))return {section:retiredDrafts[id].section,draft:undefined};
   const section=sections.includes(name)?name:aliases[name]||'Przegląd';
   return {section,draft:undefined};
 }

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { catalog } from '../web/blueprints.js';
+import { catalog, retiredDrafts } from '../web/blueprints.js';
 import { legacy } from '../src/scope.js';
 
 const references = {
@@ -87,6 +87,13 @@ export function renderCatalog() {
     ...Object.entries(catalog).map(
       ([id, d]) => '| ' + id + ' | ' + d.section + ' | ' + d.name + ' | ' + d.fields.length + ' |'
     ),
+    '',
+    '## Wycofane prototypy',
+    '',
+    'Poniższych prototypów nie można otworzyć ani zapisać. Dotychczasowe dane pozostają w archiwalnych rekordach SQLite.',
+    '',
+    ...Object.entries(retiredDrafts).map(([id,d])=>'- `'+id+'` — '+d.reason),
+
     '',
   ].join('\n');
 }

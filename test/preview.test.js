@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { catalog } from '../web/blueprints.js';
+import { catalog, retiredDrafts } from '../web/blueprints.js';
 import { report, timetable, permissions, diff, snapshot, automod } from '../web/simulations.js';
 import { drafts, previewData } from '../src/preview.js';
 import { ModuleHost } from '../src/module-host.js';
@@ -60,7 +60,6 @@ test('invalid references, types and out of range values fail closed', () => {
     ['automation', { start: '2026-02-31 13:15' }],
     ['automation', { retries: 5 }],
     ['poll', { multiple: 1 }],
-    ['stream-studio', { handle: 'https://example.test/' }],
     ['gaming', { mods: 'x'.repeat(1400) }],
   ]) {
     assert.throws(() =>
@@ -166,4 +165,21 @@ test('split activity drafts preserve old fields and inherit only existing values
  saved.save(g,{module:'activity-logs',version:0,values:{...read['activity-logs'].values,raid:30}},{roles:[],channels:[]});
  assert.equal(saved.read(g)['activity-logs'].values.raid,30);assert.equal(saved.read(g)['activity-responses'].values.reply,'cześć');
  const check=new DatabaseSync(path);assert.equal(JSON.parse(check.prepare('SELECT body FROM drafts WHERE guild=? AND module=?').get(g,'activity').body).raid,27);check.close();
+});
+
+test('retired mock drafts are neither visible nor writable; archived source rows remain',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-retired-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'drafts.sqlite');drafts(path).close();
+ const db=new DatabaseSync(path);const old=db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)');
+ for(const id of Object.keys(retiredDrafts))old.run(g,id,JSON.stringify({historic:true,name:'zachowaj'}));
+ db.close();const saved=drafts(path);t.after(()=>saved.close());
+ assert.deepEqual(saved.read(g),{});
+ for(const id of Object.keys(retiredDrafts)){
+   assert.equal(Object.hasOwn(catalog,id),false);
+   assert.throws(()=>saved.save(g,{module:id,version:3,values:{}}),{status:400});
+ }
+ const verify=new DatabaseSync(path);
+ assert.equal(verify.prepare('SELECT count(*) AS n FROM drafts').get().n,Object.keys(retiredDrafts).length);
+ assert.equal(JSON.parse(verify.prepare('SELECT body FROM drafts WHERE module=?').get('layout').body).name,'zachowaj');
+ verify.close();
 });
