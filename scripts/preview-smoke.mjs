@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
     if(path==='/api/guilds/'+id+'/tiktok-integration'){
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
-        connection:{state:'connected'},analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
+        connection:{state:'connected'},board:{available:true,entries:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1,trend:1,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-27',ranked:8}]}]},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
     }
     if (path === '/api/guilds/' + id) {
       res.setHeader('content-type', 'application/json');
@@ -300,7 +300,14 @@ try {
           await sleep(50);
         }
         assert.ok(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'));
-        if(name==='TikTok LIVE')assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
+        if(name==='TikTok LIVE'){
+          assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
+          assert.ok(await run('document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
+          assert.ok(await run('Array.from(document.querySelectorAll(".rank-tabs button"),b=>b.textContent).join("|").includes("Stali bywalcy")'));
+          assert.ok(await run('document.querySelector("main").innerText.includes("Karta TOP 10 na Discordzie")'));
+          await run('document.querySelector(".rank-details").open=true');
+          assert.ok(await run('!!document.querySelector(".rank-details progress")'));
+        }
       }
       if (name === 'Moduły') assert.equal(await run('document.querySelectorAll("[role=switch]").length'), 7);
       if (name === 'Interakcje') {

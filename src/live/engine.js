@@ -1187,7 +1187,7 @@ export function engine({
     access,
     async integration(guild,b,a,channels,valid){
       check(a.admin && valid(),'denied');
-      check(b&&['view','settings','key'].includes(b.action));
+      check(b&&['view','settings','key','board-config','board-publish','board-pause'].includes(b.action));
       const r=primary(guild), d=rt.get(r.id);
       if(b.action==='settings'){
         check(b.config&&Object.keys(b.config).every(k=>['profile','autoChat','rankDiscord','linkDiscord'].includes(k)));
@@ -1195,11 +1195,17 @@ export function engine({
       }
       if(b.action==='key') await studioOperation(r,{op:'keys',euler:b.euler},a,channels,valid);
       check(valid(),'denied');
-      const period=b.period||'all';
+      if(['board-config','board-publish','board-pause'].includes(b.action)){
+        check(guild===publicGuild,'denied');
+        try{db.analytics.cardAction(guild,r.config.profile,b.action,b,channels);}
+        catch(e){check(false,e.message==='stale card'?'stale':'invalid');}
+      }
+      const period=b.period||'all', metric=b.metric||'ranked';
+      check(['ranked','lives','likes','gifts','shares'].includes(metric));
       check(['day','week','month','all'].includes(period));
       return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
         keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
-        analytics:db.analytics.view(guild,r.config.profile,period)};
+        analytics:db.analytics.view(guild,r.config.profile,period),board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
     },
     discordRanking(guild,period){
       const r=primary(guild);
@@ -1207,6 +1213,7 @@ export function engine({
       check(['day','week','month','all'].includes(period));
       return {ranking:db.analytics.view(guild,r.config.profile,period).ranking.slice(0,10).map(({discord,...row})=>row)};
     },
+    discordRankingCard(guild,b){if(guild!==publicGuild)return {idle:true};const r=primary(guild);return db.analytics.cardWork(guild,r.config.profile,b);},
     discordAccountLink(guild,b){
       const r=primary(guild);
       check(r.config.linkDiscord||b.action==='unlink'||b.action==='status','disabled');

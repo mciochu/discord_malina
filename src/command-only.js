@@ -31,7 +31,7 @@ const client = new Client({
 
   allowedMentions: { parse: [] },
 });
-const live = discordLive(client);
+const live = discordLive(client,undefined,target);
 const songRequest = songRequestGateway({ guild: target });
 let mapping, control;
 const natural = createNatural({ store, guild: target, config: () => mapping });

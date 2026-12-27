@@ -119,7 +119,45 @@ export function reply(result, op, lang) {
 const allowed = (ch) =>
   ch?.type === 0 &&
   ch.permissionsFor(ch.guild.members.me)?.has([P.ViewChannel, P.SendMessages, P.ReadMessageHistory]);
-export function discordLive(client, call = localCall) {
+const rankLabels={ranked:'Rozmowni · wiadomości po filtrze',lives:'Stali bywalcy · aktywne LIVE',likes:'Wspierający · zdarzenia polubień',gifts:'Wspierający · zdarzenia prezentów',shares:'Wspierający · zdarzenia udostępnień'};
+const rankPeriod={day:'Dzisiaj',week:'Ostatnie 7 dni',month:'Ostatnie 30 dni',all:'Cały okres'};
+const safeRankName=(value)=>String(value||'Widz TikToka').replace(/[\p{Cc}\p{Cf}*_~`@<>\\[\]#|]/gu,'').trim().slice(0,64)||'Widz TikToka';
+export function rankingCardPayload(board){
+  if(!rankLabels[board?.metric]||!rankPeriod[board?.period]||!Array.isArray(board?.entries))throw Error('invalid board');
+  const podium=['🥇','🥈','🥉'];
+  const description=board.entries.slice(0,10).map((u,i)=>{
+    const value=u[board.metric];
+    if(!Number.isSafeInteger(value)||value<0)throw Error('invalid ranking value');
+    const trend=Number.isSafeInteger(u.trend)&&u.trend!==0?(u.trend>0?' · ↑ '+u.trend:' · ↓ '+Math.abs(u.trend)):'';
+    return (podium[i]||'**'+(i+1)+'.**')+' '+safeRankName(u.name)+' — **'+value.toLocaleString('pl-PL')+'**'+trend;
+  }).join('\n')||'Brak zarejestrowanej aktywności w tym okresie.';
+  return {embeds:[{title:'Malina • Ranking widzów TikTok',description:'**'+rankLabels[board.metric]+'** · '+rankPeriod[board.period]+'\n\n'+description,color:0x9d1c45,footer:{text:'Malina LIVE · TOP 10 • zdarzenia, nie wartość prezentów'+(board.comparable?' • porównanie okresów kalendarzowych':'')}}],allowedMentions:{parse:[]}};
+}
+export async function syncRankingCard(guild,client,call=localCall){
+  const job=await call(guild.id,{op:'ranking-card',action:'poll'});
+  if(!job||job.idle||job.error||!job.token||!job.board)return;
+  const ack=(action,extra={})=>call(guild.id,{op:'ranking-card',action,token:job.token,...extra});
+  try{
+    if(!/^\d{17,20}$/.test(job.channel||'')||!job.token)throw Error('invalid job');
+    const ch=await guild.channels.fetch(job.channel,{force:true});
+    if(!ch||ch.guild?.id!==guild.id||!allowed(ch)||!ch.permissionsFor(guild.members.me)?.has(P.EmbedLinks))throw Error('channel unavailable');
+    const payload=rankingCardPayload(job.board);
+    let id=job.message;
+    if(id){
+      if(!/^\d{17,20}$/.test(id))throw Error('invalid message');
+      const current=await ch.messages.fetch(id);
+      const old=current?.embeds?.[0], wanted=payload.embeds[0];
+      if(current?.author?.id!==client.user?.id||current.channelId!==ch.id||old?.title!==wanted.title||!old?.footer?.text?.startsWith('Malina LIVE · TOP 10'))throw Error('not our ranking card');
+      if(old.description!==wanted.description||old.footer.text!==wanted.footer.text||old.color!==wanted.color)await current.edit(payload);
+    }else{
+      const sent=await ch.send(payload);
+      id=sent?.id;
+      if(!/^\d{17,20}$/.test(id||''))throw Error('uncertain send');
+    }
+    await ack('ack',{message:id});
+  }catch{await ack('fail').catch(()=>{});}
+}
+export function discordLive(client, call = localCall, rankGuild = null) {
   const registry = slashRegistry(definition, definition.description),
     registered = new Set(),
     notices = new Set(),
@@ -127,7 +165,12 @@ export function discordLive(client, call = localCall) {
   let map = new Map(),
     busy = false,
     closed = false,
-    timer;
+    timer, rankTimer, rankingBusy=false;
+  async function rankingSync(){
+    if(!rankGuild||rankingBusy||closed)return;
+    const guild=client.guilds.cache.get(rankGuild);if(!guild?.available)return;
+    rankingBusy=true;try{await syncRankingCard(guild,client,call);}catch{}finally{rankingBusy=false;}
+  }
   async function sync() {
     if (busy || closed) return;
     busy = true;
@@ -184,11 +227,13 @@ export function discordLive(client, call = localCall) {
       sync();
       timer = setInterval(sync, 10000);
       timer.unref();
+      if(rankGuild){rankingSync();rankTimer=setInterval(rankingSync,60000);rankTimer.unref();}
     },
     sync,
     close() {
       closed = true;
       clearInterval(timer);
+      clearInterval(rankTimer);
       map.clear();
     },
     async message(m) {

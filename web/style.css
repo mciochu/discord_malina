@@ -1263,3 +1263,21 @@ nav {
     transition: none !important;
   }
 }
+
+/* TikTok activity cards: scoped to the ranking, no layout changes elsewhere. */
+.rank-tabs { display:flex; flex-wrap:wrap; gap:.5rem; }
+.rank-tabs > button { flex:1 1 8rem; }
+.rank-podium { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; }
+.rank-podium-card,.rank-list-card { min-width:0; border:1px solid var(--rule); border-radius:8px; padding:.75rem; background:var(--panel); overflow-wrap:anywhere; }
+.rank-podium-card { border-top:3px solid #a87b52; }
+.rank-place-1 { border-top-color:#e6be65; background:linear-gradient(145deg,#392526,var(--panel)); }
+.rank-place-2 { border-top-color:#c4cbd7; }
+.rank-name { font-family:var(--heading); font-size:1.05rem; }
+.rank-score { font:800 1.5rem/1.1 var(--heading); color:var(--paper); white-space:nowrap; }
+.rank-details { margin-top:.5rem; border-top:1px solid var(--rule); padding-top:.5rem; }
+.rank-details summary { cursor:pointer; color:var(--gray); font-size:.9rem; }
+.rank-details summary:focus-visible { outline:2px solid var(--bright); outline-offset:3px; }
+.rank-details progress { min-width:2.5rem; width:100%; max-width:9rem; accent-color:var(--bright); }
+.rank-details .row { flex-wrap:nowrap; gap:.4rem; }
+.rank-details .row .muted { white-space:nowrap; }
+@media(max-width:850px) { .rank-podium { grid-template-columns:1fr; } }

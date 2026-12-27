@@ -301,7 +301,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           const view=await bot({op:'view',guild,actor});
           requireThat(view.id===guild&&valid(sid,user),403);
           limits.hit('tiktok-integration:'+actor,30);
-          requireThat(input&&['view','settings','key'].includes(input.action));
+          requireThat(input&&['view','settings','key','board-config','board-publish','board-pause'].includes(input.action));
           const channels=(view.inventory?.channels||[]).filter(c=>c.type==='GuildText'&&c.send&&c.history&&c.view);
           let result;
           try { result=await live.core.integration(guild,input,{admin:true,source:'web',name:user.username,id:actor},channels,()=>valid(sid,user)); }

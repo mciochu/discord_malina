@@ -7,16 +7,21 @@ const day = at => calendar.format(new Date(at));
 const digest = value => createHash('sha256').update(value).digest('hex').slice(0,32);
 const types = new Set(['chat','like','gift','share','follow','subscribe']);
 const periods = { day: 1, week: 7, month: 30, all: 0 };
+const metrics = new Set(['ranked','lives','likes','gifts','shares']);
+const dayShift=(d,n)=>day(Date.parse(d+'T12:00:00Z')+n*86400000);
+const emptyCard=()=>({revision:0,channel:'',message:'',profile:'',period:'week',metric:'ranked',status:'off',claim:'',last:0,error:''});
 export function analytics(db, now = Date.now, warn = () => console.warn('TikTok analytics temporarily unavailable')) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tt_sessions(guild TEXT,profile TEXT,broadcast TEXT,started INTEGER,last INTEGER,ended INTEGER,peak INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,broadcast));
     CREATE TABLE IF NOT EXISTS tt_users(guild TEXT,profile TEXT,account TEXT,name TEXT,last INTEGER,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_daily(guild TEXT,profile TEXT,broadcast TEXT,day TEXT,account TEXT,chat INTEGER DEFAULT 0,ranked INTEGER DEFAULT 0,likes INTEGER DEFAULT 0,gifts INTEGER DEFAULT 0,shares INTEGER DEFAULT 0,follows INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,broadcast,day,account));
     CREATE INDEX IF NOT EXISTS tt_daily_day ON tt_daily(guild,profile,day);
+    CREATE INDEX IF NOT EXISTS tt_daily_account ON tt_daily(guild,profile,account,day);
     CREATE TABLE IF NOT EXISTS tt_seen(id TEXT PRIMARY KEY,at INTEGER);
     CREATE INDEX IF NOT EXISTS tt_seen_at ON tt_seen(at);
     CREATE TABLE IF NOT EXISTS tt_spam(guild TEXT,profile TEXT,account TEXT,at INTEGER,hash TEXT,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_link_requests(guild TEXT,profile TEXT,discord TEXT,codehash TEXT UNIQUE,expires INTEGER,account TEXT,handle TEXT,PRIMARY KEY(guild,profile,discord));
+    CREATE TABLE IF NOT EXISTS tt_rank_cards(guild TEXT PRIMARY KEY,body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS tt_links(guild TEXT,profile TEXT,discord TEXT,account TEXT,handle TEXT,verified INTEGER,PRIMARY KEY(guild,profile,discord),UNIQUE(guild,profile,account));
   `);
   const start = db.prepare('INSERT INTO tt_sessions(guild,profile,broadcast,started,last) VALUES(?,?,?,?,?) ON CONFLICT(guild,profile,broadcast) DO UPDATE SET last=MAX(last,excluded.last),ended=NULL');
@@ -39,6 +44,83 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   const clearRequest=db.prepare('DELETE FROM tt_link_requests WHERE guild=? AND profile=? AND discord=?');
   const clearLinks=db.prepare('DELETE FROM tt_links WHERE guild=? AND discord=?');
   const clearRequests=db.prepare('DELETE FROM tt_link_requests WHERE guild=? AND discord=?');
+  const cardGet=db.prepare('SELECT body FROM tt_rank_cards WHERE guild=?');
+  const cardPut=db.prepare('INSERT OR REPLACE INTO tt_rank_cards VALUES(?,?)');
+  function getCard(g){const row=cardGet.get(g);return row?JSON.parse(row.body):emptyCard();}
+  function putCard(g,c){cardPut.run(g,JSON.stringify(c));return c;}
+  function cardView(g){const {claim,...c}=getCard(g);return c;}
+  function board(g,p,period='all',metric='ranked',details=true){
+    if(!Object.hasOwn(periods,period)||!metrics.has(metric))throw Error('invalid ranking');
+    flush();
+    const until=day(now()), length=periods[period], since=length?dayShift(until,1-length):'';
+    const firstSession=db.prepare('SELECT MIN(started) first FROM tt_sessions WHERE guild=? AND profile=?').get(g,p)?.first;
+    const aggregates=(from,to,limit)=>db.prepare(`WITH totals AS (
+      SELECT d.account,u.name,SUM(d.chat) messages,SUM(d.ranked) ranked,COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
+        SUM(d.likes) likes,SUM(d.gifts) gifts,SUM(d.shares) shares
+      FROM tt_daily d JOIN tt_users u USING(guild,profile,account)
+      WHERE d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? GROUP BY d.account
+      ), positions AS (SELECT *,ROW_NUMBER() OVER(ORDER BY ${metric} DESC,ranked DESC,lives DESC,name COLLATE NOCASE,account) position FROM totals WHERE ${metric}>0)
+      SELECT * FROM positions ORDER BY position LIMIT ?`).all(g,p,from,to,limit);
+    const rows=aggregates(since,until,10);
+    // Compare named calendar periods only once recording reaches their start. Current day is explicitly partial.
+    const priorFrom=length?dayShift(since,-length):'', priorTo=length?dayShift(since,-1):'';
+    const comparable=!!(length&&firstSession&&day(firstSession)<priorFrom);
+    const priorRank=comparable&&rows.length?db.prepare(`WITH totals AS (
+      SELECT d.account,u.name,SUM(d.ranked) ranked,COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
+        SUM(d.likes) likes,SUM(d.gifts) gifts,SUM(d.shares) shares
+      FROM tt_daily d JOIN tt_users u USING(guild,profile,account)
+      WHERE d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? GROUP BY d.account
+      ), positions AS (SELECT account,ROW_NUMBER() OVER(ORDER BY ${metric} DESC,ranked DESC,lives DESC,name COLLATE NOCASE,account) position FROM totals WHERE ${metric}>0)
+      SELECT account,position FROM positions WHERE account IN (${rows.map(()=>'?').join(',')})`).all(g,p,priorFrom,priorTo,...rows.map(row=>row.account)):[];
+    const priorPositions=new Map(priorRank.map(row=>[row.account,row.position]));
+    const chartFrom=since&&since>dayShift(until,-29)?since:dayShift(until,-29);
+    const entries=rows.map(({account,...row})=>{
+      const previous=priorPositions.get(account);
+      const out={...row,trend:previous===undefined?null:previous-row.position};
+      if(details){
+        const span=db.prepare('SELECT MIN(day) first,MAX(day) last FROM tt_daily WHERE guild=? AND profile=? AND account=?').get(g,p,account);
+        const daily=db.prepare('SELECT day,SUM(ranked) ranked,SUM(chat) messages,COUNT(DISTINCT CASE WHEN ranked>0 THEN broadcast END) lives,SUM(likes) likes,SUM(gifts) gifts,SUM(shares) shares FROM tt_daily WHERE guild=? AND profile=? AND account=? AND day>=? AND day<=? GROUP BY day ORDER BY day').all(g,p,account,chartFrom,until);
+        out.first=span?.first;out.last=span?.last;
+        // No fabricated previous measurements: days without data are explicitly absent.
+        out.daily=daily;
+      }
+      return out;
+    });
+    return {period,metric,since,until,comparable,entries,available:now()>=retryAt&&!capacityBlocked};
+  }
+  function cardAction(g,p,action,b,channels){
+    let c=getCard(g);
+    if(!p||now()<retryAt)throw Error('unavailable card');
+    if(b.revision!==c.revision)throw Error('stale card');
+    if(action==='board-pause'){if(['sending','uncertain'].includes(c.status))throw Error('unresolved card');c={...c,status:'off',claim:'',revision:c.revision+1};putCard(g,c);return cardView(g);}
+    const {channel,period,metric}=b.card||{};
+    if(!channels.some(x=>x.id===channel)||!Object.hasOwn(periods,period)||!metrics.has(metric))throw Error('invalid card');
+    // Keep a single card. A sent message is never replaced automatically. Disable before profile changes.
+    if(c.message&&c.channel!==channel||c.status==='sending'||c.status==='uncertain')throw Error('unresolved card');
+    if(action==='board-publish'&&!capacity())throw Error('unavailable card');
+    const status=action==='board-publish'?(c.message?'active':'pending'):(c.status==='active'&&c.profile===p?'active':'off');
+    c={...c,channel,period,metric,profile:p,status,revision:c.revision+1,claim:'',last:0,error:''};
+    putCard(g,c);return cardView(g);
+  }
+  function cardWork(g,p,b){
+    const c=getCard(g);
+    if(b.action==='poll'){
+      if(c.profile!==p||!p||!['pending','active'].includes(c.status)||now()-c.last<60000&&c.status==='active')return {idle:true};
+      if(!capacity()||now()<retryAt)return {idle:true};
+      const data=board(g,p,c.period,c.metric,false);
+      if(!data.available)return {idle:true};
+      const token=randomBytes(16).toString('base64url');
+      // Record the claim before a send. Crash during send is fail-closed, never send a duplicate.
+      putCard(g,{...c,status:c.message?'active':'sending',claim:token,last:now()});
+      return {channel:c.channel,message:c.message,token,board:data};
+    }
+    if(!['ack','fail'].includes(b.action)||!c.claim||c.claim!==b.token)return {idle:true};
+    if(b.action==='ack'){
+      if(!/^\d{17,20}$/.test(b.message||'')||(c.message&&b.message!==c.message))return {idle:true};
+      putCard(g,{...c,status:'active',message:b.message,claim:'',error:''});return {ok:true};
+    }
+    putCard(g,{...c,status:c.message?'off':'uncertain',claim:'',error:'Nie udało się potwierdzić publikacji. Sprawdź kanał; Malina nie utworzy duplikatu.'});return {ok:true};
+  }
   let pending=[], due=0, cleanupAt=0, retryAt=0, warnedAt=-Infinity, capacityBlocked=false, capacityCheck=0;
   // Bound allocation on the small VPS without ever deleting historic aggregates.
   const pageSize=db.prepare('PRAGMA page_size').get().page_size;
@@ -143,7 +225,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       flush();
       const until=day(now());
       const since=periods[period]?day(Date.parse(until+'T12:00:00Z')-(periods[period]-1)*86400000):'';
-      const ranking=db.prepare(`SELECT u.name, SUM(d.chat) messages, SUM(d.ranked) ranked, COUNT(DISTINCT CASE WHEN d.chat>0 THEN d.broadcast END) lives,
+      const ranking=db.prepare(`SELECT u.name, SUM(d.chat) messages, SUM(d.ranked) ranked, COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
         MAX(l.discord) discord, SUM(d.likes) likes, SUM(d.gifts) gifts, SUM(d.shares) shares, SUM(d.follows) follows, SUM(d.subs) subscriptions
         FROM tt_daily d JOIN tt_users u USING(guild,profile,account) LEFT JOIN tt_links l ON l.guild=d.guild AND l.profile=d.profile AND l.account=d.account WHERE d.guild=? AND d.profile=? AND d.day>=?
         GROUP BY d.account ORDER BY ranked DESC,lives DESC,messages DESC,u.name COLLATE NOCASE LIMIT 100`).all(g,p,since);
@@ -152,6 +234,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
         FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 50`).all(g,p);
       return {period,since,ranking,sessions,available:now()>=retryAt&&!capacityBlocked};
     },
+    board,cardView,cardAction,cardWork,
     close:flush,
   };
 }
