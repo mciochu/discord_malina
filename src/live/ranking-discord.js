@@ -148,14 +148,18 @@ export async function syncRankingCard(guild,client,call){
       const current=await ch.messages.fetch(id);
       if(!isOwnedRank(current,client,ch.id,id))throw Error('not our ranking card');
       // V2 is irreversible. Empty legacy content and embeds on the same message; do not send another.
-      if(!sameNative(current,wanted))await current.edit({...wanted,flags:flagsOf(current)|V2,content:null,embeds:[],attachments:[]});
+      if(!sameNative(current,wanted)){
+        const wasNative=(flagsOf(current)&V2)!==0;
+        await current.edit({...wanted,flags:flagsOf(current)|V2,content:null,embeds:[],attachments:[]});
+        if(!wasNative)console.info('TikTok ranking card converted to Components V2');
+      }
     }else{
       const sent=await ch.send(wanted);
       id=sent?.id;
       if(!validSnowflake(id))throw Error('uncertain send');
     }
     await ack('ack',{message:id});
-  }catch{await ack('fail').catch(()=>{});}
+  }catch{console.warn('TikTok ranking card update unavailable');await ack('fail').catch(()=>{});}
 }
 const expiredMessage='Ten widok już wygasł albo ranking został zatrzymany. Otwórz aktualną kartę na kanale.';
 const errorPayload=message=>payload([container(burgundy,text('**Ranking Maliny**\n'+message))]);
