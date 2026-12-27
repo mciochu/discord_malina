@@ -497,3 +497,19 @@ test('live chat settings require OAuth, guild, CSRF, a readable text channel and
   assert.equal(writes.length,1);assert.equal(writes[0].actor,actor);
   assert.ok(calls.every(x=>['guilds','view'].includes(x.op)));
 });
+
+ test('TikTok announcement settings require OAuth, CSRF, guild inventory and current admin',async t=>{
+  const channel='567890123456789012';
+  const {http,login}=await fixture(t,{channels:[{id:channel,name:'streamy',type:'GuildText',view:true,history:true,send:true}]});
+  const path='/api/guilds/'+guild+'/tiktok-announcements';
+  assert.equal((await http(path,{body:{action:'view'}})).status,401);
+  const credentials=await login();
+  assert.equal((await http(path,{cookie:credentials.cookie,body:{action:'view'}})).status,403);
+  const view=await http(path,{...credentials,body:{action:'view'}});
+  assert.equal(view.status,200);assert.equal(view.json().enabled,false);assert.equal(view.json().channels[0].id,channel);
+  assert.equal((await http('/api/guilds/'+other+'/tiktok-announcements',{...credentials,body:{action:'view'}})).status,403);
+  assert.equal((await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:true,channel:other,mention:'none',role:''}}})).status,400);
+  const save=await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:false,channel,mention:'everyone',role:''}}});
+  assert.equal(save.status,200);assert.equal(save.json().version,1);assert.equal(save.json().enabled,false);
+  assert.equal((await http(path,{...credentials,body:{action:'settings',version:0,config:{enabled:false,channel,mention:'none',role:''}}})).status,409);
+});

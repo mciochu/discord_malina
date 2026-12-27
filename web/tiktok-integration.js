@@ -1,10 +1,12 @@
 import { input, select } from './common.js';
+import { liveNotifications } from './tiktok-announcements.js';
 const choices=[['day','Dzisiaj'],['week','Ostatnie 7 dni'],['month','Ostatnie 30 dni'],['all','Całość']];
 const states={off:'Wyłączone',checking:'Sprawdzanie',offline:'Poza transmisją',connecting:'Łączenie',connected:'Połączono',lost:'Utracono połączenie',failed:'Błąd połączenia',limited:'Limit API',saving:'Oczekiwanie na limit',ended:'Zakończono'};
 export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onData=()=>{}}={}) {
   const {el,block,box,row,title,note,field,button,pill,call,toast,navigate}=ctx;
   let current=null, seq=0;
   const target=el('div','block'), period=select(choices,'all');
+  const notifications=showSettings?liveNotifications(ctx):null;
   async function load(action='view',extra={}){
     const req=++seq;
     try{
@@ -41,7 +43,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const archive=showRanking?box(title('Archiwum transmisji'),note('Ostatnie 50 transmisji od momentu uruchomienia statystyk. Utrata połączenia nie oznacza zakończenia LIVE.'),
       ...a.sessions.map(s=>row(block(el('strong','',new Date(s.started).toLocaleString('pl-PL')),note((s.ended?'Zakończono '+new Date(s.ended).toLocaleString('pl-PL'):'Ostatnie dane: '+new Date(s.last).toLocaleString('pl-PL'))+' • komentarze: '+s.messages+' • szczyt: '+s.peak)))),
       !a.sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null):null;
-    target.replaceChildren(...[status,settings,ranking,archive].filter(Boolean));
+    target.replaceChildren(...[status,settings,notifications,ranking,archive].filter(Boolean));
   }
   period.onchange=()=>load();
   target.replaceChildren(note('Ładowanie integracji TikTok…'));

@@ -1,6 +1,7 @@
 import { songRequestGateway, songRequestCommand, songRequestError } from './song-request.js';
 import { communityGuild } from '../web/genshin-channels.js';
 import { discordLive } from './live/discord.js';
+import { liveAnnouncementGateway } from './live/live-announcement-discord.js';
 // Isolated, explicit opt-in gateway: no unsolicited channel publishing or event automation,
 // role changes, generic message logging, schedulers or administration IPC.
 import { Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits as P } from 'discord.js';
@@ -33,6 +34,7 @@ const client = new Client({
 });
 const live = discordLive(client);
 const songRequest = songRequestGateway({ guild: target });
+const notices=liveAnnouncementGateway(client,target);
 let mapping, control;
 const natural = createNatural({ store, guild: target, config: () => mapping });
 const host = {
@@ -53,6 +55,7 @@ async function stop(code) {
   stopping = true;
   ready = false;
   live.close();
+  await notices.stop();
   natural.close();
   control?.close();
   await client.destroy();
@@ -124,6 +127,7 @@ async function register() {
     );
     ready = true;
     live.start();
+    notices.start();
     console.log('COMMAND ONLY READY — no unsolicited channel posts');
   } catch (e) {
     console.error('Command registration failed:', e.code ?? e.message);

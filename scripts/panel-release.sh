@@ -14,7 +14,7 @@ dest=$base/$sha
 unit=malina-dashboard.service
 override=/etc/systemd/system/$unit.d/40-preview.conf
 node=/usr/local/lib/malina/node
-list=(web src/live/chat-log.js src/live/analytics.js src/live/quota.js src/live/engine.js src/live/room.js src/live/store.js src/live/refresh.js src/live/http.js src/live/tiktok.js src/live/youtube.js src/live/provider src/natural-config.js package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json)
+list=(web src/live/chat-log.js src/live/analytics.js src/live/notices.js src/live/quota.js src/live/engine.js src/live/room.js src/live/store.js src/live/refresh.js src/live/http.js src/live/tiktok.js src/live/youtube.js src/live/provider src/natural-config.js package.json src/dashboard.js src/ipc.js src/oauth.js src/policy.js src/sessions.js src/channel-order.js src/templates.js src/modules/manifest.json src/preview.js src/scope.js src/enka-profile.js src/enka-catalog.js src/enka-sync.js src/enka-index.json)
 if git ls-tree -r "$sha" -- "${list[@]}"|grep '^120000';then exit 1;fi
 mkdir "$tmp/site"
 git archive "$sha" -- "${list[@]}" | tar -xf - -C "$tmp/site"
@@ -28,7 +28,7 @@ const web=createPanel({origin:'https://staging.invalid',clientId:'12345678901234
 web.listen(0,'127.0.0.1');
 await once(web,'listening');
 const {request}=await import('node:http');
-for(const path of ['/','/app.js','/live','/listen?id=legacy','/song-request','/overlay','/overlay.js','/overlay.css','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
+for(const path of ['/','/app.js','/tiktok-announcements.js','/live','/listen?id=legacy','/song-request','/overlay','/overlay.js','/overlay.css','/live.js','/live-player.js','/live-language.js','/live.css','/natural-panel.js','/natural-cards.js','/natural.js','/brain.js','/brain-responses.js','/brain-help.js','/brain-faq.js','/brain-social.js','/brain-composer.js','/brain-joke-intent.js','/brain-conversation.js','/brain-knowledge.js','/brain-game-data.js','/brain-game-facts.js','/brain-topics.js','/natural.css','/command-catalog.js','/command-guide.js','/drafts.css','/simulations.js','/blueprints.js','/playground.js','/lab.js','/events.js','/drafts.js','/src/channel-order.js','/assets/malina.png','/api/session']){
  const status=await new Promise((ok,fail)=>request({host:'127.0.0.1',port:web.address().port,path,headers:{host:'staging.invalid'}},r=>{r.resume();ok(r.statusCode)}).on('error',fail).end());
  assert.equal(status,200,path);
 }

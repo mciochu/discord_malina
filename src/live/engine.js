@@ -554,6 +554,7 @@ export function engine({
     if (e.type === 'roomUser') {
       d.viewers = e.viewers;
       d.metrics = true;
+      if(e.viewerObserved!==false)db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
       if (!d.analyticsViewerAt || now()-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak||0)) {
         d.analyticsViewerAt=now();
         d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
@@ -691,6 +692,8 @@ export function engine({
       if (terminal) {
         if (connectedAt && now() - connectedAt >= 300000) d.failures = 0;
         if (s.state === 'ended' || s.state === 'offline') db.analytics.end(r.guild,r.config.profile,d.broadcast||r.lastBroadcast);
+        if(s.live===false&&s.state==='offline')db.notices.offline(r.guild,d.sessionProfile);
+        if(s.live===false&&s.state==='ended'&&before==='connected')db.notices.ended(r.guild,d.sessionProfile,d.broadcast);
         d.session = null;
         const stop = d.stop;
         d.stop = null;
@@ -707,6 +710,7 @@ export function engine({
         d.retryAt = 0;
         d.analyticsPeak=0;
         db.analytics.connect(r.guild,r.config.profile,s.broadcast);
+        if(s.live===true)db.notices.connected(r.guild,d.sessionProfile,s.broadcast,s.liveMetadata);
         // Automatic connection is intentionally silent even on a new broadcast.
         if (s.broadcast && r.lastBroadcast !== s.broadcast) {
           commit(r, () => {
@@ -1025,6 +1029,7 @@ export function engine({
     archive?.maintain();
     for (const r of rooms) {
       const d = rt.get(r.id);
+      if(d.state==='connected'&&d.live===true)db.notices.touch(r.guild,r.config.profile,d.broadcast);
       autoConnect(r, d);
       if (!d.refreshAt || d.refreshAt <= now()) {
         d.refreshAt = now() + 21600000;
@@ -1200,6 +1205,23 @@ export function engine({
       return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
         keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
         analytics:db.analytics.view(guild,r.config.profile,period)};
+    },
+    liveNotificationsManaged(guild){return db.notices.managed(guild);},
+    liveNotificationSettings(guild,b,a,inventory,valid){
+      check(a.admin&&valid(),'denied');
+      check(b&&['view','settings'].includes(b.action));
+      const r=primary(guild), p=r.config.profile;
+      const candidates=rooms.filter(x=>x.guild===guild&&x.config.profile===p);
+      const selected=candidates.find(x=>rt.get(x.id).state==='connected')||r;
+      const d=rt.get(selected.id);
+      if(b.action==='view')return db.notices.view(guild,p,inventory);
+      check(valid(),'denied');
+      return db.notices.configure(guild,p,b,inventory,{state:d.state,broadcast:d.broadcast||selected.lastBroadcast});
+    },
+    discordLiveAnnouncements(guild,b){
+      const active=rooms.filter(r=>r.guild===guild&&rt.get(r.id).state==='connected'&&rt.get(r.id).live===true)
+        .map(r=>({profile:r.config.profile,broadcast:rt.get(r.id).broadcast}));
+      return db.notices.work(guild,b,active);
     },
     discordRanking(guild,period){
       const r=primary(guild);

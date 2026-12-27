@@ -1,3 +1,10 @@
+import { noticeMetadata } from './notices.js';
+export function roomMetadata(info, now=Date.now()) {
+  const d=info?.data||info||{};
+  return noticeMetadata({title:d.title,category:d.game_tag_detail?.name||d.game_tag?.name||d.category?.name||(typeof d.category==='string'?d.category:'')||d.game_tag_detail?.game_name,
+    cover:d.cover,avatar:d.owner?.avatar_thumb,followers:d.owner?.follow_info?.follower_count,
+    start:d.live_start_time??d.start_time},now);
+}
 export function normalize(type, e, now = Date.now()) {
   const u = e.user ?? {},
     ident = e.userIdentity ?? u.userIdentity ?? {},
@@ -25,6 +32,7 @@ export function normalize(type, e, now = Date.now()) {
     at: now,
     delay: at > 0 && at <= now + 2000 ? Math.max(0, now - at) : null,
     viewers: Number(e.total ?? e.viewerCount) || 0,
+    ...(type==='roomUser'?{viewerObserved:(typeof (e.total??e.viewerCount)==='number'||(typeof (e.total??e.viewerCount)==='string'&&/^\d+$/.test(e.total??e.viewerCount)))&&Number.isSafeInteger(Number(e.total??e.viewerCount))&&Number(e.total??e.viewerCount)>=0}:{}),
   };
 }
 export function watch({
@@ -143,6 +151,7 @@ export function watch({
         live: true,
         broadcast: String(info.roomId || conn.roomId || ''),
         connectedAt: Date.now(),
+        liveMetadata:roomMetadata(info.roomInfo||conn.roomInfo),
       });
     } catch (e) {
       if (stopped) return;

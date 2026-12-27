@@ -1,5 +1,6 @@
 import { quotaStore } from './quota.js';
 import { analytics } from './analytics.js';
+import { liveNoticeStore } from './notices.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createCipheriv, createDecipheriv, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
@@ -38,8 +39,12 @@ export function store(path = ':memory:', now = Date.now) {
     console.warn('TikTok analytics initialization unavailable');
     tracking={connect(){},end(){},observe(){},observeProof(){},link:()=>({error:'unavailable'}),ingest(){},maintain(){},close(){},view:(_,__,period)=>({period,ranking:[],sessions:[],available:false})};
   }
+  let notices;
+  try { notices=liveNoticeStore(db,now); }
+  catch {console.warn('TikTok live announcements initialization unavailable');notices={view(){throw Error('unavailable');},configure(){throw Error('unavailable');},managed:()=>false,connected(){},offline(){},ended(){},touch(){},observe(){},work:()=>({error:'unavailable'})};}
   return {
     analytics: tracking,
+    notices,
     quota: quotaStore(db, key),
     rooms: db
       .prepare('SELECT body FROM rooms')

@@ -13,6 +13,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     CREATE TABLE IF NOT EXISTS tt_users(guild TEXT,profile TEXT,account TEXT,name TEXT,last INTEGER,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_daily(guild TEXT,profile TEXT,broadcast TEXT,day TEXT,account TEXT,chat INTEGER DEFAULT 0,ranked INTEGER DEFAULT 0,likes INTEGER DEFAULT 0,gifts INTEGER DEFAULT 0,shares INTEGER DEFAULT 0,follows INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,broadcast,day,account));
     CREATE INDEX IF NOT EXISTS tt_daily_day ON tt_daily(guild,profile,day);
+    CREATE TABLE IF NOT EXISTS tt_session_totals(guild TEXT,profile TEXT,broadcast TEXT,chat INTEGER DEFAULT 0,likes INTEGER DEFAULT 0,gifts INTEGER DEFAULT 0,shares INTEGER DEFAULT 0,follows INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,broadcast));
     CREATE TABLE IF NOT EXISTS tt_seen(id TEXT PRIMARY KEY,at INTEGER);
     CREATE INDEX IF NOT EXISTS tt_seen_at ON tt_seen(at);
     CREATE TABLE IF NOT EXISTS tt_spam(guild TEXT,profile TEXT,account TEXT,at INTEGER,hash TEXT,PRIMARY KEY(guild,profile,account));
@@ -24,6 +25,8 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   const touch = db.prepare('UPDATE tt_sessions SET last=MAX(last,?),peak=MAX(peak,?) WHERE guild=? AND profile=? AND broadcast=?');
   const old = db.prepare('UPDATE tt_sessions SET ended=last WHERE guild=? AND profile=? AND broadcast<>? AND ended IS NULL');
   const seen = db.prepare('INSERT OR IGNORE INTO tt_seen VALUES(?,?)');
+  const totals=db.prepare(`INSERT INTO tt_session_totals VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(guild,profile,broadcast) DO UPDATE SET chat=chat+excluded.chat,likes=likes+excluded.likes,gifts=gifts+excluded.gifts,shares=shares+excluded.shares,follows=follows+excluded.follows,subs=subs+excluded.subs`);
   const user = db.prepare('INSERT INTO tt_users VALUES(?,?,?,?,?) ON CONFLICT(guild,profile,account) DO UPDATE SET name=excluded.name,last=excluded.last WHERE excluded.last>=last');
   const spamGet = db.prepare('SELECT at,hash FROM tt_spam WHERE guild=? AND profile=? AND account=?');
   const spamPut = db.prepare('INSERT INTO tt_spam VALUES(?,?,?,?,?) ON CONFLICT(guild,profile,account) DO UPDATE SET at=excluded.at,hash=excluded.hash');
@@ -65,6 +68,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
           const at=e.at;
           if(!seen.run(digest(JSON.stringify([g,p,b,e.type,e.eventId])),at).changes)continue;
           touch.run(at,0,g,p,b);
+          totals.run(g,p,b,+(e.type==='chat'),+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
           const isChat=e.type==='chat', account=e.accountId;
           // Never merge unknown identities by nick; those messages remain in raw chat logs.
           if(!/^\d{1,32}$/.test(account||''))continue;

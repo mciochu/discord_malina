@@ -143,6 +143,10 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
         connection:{state:'connected'},analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
     }
+    if(path==='/api/guilds/'+id+'/tiktok-announcements'){
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({version:0,enabled:false,profile:'',selectedProfile:'dretwyandrzej',channel:'',mention:'none',role:'',waiting:true,channels:[{id:'123456789012345679',name:'streamy'}],roles:[],last:null}));
+    }
     if (path === '/api/guilds/' + id) {
       res.setHeader('content-type', 'application/json');
       return res.end(
