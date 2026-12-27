@@ -97,7 +97,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const trend=u=>Number.isSafeInteger(u.trend)?(u.trend>0?'↑ '+fmt(u.trend):u.trend<0?'↓ '+fmt(Math.abs(u.trend)):'—'):'—';
     const trendBadge=u=>el('span','rank-trend '+(u.trend>0?'rank-rise':u.trend<0?'rank-fall':'rank-steady'),trend(u));
     const countFor=u=>metric==='ranked'?(u.messages??u.ranked??0):(u[metric]??0);
-    const identity=u=>u.identity==='nickname'?el('span','rank-identity','Niezweryfikowany nick'):null;
+    const identity=u=>u.identity==='historical'?el('span','rank-identity','Nick historyczny'):u.identity==='nickname'?el('span','rank-identity','Niezweryfikowany nick'):null;
     const statCell=(label,value,extra='')=>el('div','rank-stat '+extra,el('span','rank-stat-label',label),el('strong','rank-stat-number',fmt(value)));
     const detail=u=>{
       const details=el('details','rank-details'), summary=el('summary','','Szczegóły widza');
@@ -136,7 +136,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       entries.length?el('div','rank-section-head',title('Podium'),note(info.unit)):null,entries.length?podium:null,
       entries.length>3?el('div','rank-section-head',title('Dalsze miejsca'),note('4–10')):null,entries.length>3?el('div','rank-list',...entries.slice(3).map((u,i)=>listItem(u,i+3))):null,
       !entries.length&&board.available?el('div','rank-empty',el('span','rank-empty-icon','TOP'),el('strong','','Czekamy na pierwsze wyniki'),note('W tym okresie nie ma jeszcze zarejestrowanej aktywności dla wybranego kryterium. Ranking uzupełni się przy kolejnych transmisjach.')):null,
-      el('details','rank-explainer',el('summary','','Jak liczymy i porównujemy?'),note('Każdą zarejestrowaną wiadomość liczymy raz. Prezentów ani reakcji nie dodajemy do punktów rozmów. Niezweryfikowane nazwy widzów pozostają osobne od kont z identyfikatorem TikTok.'),quality?.version===2?el('div','rank-quality',statCell('Z ID TikTok',quality.stableMessages),statCell('Tylko nick',quality.nicknameMessages),statCell('Bez nazwy (nowy zapis)',quality.unnamedMessages)):null,quality?.version===2&&quality.since?note('Dokładne rozróżnienie nicków i wpisów bez nazwy od '+quality.since+'. Starsze znane ID: '+fmt(quality.legacyStableMessages||0)+' wiadomości. Wpisy bez ID zdarzenia liczymy przy każdym odebraniu; nie filtrujemy po treści.'):null,note(board.comparable?'Strzałki porównują pozycje w poprzednim okresie kalendarzowym tej samej długości; bieżący dzień nie jest jeszcze zakończony.':'Trend niedostępny: brak zarejestrowanego poprzedniego okresu lub wybrano całość.'))):null;
+      el('details','rank-explainer',el('summary','','Jak liczymy i porównujemy?'),note('Każdą zarejestrowaną wiadomość liczymy raz. Prezentów ani reakcji nie dodajemy do punktów rozmów. Niezweryfikowane nazwy widzów pozostają osobne od kont z identyfikatorem TikTok.'),quality?.version===2?el('div','rank-quality',statCell('Z ID TikTok',quality.stableMessages),statCell('Tylko nick',quality.nicknameMessages),statCell('Nick historyczny',quality.historicalMessages||0),statCell('Bez nazwy',quality.unnamedMessages)):null,quality?.version===2&&quality.since?note('Zapis jakości obejmuje okres od '+quality.since+'. Starsze znane ID: '+fmt(quality.legacyStableMessages||0)+' wiadomości. Wpisy bez ID zdarzenia liczymy przy każdym odebraniu; nie filtrujemy po treści.'):null,note(board.comparable?'Strzałki porównują pozycje w poprzednim okresie kalendarzowym tej samej długości; bieżący dzień nie jest jeszcze zakończony.':'Trend niedostępny: brak zarejestrowanego poprzedniego okresu lub wybrano całość.'))):null;
     ranking?.classList.add('rank-workspace');
     const card=c.card;
     let publishing=null;
@@ -158,13 +158,12 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       publishing.classList.add('rank-publishing');
     }
     const legacy=a.legacyArchive;
-    const legacyInfo=legacy?el('details','rank-explainer',el('summary','','Starsze archiwum czatu · osobne zestawienie'),
-      note('Dawne zapisy zawierają nazwy, ale nie pozwalają wiarygodnie przypisać kont ani rozpoznać wszystkich powtórzonych dostaw. Nie mieszamy ich z obecnym rankingiem.'),
-      note(({scanning:'Trwa odczyt archiwum',ready:'Odczyt zakończony',partial:'Odczyt częściowy',waiting:'Oczekiwanie na odczyt',unavailable:'Archiwum niedostępne'})[legacy.state]||'Stan nieznany'),
-      Number.isFinite(legacy.records)?el('div','rank-quality',statCell('Zapisy w archiwum',legacy.records),statCell('Zapisy z nazwą',legacy.named),statCell('Transmisje',legacy.sessions)):null,
-      ...(legacy.entries||[]).slice(0,10).map((u,i)=>row(el('strong','',String(i+1)+'. '+(u.name||'Brak nazwy')),note(fmt(u.messages)+' zapisów')))):null;
+    const legacyInfo=legacy?el('details','rank-explainer',el('summary','','Starsze archiwum czatu · import do rankingu'),
+      note('Importujemy zarejestrowane komentarze do statystyk. Dawne nicki bez identyfikatora pozostają osobne od nowych kont. Zapisy, które mogą się dublować z już policzonymi, nie są doliczane. Oryginalne pliki zachowujemy.'),
+      note(({running:'Import w toku',complete:'Import zakończony',waiting:'Oczekiwanie na import',unavailable:'Import niedostępny'})[legacy.state]||'Stan nieznany'),
+      Number.isFinite(legacy.imported)?el('div','rank-quality',statCell('Zaimportowane wiadomości',legacy.imported),statCell('Pokrywające się zapisy',legacy.overlap),statCell('Nierozstrzygnięte',legacy.unresolved),statCell('Nieprawidłowe',legacy.invalid),statCell('Pliki ukończone',legacy.completedFiles),statCell('Pliki zmienione/niedostępne',legacy.changedFiles)):null):null;
     const health=a.archive;
-    const archive=showRanking?box(title('Archiwum transmisji'),note('Ostatnie 50 transmisji od momentu uruchomienia statystyk. Utrata połączenia nie oznacza zakończenia LIVE.'),
+    const archive=showRanking?box(title('Archiwum transmisji'),note('Ostatnie 50 transmisji, w tym bezpiecznie zaimportowane historyczne zapisy. Utrata połączenia nie oznacza zakończenia LIVE.'),
       ...a.sessions.map(s=>row(block(el('strong','',new Date(s.started).toLocaleString('pl-PL')),note((s.ended?'Zakończono '+new Date(s.ended).toLocaleString('pl-PL'):'Ostatnie dane: '+new Date(s.last).toLocaleString('pl-PL'))+' • komentarze: '+s.messages+' • szczyt: '+s.peak)))),
       !a.sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null,legacyInfo,health?el('details','rank-explainer',el('summary','','Stan prywatnego zapisu archiwum'),note('Liczniki od uruchomienia Maliny. Komentarze zapisujemy bez filtrowania; tylko zdarzenia dodatkowe mogą być próbkowane.'),el('div','rank-quality',statCell('Zapisane rekordy',health.written),statCell('Oczekujące',health.pending),statCell('Próbkowane zdarzenia',health.metricSkipped)),health.paused||health.dropped?note('Zapis archiwum niedostępny lub utracone wpisy: '+fmt(health.dropped)+'. Song Request działa niezależnie.'):null):null):null;
     syncSections([

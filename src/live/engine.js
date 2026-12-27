@@ -1036,9 +1036,19 @@ export function engine({
       d.dirty = true;
     }
   }
+  function historicalScope(){
+    if(!chatLogDir||closed||!rooms.some(x=>x.guild===publicGuild))return '';
+    const p=primary(publicGuild).config.profile;
+    if(!/^[a-z0-9_-]{1,32}$/.test(p||''))return '';
+    // V1 archive filenames have no guild; refuse any ambiguous normalized scope.
+    if(rooms.some(x=>x.guild!==publicGuild&&String(x.config.profile||'').toLowerCase().replace(/[^a-z0-9_-]/g,'_').slice(0,32)===p))return '';
+    return p;
+  }
   function pulse() {
     db.analytics.maintain();
     archive?.maintain();
+    const historicProfile=historicalScope();
+    if(historicProfile)void db.analytics.importLegacy(chatLogDir,publicGuild,historicProfile,()=>historicalScope()===historicProfile);
     for (const r of rooms) {
       const d = rt.get(r.id);
       if(d.state==='connected'&&d.live===true)db.notices.touch(r.guild,r.config.profile,d.broadcast);
@@ -1222,7 +1232,7 @@ export function engine({
       check(['day','week','month','all'].includes(period));
       return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
         keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
-        analytics:{...db.analytics.view(guild,r.config.profile,period),archive:archive?.status()||null,legacyArchive:guild===publicGuild&&r.config.profile&&!rooms.some(x=>x.guild!==guild&&x.config.profile===r.config.profile)?archive?.legacy(r.config.profile)||null:null},board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
+        analytics:{...db.analytics.view(guild,r.config.profile,period),archive:archive?.status()||null,legacyArchive:guild===publicGuild&&historicalScope()===r.config.profile?db.analytics.importStatus(guild,r.config.profile):null},board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
     },
     liveNotificationsManaged(guild){return db.notices.managed(guild);},
     liveNotificationSettings(guild,b,a,inventory,valid){

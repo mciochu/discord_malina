@@ -84,3 +84,22 @@ test('viewer metadata upgrade backs up current quality database and assigns pers
  updated.close();v2.close();const again=store(path);
  assert.equal(again.analytics.board(g,p).entries[0].profileKey,row.profileKey);again.close();assert.equal(backups().length,1);
 });
+
+test('legacy import schema migration takes one private verified snapshot of current aggregate data',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-import-migration-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'live.sqlite'),g='123456789012345678',p='streamer';
+ const original=store(path);original.close();
+ const v3=new DatabaseSync(path);v3.exec('DROP TABLE tt_import_scope; DROP TABLE tt_import_bounds; DROP TABLE tt_import_files; PRAGMA journal_mode=WAL');
+ v3.prepare('INSERT INTO tt_users VALUES(?,?,?,?,?)').run(g,p,'1','Old',1);
+ v3.prepare('INSERT INTO tt_daily VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(g,p,'old','2026-12-01','1',9,2,0,0,0,0,0);
+ const updated=store(path,()=>Date.parse('2026-12-27T20:00:00Z'));
+ const backups=()=>readdirSync(dir).filter(n=>n.includes('.pre-tiktok-import-'));
+ assert.equal(backups().length,1);assert.equal(statSync(join(dir,backups()[0])).mode&0o777,0o600);
+ const copy=new DatabaseSync(join(dir,backups()[0]),{readOnly:true});
+ assert.equal(copy.prepare('PRAGMA quick_check').get().quick_check,'ok');
+ assert.equal(copy.prepare('SELECT chat FROM tt_daily').get().chat,9);
+ assert.equal(copy.prepare("SELECT count(*) n FROM sqlite_master WHERE name='tt_import_scope'").get().n,0);
+ copy.close();
+ assert.equal(updated.analytics.board(g,p).entries[0].messages,9);
+ updated.close();v3.close();const again=store(path);again.close();assert.equal(backups().length,1);
+});

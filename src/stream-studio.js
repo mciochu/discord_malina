@@ -249,7 +249,7 @@ export async function handleStream(i, host, store) {
       const response=await localCall(i.guildId,{op:'ranking',period});
       if(response.error==='disabled')result='Ranking TikTok nie jest udostępniony na tym serwerze.';
       else if(response.error)result='Ranking TikTok jest chwilowo niedostępny.';
-      else result=response.ranking.map((u,j)=>(j+1)+'. '+String(u.name||'Użytkownik').replace(/[*_~`@<>\\]/g,'').slice(0,64)+(u.identity==='nickname'?' (nick)':'')+' • '+(u.messages??u.ranked)+' wiadomości • '+u.lives+' LIVE').join('\n')||'Brak danych rankingu.';
+      else result=response.ranking.map((u,j)=>(j+1)+'. '+String(u.name||'Użytkownik').replace(/[*_~`@<>\\]/g,'').slice(0,64)+(u.identity==='historical'?' (nick historyczny)':u.identity==='nickname'?' (nick)':'')+' • '+(u.messages??u.ranked)+' wiadomości • '+u.lives+' LIVE').join('\n')||'Brak danych rankingu.';
     }else if(action==='konto-tiktok'){
       const requested=i.options.getString('akcja',true);
       const response=await localCall(i.guildId,{op:'account-link',action:requested,user:i.user.id,handle:i.options.getString('konto')});

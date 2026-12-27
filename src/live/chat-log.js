@@ -1,5 +1,5 @@
 import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync, statfsSync, constants, createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, stat, open } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -15,6 +15,66 @@ const handleOf=value=>String(value||'unknown').toLowerCase().replace(/[^a-z0-9_-
 const safeId=value=>typeof value==='string'&&/^\d{1,32}$/.test(value)?value:null;
 const iso=value=>Number.isSafeInteger(value)&&value>0&&value<=8640000000000000?new Date(value).toISOString():null;
 export function redactProof(text){return String(text??'').replace(/(!malina-link\s+)\S+/giu,'$1[ukryto kod]');}
+// Migration reads only exact legacy archive names from the existing private
+// directory. The old writer used UTC dates, profile and a hash of the LIVE ID.
+// Each page ends on a complete source row and is committed with its byte offset.
+export async function legacyInventory(dir,profile){
+  if(!/^[a-z0-9_-]{1,32}$/.test(profile))throw Error('scope');
+  let entries;try{entries=await readdir(dir,{withFileTypes:true});}catch(e){if(e.code==='ENOENT')return [];throw e;}
+  const files=[];
+  for(const entry of entries){
+    if(!entry.isFile()||!oldFile.test(entry.name)||entry.name.split('__')[1]!==profile)continue;
+    const fd=await open(join(dir,entry.name),constants.O_RDONLY|constants.O_NOFOLLOW);
+    try{const x=await fd.stat();if(x.isFile())files.push({name:entry.name,size:x.size,stamp:String(x.dev)+':'+x.ino+':'+x.mtimeMs});}finally{await fd.close();}
+  }
+  return files.sort((a,b)=>a.name.localeCompare(b.name));
+}
+export async function legacyPage(dir,profile,file,offset,cutoff){
+  if(!oldFile.test(file.name)||file.name.split('__')[1]!==profile||!Number.isSafeInteger(offset)||offset<0||offset>file.size)return {changed:true};
+  let fd;
+  try{
+    fd=await open(join(dir,file.name),constants.O_RDONLY|constants.O_NOFOLLOW);
+    const x=await fd.stat();
+    if(!x.isFile()||x.size!==file.size||String(x.dev)+':'+x.ino+':'+x.mtimeMs!==file.stamp||x.size>8*MiB)return {changed:true};
+    const length=Math.min(128*1024,file.size-offset);
+    let data=Buffer.alloc(length),read=await fd.read(data,0,length,offset);
+    data=data.subarray(0,read.bytesRead);
+    if(!data.length)return {offset,rows:[],done:true};
+    // Unusually long rows are still read (the original part limit bounds
+    // memory), rather than dropping a valid archived comment for its length.
+    while(!data.includes(10)&&offset+data.length<file.size){
+      const next=Buffer.alloc(Math.min(128*1024,file.size-offset-data.length));
+      const n=await fd.read(next,0,next.length,offset+data.length);
+      if(!n.bytesRead)break;
+      data=Buffer.concat([data,next.subarray(0,n.bytesRead)]);
+    }
+    const rows=[];let cursor=0;
+    while(cursor<data.length&&rows.length<500){
+      let end=data.indexOf(10,cursor);
+      if(end<0){
+        if(offset+data.length<file.size)break;
+        // The old append-only writer always terminated complete rows.
+        rows.push({invalid:true});cursor=data.length;break;
+      }
+      const buf=data.subarray(cursor,end);cursor=end+1;
+      let row;try{row=JSON.parse(buf.toString('utf8'));}catch{rows.push({invalid:true});continue;}
+      const at=typeof row?.at==='string'?Date.parse(row.at):NaN;
+      const live=typeof row?.live==='string'?row.live:'';
+      const [utcDay,,hash]=file.name.split('__');
+      if(!Number.isSafeInteger(at)||at<=0||at>=cutoff||new Date(at).toISOString().slice(0,10)!==utcDay||
+        row?.profile!==profile||!live||live.length>128||typeof row.text!=='string'||
+        createHash('sha256').update(profile+'\0'+live).digest('hex').slice(0,20)!==hash){rows.push({invalid:true});continue;}
+      const name=typeof row.user==='string'?row.user.normalize('NFC').trim().slice(0,128):'';
+      rows.push({at,live,name});
+    }
+    const end=offset+cursor;
+    const after=await fd.stat();
+    if(after.size!==file.size||String(after.dev)+':'+after.ino+':'+after.mtimeMs!==file.stamp)return {changed:true};
+    return {offset:end,rows,done:end===file.size};
+  }catch(e){if(['ENOENT','ELOOP'].includes(e.code))return {changed:true};throw e;}
+  finally{await fd?.close();}
+}
+export function legacyDiskOK(dir,reserve=512*MiB){try{const d=statfsSync(dir);return d.bavail*d.bsize>=reserve+MiB;}catch(e){return e.code==='ENOENT';}}
 export function chatArchive(dir,{now=Date.now,partBytes=8*MiB,reserveBytes=512*MiB,buffered=false,metricLimit=120,warn=()=>console.warn('Malina LIVE chat archive unavailable')}={}){
   let checked=-Infinity,available=0,retryAt=0,lastWarning=-Infinity,queue=[],queuedBytes=0,due=0;
   let written=0,dropped=0,metricSkipped=0,minute=-1,metricCount=0,scanning=false;

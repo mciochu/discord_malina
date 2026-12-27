@@ -199,3 +199,47 @@ test('versioned archive preserves v1 bytes, redacts link proof, bounds metrics a
  assert.ok(!JSON.stringify(legacy).includes('historic private message'));
  assert.equal(a.legacy('test').records,1);
 });
+
+test('historical import is resumable and counts every safe source row without mixing verified identities',async t=>{
+ const dir=directory(t);const {createHash}=await import('node:crypto');const {store}=await import('../src/live/store.js');
+ const p='test',at=Date.parse('2026-12-27T20:00:00Z'),tracked=at-86400000;
+ let clock=at;const path=join(dir,'live.sqlite');
+ let db=store(path,()=>clock);
+ // Existing stable account and analytical session start must not be changed.
+ clock=tracked;db.analytics.connect(guild,p,'123456789');
+ db.analytics.ingest(guild,p,'123456789',{type:'chat',eventId:'live1',accountId:'123',name:'Same Nick',at:tracked,text:'recorded'});
+ db.analytics.close();clock=at;
+ const archive=(live,ts,items,part=0,profile=p)=>{
+   const date=new Date(ts).toISOString().slice(0,10),hash=createHash('sha256').update(profile+'\0'+live).digest('hex').slice(0,20);
+   const name=join(dir,date+'__'+profile+'__'+hash+'__'+String(part).padStart(4,'0')+'.jsonl');
+   const data=items.map(x=>typeof x==='string'?x:JSON.stringify({at:new Date(x.at??ts).toISOString(),profile,live,user:x.name??'Same Nick',text:x.text??'duplicate exact comment'})).join('\n')+'\n';
+   writeFileSync(name,data);return [name,data];
+ };
+ const old=archive('222222222',tracked-86400000,Array.from({length:501},()=>({})));
+ const before=archive('123456789',tracked-1000,[{}, {name:''}]);
+ const overlap=archive('123456789',tracked,[{}],1);
+ const unknownBefore=archive('unknown',tracked-12*3600000,[{}]);
+ const unknownOverlap=archive('fallback-session',tracked+1000,[{}]);
+ const newNumeric=archive('333333333',tracked+1000,[{name:'Historic only'}]);
+ const invalid=archive('444444444',tracked+1000,['{bad-json']);
+ const other=archive('555555555',tracked-86400000,[{}],0,'other');
+ // First page deliberately stops before all files are complete. Restart the app.
+ await db.analytics.importLegacy(dir,guild,p);
+ assert.equal(db.analytics.importStatus(guild,p).state,'running');
+ assert.equal(db.analytics.importStatus(guild,p).imported,500);
+ db.close();clock+=1000;db=store(path,()=>clock);
+ for(let i=0;i<30&&db.analytics.importStatus(guild,p).state!=='complete';i++){clock+=1000;await db.analytics.importLegacy(dir,guild,p);}
+ const status=db.analytics.importStatus(guild,p);assert.equal(status.state,'complete');
+ assert.equal(status.imported,505);assert.equal(status.overlap,1);assert.equal(status.unresolved,1);assert.equal(status.invalid,1);assert.equal(status.files,7);
+ const board=db.analytics.board(guild,p,'all','ranked'),history=board.entries.find(x=>x.identity==='historical'&&x.name==='Same Nick');
+ const stable=board.entries.find(x=>x.identity==='account'&&x.name==='Same Nick');
+ assert.equal(history.messages,503);assert.equal(history.lives,2);assert.equal(history.url,undefined);assert.equal(stable.messages,1);assert.notEqual(history.profileKey,stable.profileKey);
+ assert.equal(board.quality.historicalMessages,504);assert.equal(board.quality.stableMessages,1);assert.equal(board.quality.unnamedMessages,1);assert.equal(board.quality.knownRecordedMessages,506);
+ assert.equal(db.analytics.view(guild,p).sessions.find(s=>s.started===tracked).messages,3);
+ assert.equal(db.analytics.board(guild,'other').entries.length,0);
+ assert.ok(!JSON.stringify(board).includes('duplicate exact comment'));
+ for(const [name,data] of [old,before,overlap,unknownBefore,unknownOverlap,newNumeric,invalid,other])assert.equal(readFileSync(name,'utf8'),data);
+ db.close();clock+=1000;db=store(path,()=>clock);await db.analytics.importLegacy(dir,guild,p);
+ assert.deepEqual(db.analytics.importStatus(guild,p),status);assert.equal(db.analytics.board(guild,p).quality.knownRecordedMessages,506);
+ db.close();
+});

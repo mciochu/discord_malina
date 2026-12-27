@@ -49,7 +49,7 @@ function viewerName(u){
   const name=safeName(u.name), url=verifiedUrl(u);
   return url?'['+name+']('+url+')':name;
 }
-const nickname=u=>u.identity==='nickname'?' · niezweryfikowany nick':'';
+const nickname=u=>u.identity==='historical'?' · nick historyczny':u.identity==='nickname'?' · niezweryfikowany nick':'';
 const payload=components=>({flags:V2,components,allowedMentions:{parse:[]}});
 function periodActions(prefix,period,metric,mode='view'){
   return actions(...Object.keys(rankPeriod).map(p=>btn(shortPeriods[p],prefix+':'+mode+':'+p+(mode==='view'?':'+metric:''),p===period?1:2)));
@@ -76,7 +76,7 @@ export function rankingCardPayload(board,{session=null}={}){
       const accessory=avatar(u)||(validKey(u.profileKey)?btn('Profil',prefix+':profile:'+board.period+':'+u.profileKey+':'+board.metric):null);
       return container(rankColors[i],accessory?section(body,accessory):text(body));
     }
-    const body='**'+place+'**  ·  '+name+'\n**'+count+'** '+label.unit+trend(u)+(u.identity==='nickname'?' · *nick*':'');
+    const body='**'+place+'**  ·  '+name+'\n**'+count+'** '+label.unit+trend(u)+(u.identity==='historical'?' · *nick historyczny*':u.identity==='nickname'?' · *nick*':'');
     return container(quiet,text(body));
   });
   return payload([header,...rows,rankControls(board,prefix)]);
