@@ -154,7 +154,9 @@ test('operations allows draft-only config when feature disabled, refuses live op
   await run('onboarding',{action:'draft',section:'greeting',value:onboardDefaults().greeting});
   await run('activity',{action:'draft',section:'xp',value:activityDefaults().xp});
   await run('automod',{action:'draft',value:configDefault()});
-  await run('music',{action:'draft',channel,voiceChannel:null,djRole:null});
+  s.put(g,'music','draft',{requestChannel:channel});
+  await assert.rejects(run('music',{action:'draft',channel,voiceChannel:null,djRole:null}),{status:403});
+  assert.deepEqual(s.get(g,'music','draft'),{requestChannel:channel});
   await assert.rejects(run('onboarding',{action:'activate'}),{status:403});
   await assert.rejects(run('automod',{action:'prepare',kind:'mentions'}),{status:403});
   assert.deepEqual(s.settings(g),{});

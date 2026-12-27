@@ -22,8 +22,8 @@ const references = {
     'leases',
   ],
   servertools: [
-    'ManageChannels, ManageRoles, MoveMembers według operacji',
-    'Guilds, GuildVoiceStates',
+    'ManageChannels, ManageRoles według operacji',
+    'Guilds, GuildMembers dla powitań',
     'leases',
   ],
   bulk: ['ManageChannels na wszystkich celach', 'Guilds', 'suite'],
@@ -42,7 +42,6 @@ const references = {
     'commands',
   ],
   automod: ['ManageGuild i zależności wybranej reakcji', 'Guilds', 'replacement'],
-  music: ['Connect, Speak, ViewChannel dla odtwarzacza', 'GuildVoiceStates', 'replacement'],
 };
 export function renderCatalog() {
   const manifest = JSON.parse(readFileSync(new URL('../src/modules/manifest.json', import.meta.url)));

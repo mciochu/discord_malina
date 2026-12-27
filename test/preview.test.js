@@ -58,7 +58,6 @@ test('invalid references, types and out of range values fail closed', () => {
     ['post', { channel: g }],
     ['automation', { start: '2026-02-31 13:15' }],
     ['automation', { retries: 5 }],
-    ['music', { max: '5' }],
     ['poll', { multiple: 1 }],
     ['stream-studio', { handle: 'https://example.test/' }],
     ['gaming', { mods: 'x'.repeat(1400) }],
@@ -129,7 +128,9 @@ test('removed games are not registered or writable, remaining activities are ava
  }
  assert.ok(!catalog.gaming && !catalog.community && catalog.genshin && catalog.activity && catalog.poll && catalog.contest);
  assert.ok(!view.modules.some(m=>m.id==='community'));
- assert.equal(catalog.seasons.section,'Aktywność');
+ assert.ok(!catalog.seasons&&!catalog.music&&!catalog.obs);
+ assert.equal(catalog['activity-logs'].section,'Historia i kopie');
+ assert.equal(catalog['activity-responses'].section,'Interakcje');
  assert.ok(!catalog['stream-studio'].fields.some(f=>f.key==='mode'));
  store.close();
 });
@@ -141,13 +142,26 @@ test('legacy Gaming drafts stay stored but cannot be exposed or edited',t=>{
   drafts(path).close();
   const db=new DatabaseSync(path);
   const old=db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)');
-  for (const id of ['economy','adventures','community','gaming'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
+  for (const id of ['economy','adventures','community','gaming','music','seasons','obs'])old.run(g,id,JSON.stringify({mode:'Bingo',awards:'test'}));
   db.close();
   const saved=drafts(path);
   t.after(()=>saved.close());
   assert.deepEqual(saved.read(g),{});
-  for(const module of ['community','gaming']) assert.throws(()=>saved.save(g,{module,version:3,values:{}}),{status:400});
+  for(const module of ['community','gaming','music','seasons','obs']) assert.throws(()=>saved.save(g,{module,version:3,values:{}}),{status:400});
   const check=new DatabaseSync(path);
-  assert.equal(check.prepare('SELECT count(*) AS n FROM drafts').get().n,4);
+  assert.equal(check.prepare('SELECT count(*) AS n FROM drafts').get().n,7);
   check.close();
+});
+
+test('split activity drafts preserve old fields and inherit only existing values',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-forms-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'drafts.sqlite');drafts(path).close();
+ const db=new DatabaseSync(path);db.prepare('INSERT INTO drafts VALUES (?,?,3,?,1)').run(g,'activity',JSON.stringify({...defaults('activity'),xp:42,raid:27,trigger:'hej',reply:'cześć'}));db.close();
+ const saved=drafts(path);t.after(()=>saved.close());
+ const read=saved.read(g);assert.equal(read.activity.values.xp,42);assert.equal(read['activity-logs'].version,0);assert.equal(read['activity-logs'].values.raid,27);assert.equal(read['activity-responses'].values.reply,'cześć');
+ saved.save(g,{module:'activity',version:3,values:{...read.activity.values,xp:43}},{roles:[],channels:[]});
+ assert.equal(saved.read(g)['activity-logs'].values.raid,27);
+ saved.save(g,{module:'activity-logs',version:0,values:{...read['activity-logs'].values,raid:30}},{roles:[],channels:[]});
+ assert.equal(saved.read(g)['activity-logs'].values.raid,30);assert.equal(saved.read(g)['activity-responses'].values.reply,'cześć');
+ const check=new DatabaseSync(path);assert.equal(JSON.parse(check.prepare('SELECT body FROM drafts WHERE guild=? AND module=?').get(g,'activity').body).raid,27);check.close();
 });

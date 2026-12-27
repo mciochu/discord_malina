@@ -286,8 +286,8 @@ try {
           JSON.stringify(name) +
           ').click()'
       );
-    assert.ok(!nav.some(name => ['Przygody','Tawerna','Skarbiec','Gaming'].includes(name)));
-    assert.ok(nav.length === 23 && nav.includes('Genshin') && nav.includes('Aktywność'), 'Missing navigation ' + errors.join(' '));
+    assert.deepEqual(nav,['Przegląd','Kanały','Role i uprawnienia','Ustawienia','Ogłoszenia i wydarzenia','Historia i kopie','Bezpieczeństwo','Moderacja','Powitania','Aktywność','Interakcje','Genshin','TikTok LIVE']);
+    assert.ok(!nav.some(name=>['Zasoby','Laboratorium','Moduły','Migracja','Uprawnienia','Archiwum','AutoMod','Społeczność','Wydarzenia','Muzyka','Gaming'].includes(name)));
     assert.equal(await run('document.querySelector("nav a.live-link")?.getAttribute("href")'), '/live?guild='+id);
     for (const name of nav) {
       await pick('nav button', name);
@@ -302,7 +302,7 @@ try {
         assert.ok(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'));
         if(name==='TikTok LIVE')assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
       }
-      if (name === 'Moduły') assert.equal(await run('document.querySelectorAll("[role=switch]").length'), 7);
+      if (name === 'Ustawienia') assert.equal(await run('document.querySelectorAll("#module-settings [role=switch]").length'), 7);
       if (name === 'Interakcje') {
         assert.equal(await run('document.querySelectorAll(".nat-map select").length'), 7);
         assert.ok(await run('document.querySelector(".nat-out").innerText.includes("10 godz. 40 min")'));
@@ -427,6 +427,12 @@ try {
             assert.equal(await run('document.querySelector("[data-key=welcome]").value'), 'Cześć {user}');
         }
       }
+    }
+    for(const [old,expected,draft] of [['Laboratorium/templates','Kanały','templates'],['Zasoby/post','Ogłoszenia i wydarzenia','post'],['Uprawnienia/permissions','Role i uprawnienia','permissions'],['Muzyka/music','Ustawienia',null]]){
+      await run('location.hash='+JSON.stringify(old));
+      for(let i=0;i<30;i++){if(await run('document.querySelector("main").dataset.section')===expected)break;await sleep(30);}
+      assert.equal(await run('document.querySelector("main").dataset.section'),expected);
+      if(draft)assert.equal(await run('document.querySelector(".draft").dataset.draft'),draft);
     }
     console.log(label, nav.length, 'sections,', Object.keys(catalog).length, 'drafts');
   }

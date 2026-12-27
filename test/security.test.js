@@ -445,6 +445,7 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  for(const op of ['onboarding','migration-seed','rules','automation','archive','permissions','music','automod','genshin','stream-studio','members','moderation'])assert.equal((await post(op)).status,403,op);
  assert.equal((await post('economy')).status,404);
  assert.equal((await post('toggle',{id:'economy',enabled:true})).status,403);
+ assert.equal((await post('toggle',{id:'music',enabled:true})).status,403);
  assert.equal((await post('toggle',{id:'onboarding',enabled:true})).status,403);
  assert.equal((await post('structure',{action:'drag'})).status,403);
  assert.equal((await post('announcements',{embed:{}})).status,403);
@@ -456,8 +457,9 @@ test('preview API is scoped, versioned, checks revoked membership and only asks 
  const auth=await login();
  const view=(await http(path,auth)).json();
  assert.equal(view.preview,true);
- assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,15);
+ assert.equal(view.modules.filter(m=>m.preview&&!m.enabled).length,14);
  assert.deepEqual(view.drafts.onboarding.values,body.values);
+ assert.ok(!view.modules.some(m=>m.id==='music'));
  oauth.guilds=async()=>[];
  assert.equal((await post('draft',{...body,version:1},auth)).status,403);
  assert.ok(calls.every(r=>['view','guilds'].includes(r.op)));

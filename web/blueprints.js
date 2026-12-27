@@ -28,7 +28,6 @@ const msg = text('message', 'Wiadomość', '', 1800);
 const multi = (key, label, type = 'textChannel') => ({ ...ref(key, label, type), many: true, value: [] });
 const options = (key, label, list) =>
   text(key, label + ' • po jednej pozycji w wierszu', list.join('\n'), 1200);
-const awards = options('awards', 'Nagrody', ['Wyróżnienie w podsumowaniu tygodnia']);
 const dispatch = choice('approval', 'Przegląd treści', ['Wymagaj zatwierdzenia', 'Tylko lista propozycji']);
 export const catalog = {};
 function define(id, section, name, about, fields) {
@@ -36,7 +35,7 @@ function define(id, section, name, about, fields) {
 }
 define(
   'automation',
-  'Laboratorium',
+  'Ogłoszenia i wydarzenia',
   'Harmonogram',
   'Zaplanuj publikację i sprawdź terminy z uwzględnieniem zmiany czasu.',
   [
@@ -48,15 +47,13 @@ define(
     num('retries', 'Próby po potwierdzonym błędzie', 2, 0, 4),
   ]
 );
-define('rules', 'Laboratorium', 'Kreator reguł', 'Zdarzenie, warunek i skutek możesz sprawdzić na próbce.', [
+define('rules', 'Ustawienia', 'Kreator reguł', 'Zdarzenie, warunek i skutek możesz sprawdzić na próbce.', [
   choice('event', 'Zdarzenie', [
     'Nowy członek',
     'Awaria modułu',
     'Start LIVE',
     'Koniec LIVE',
-    'Wydarzenie gry',
     'Zmiana roli',
-    'Zakończenie zadania',
     'Wynik kopii',
     'Dzień tygodnia',
   ]),
@@ -66,8 +63,6 @@ define('rules', 'Laboratorium', 'Kreator reguł', 'Zdarzenie, warunek i skutek m
     'Wiadomość',
     'Powiadom administratora',
     'Zaproponuj rolę',
-    'Nagroda',
-    'Posprzątaj pusty pokój',
   ]),
   ch,
   role,
@@ -76,7 +71,7 @@ define('rules', 'Laboratorium', 'Kreator reguł', 'Zdarzenie, warunek i skutek m
 ]);
 define(
   'bulk',
-  'Laboratorium',
+  'Kanały',
   'Edycja masowa',
   'Porównaj bieżące ustawienia z propozycją dla maksymalnie 20 kanałów.',
   [
@@ -87,7 +82,7 @@ define(
 );
 define(
   'templates',
-  'Laboratorium',
+  'Kanały',
   'Szablony',
   'Ułóż własną strukturę. Istniejące nazwy są oznaczane jako kolizje.',
   [
@@ -97,7 +92,7 @@ define(
 );
 define(
   'archive',
-  'Archiwum',
+  'Historia i kopie',
   'Kopie i odtwarzanie',
   'Eksportuj sam układ kanałów i porównaj go z wcześniejszą kopią.',
   [
@@ -131,7 +126,7 @@ define(
 );
 define(
   'permissions',
-  'Uprawnienia',
+  'Role i uprawnienia',
   'Macierz uprawnień',
   'Sprawdź połączone flagi ról. Brak danych o nadpisaniach jest sygnalizowany.',
   [
@@ -158,14 +153,10 @@ define('members', 'Moderacja', 'Członkowie', 'Przygotuj czasowe przydziały i k
 ]);
 define(
   'servertools',
-  'Społeczność',
-  'Pokoje i zgłoszenia',
-  'Ustaw kanał wejściowy, kategorię pokojów oraz obsługę zgłoszeń.',
+  'Moderacja',
+  'Prywatne zgłoszenia',
+  'Skonfiguruj kategorię i obsługę zgłoszeń. Tymczasowe pokoje nie są obsługiwane.',
   [
-    voice,
-    cat,
-    num('capacity', 'Limit osób w pokoju', 5, 1, 99),
-    num('empty', 'Usuwanie pustego pokoju po minutach', 5, 1, 1440),
     ch,
     ref('tickets', 'Kategoria zgłoszeń', 'category'),
     ref('helper', 'Opiekunowie', 'role'),
@@ -199,27 +190,31 @@ define(
   'activity',
   'Aktywność',
   'Poziomy i aktywność',
-  'Zaplanuj zdobywanie XP, nagrody i rozdzielenie dzienników.',
+  'Zaplanuj XP, nagrody i dobrowolny ranking; logi są w Historii, odpowiedzi w Interakcjach.',
   [
     ch,
     num('xp', 'XP za aktywność', 10, 1, 1000),
     num('cooldown', 'Odstęp w sekundach', 60, 15, 3600),
     num('level', 'Próg nagrody', 5, 1, 1000),
     role,
+    ref('star', 'Wyróżnione posty'),
+    num('stars', 'Próg reakcji', 3, 1, 100),
+  ]
+);
+define('activity-logs','Historia i kopie','Logi zdarzeń i alerty','Wybierz osobne kanały i próg alertu. Zapis to szkic; nie archiwizujemy treści rozmów.',[
     ref('general', 'Logi ogólne'),
     ref('messages', 'Logi wiadomości'),
     ref('members', 'Logi użytkowników'),
     ref('calls', 'Logi głosowe'),
-    ref('star', 'Wyróżnione posty'),
-    num('stars', 'Próg reakcji', 3, 1, 100),
+    num('raid', 'Próg alertu o napływie kont', 10, 2, 500),
+]);
+define('activity-responses','Interakcje','Autoresponder','Zaplanuj dokładną frazę i tekst odpowiedzi. Brain konfiguruje się powyżej.',[
     text('trigger', 'Fraza odpowiedzi'),
     text('reply', 'Treść odpowiedzi', '', 500),
-    num('raid', 'Próg alertu o napływie kont', 10, 2, 500),
-  ]
-);
+]);
 define(
   'automod',
-  'AutoMod',
+  'Moderacja',
   'Ochrona czatu',
   'Reguły możesz przetestować na próbce. Istniejące filtry Discorda pozostają bez zmian.',
   [
@@ -272,21 +267,8 @@ define(
     dispatch,
   ]
 );
-define(
-  'music',
-  'Muzyka',
-  'Muzyka i Last.fm',
-  'Wybierz kanały i rolę DJ. Nie podawaj tu żadnych kluczy API.',
-  [
-    ch,
-    voice,
-    ref('dj', 'Rola DJ', 'role'),
-    choice('period', 'Okres rankingu', ['7 dni', 'Miesiąc', '3 miesiące', '6 miesięcy', 'Rok', 'Całość']),
-    num('max', 'Długość kolejki', 20, 1, 100),
-    options('tracks', 'Lista utworów z lokalnej biblioteki', []),
-  ]
-);
-define('poll', 'Wydarzenia', 'Ankiety', 'Przygotuj natywną ankietę i sprawdź opcje.', [
+
+define('poll', 'Ogłoszenia i wydarzenia', 'Ankiety', 'Przygotuj natywną ankietę i sprawdź opcje.', [
   ch,
   text('question', 'Pytanie', 'W co gramy?', 250),
   options('choices', 'Odpowiedzi', ['Gra A', 'Gra B']),
@@ -295,7 +277,7 @@ define('poll', 'Wydarzenia', 'Ankiety', 'Przygotuj natywną ankietę i sprawdź 
 ]);
 define(
   'event',
-  'Wydarzenia',
+  'Ogłoszenia i wydarzenia',
   'Wydarzenia',
   'Zaplanuj wydarzenie z zapisami i przypomnieniami dla chętnych.',
   [
@@ -309,7 +291,7 @@ define(
     msg,
   ]
 );
-define('contest', 'Wydarzenia', 'Konkurs', 'Zaprojektuj losowanie lub konkurs z rundą głosowania.', [
+define('contest', 'Ogłoszenia i wydarzenia', 'Konkurs', 'Zaprojektuj losowanie lub konkurs z rundą głosowania.', [
   ch,
   text('prize', 'Nagroda'),
   role,
@@ -320,7 +302,7 @@ define('contest', 'Wydarzenia', 'Konkurs', 'Zaprojektuj losowanie lub konkurs z 
 ]);
 define(
   'emoji',
-  'Zasoby',
+  'Ustawienia',
   'Emoji',
   'Sprawdź nazwę i plik lokalnie przed importem. Plik nie opuszcza urządzenia.',
   [
@@ -329,7 +311,7 @@ define(
     choice('plan', 'Plan', ['Import', 'Zmiana nazwy', 'Usunięcie']),
   ]
 );
-define('post', 'Zasoby', 'Szablon ogłoszenia', 'Podgląd wiadomości i embeda. Wysyłka jest niedostępna.', [
+define('post', 'Ogłoszenia i wydarzenia', 'Szablon ogłoszenia', 'Podgląd wiadomości i embeda. Wysyłka jest niedostępna.', [
   ch,
   text('name', 'Nazwa szablonu'),
   text('title', 'Tytuł', '', 256),
@@ -339,7 +321,7 @@ define('post', 'Zasoby', 'Szablon ogłoszenia', 'Podgląd wiadomości i embeda. 
   start,
   zone,
 ]);
-define('layout', 'Zasoby', 'Plan struktury', 'Szkic zmian kanału lub roli bez modyfikacji Discorda.', [
+define('layout', 'Kanały', 'Plan struktury', 'Szkic zmian kanału lub roli bez modyfikacji Discorda.', [
   ref('target', 'Kanał', 'any'),
   role,
   cat,
@@ -349,7 +331,7 @@ define('layout', 'Zasoby', 'Plan struktury', 'Szkic zmian kanału lub roli bez m
 ]);
 define(
   'migration',
-  'Migracja',
+  'Ustawienia',
   'Przenoszenie funkcji',
   'Wybierz powiązania do ręcznej weryfikacji. Odczyt ról nie potwierdza użycia komend.',
   [
@@ -364,7 +346,7 @@ define(
 );
 define(
   'gpolicy',
-  'Zasoby',
+  'Ustawienia',
   'Ustawienia społeczności',
   'Zaplanuj konfigurację serwera. Dostępność zależy od funkcji włączonych w Discordzie.',
   [
@@ -382,7 +364,7 @@ define(
 );
 define(
   'discussion',
-  'Zasoby',
+  'Kanały',
   'Forum i wątki',
   'Zbuduj propozycję forum, sceny lub wątku. Zachowujemy istniejące uprawnienia.',
   [
@@ -399,7 +381,7 @@ define(
 );
 define(
   'rankplan',
-  'Zasoby',
+  'Role i uprawnienia',
   'Hierarchia ról',
   'Przygotuj zmianę kolejności, właściwości lub analizę usunięcia. Chronione role są oznaczone.',
   [
@@ -413,7 +395,7 @@ define(
 );
 define(
   'calendar',
-  'Wydarzenia',
+  'Ogłoszenia i wydarzenia',
   'Plan tygodnia',
   'Wybierz po jednej aktywności dziennie. Puste pole pomija wybrany dzień.',
   [
@@ -491,29 +473,8 @@ define(
     num('expires', 'Ważność w minutach', 60, 5, 1440),
   ]
 );
-define('seasons', 'Aktywność', 'Sezon i zadania', 'Ustal cele, okres rankingu i zasady zgłoszeń.', [
-  text('name', 'Nazwa sezonu', 'Szlak wędrowców'),
-  start,
-  zone,
-  days,
-  options('quests', 'Zadania', ['Pomóż w drużynie', 'Weź udział w wydarzeniu']),
-  num('points', 'Punkty za zadanie', 10, 1, 100),
-  awards,
-  flag('ranking', 'Dopuść dobrowolny ranking'),
-]);
-define(
-  'obs',
-  'TikTok LIVE',
-  'Nakładka OBS',
-  'Ułóż lokalny widok transmisji do przechwycenia jako okno. Nie udostępnia sesji ani publicznego adresu.',
-  [
-    text('name', 'Nagłówek', 'Cel społeczności'),
-    text('challenge', 'Wyzwanie', 'Wybór widzów'),
-    num('goal', 'Cel polubień', 500, 1, 100000000),
-    choice('palette', 'Motyw', ['Karmazynowy', 'Jasny', 'Grafitowy']),
-    flag('showVotes', 'Pokaż głosy'),
-  ]
-);
+
+
 export const accepts = (type, c) =>
   type === 'any' ||
   (type === 'voice' && c.type === 'GuildVoice') ||

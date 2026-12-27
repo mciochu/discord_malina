@@ -303,20 +303,20 @@ export function report(id, v, s) {
             (chan(v[k])?.name || 'bez kanału')
         ),
       ];
-    case 'music':
-      return [v.period + ' • kolejka ' + lines(v.tracks).length + ' / ' + v.max, ...lines(v.tracks)];
     case 'automod':
       return [lines(v.keywords).length + ' reguł słownych • ' + v.action];
     case 'activity':
-      return [v.xp + ' XP co ' + v.cooldown + ' s • nagroda od poziomu ' + v.level, v.reply, ...warnings];
+      return [v.xp + ' XP co ' + v.cooldown + ' s • nagroda od poziomu ' + v.level, ...warnings];
+    case 'activity-logs':
+      return ['Alert przy '+v.raid+' dołączeniach',...['general','messages','members','calls'].map(k=>chan(v[k])?.name||'bez kanału')];
+    case 'activity-responses':
+      return [v.trigger||'Brak frazy',v.reply||'Brak odpowiedzi'];
     case 'moderation':
       return [v.action + ' • próg ' + v.count, v.reason, ...warnings];
     case 'members':
       return [v.operation + ' • ' + v.days + ' dni', ...warnings];
     case 'servertools':
       return [
-        'Limit pokoju: ' + v.capacity,
-        'Po opróżnieniu: ' + v.empty + ' min',
         'Zgłoszenia • ' + v.claim,
         ...risk(role(v.helper)),
       ];
@@ -420,16 +420,6 @@ export function report(id, v, s) {
         'Poziom świata ' + v.world + ' • ważność ' + v.expires + ' min',
         v.goal,
       ];
-    case 'seasons':
-      return [
-        v.name + ' • ' + v.days + ' dni',
-        ...date,
-        ...lines(v.quests).map((q) => q + ' • ' + v.points + ' pkt'),
-        ...lines(v.awards),
-      ];
-    case 'obs':
-      return [v.name + ' • cel ' + v.goal, v.challenge, v.palette];
-
     case 'layout':
       return [
         v.plan +

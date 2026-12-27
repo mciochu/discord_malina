@@ -1,8 +1,6 @@
 import {commandScope,registerEnabled} from './command-scope.js';
 import {finishContests} from './contest.js';
 import {memberRolesChanged} from './leases.js';
-import {registerAudio,handleAudio,audioTick,shutdownAudio} from './audio.js';
-import {registerMusic,handleMusic} from './music.js';
 import {onMessage,onStar,logEvent,registerActivity,handleActivity} from './activity.js';
 import {memberEvent,handleOnboarding,screeningComplete,handleVerificationReaction} from './onboarding.js';
 import { Client, Events, GatewayIntentBits, Partials, MessageFlags, PermissionFlagsBits } from 'discord.js';
@@ -13,7 +11,7 @@ import { ModuleHost } from './module-host.js';
 import { openStore } from './store.js';
 import { Expiring } from './policy.js';
 import { administrator, operations } from './operations.js';
-import {registerServerTools,handleServerTools,voiceRoom,cleanupRooms,welcomeMember} from './servertools.js';
+import {registerServerTools,handleServerTools,welcomeMember} from './servertools.js';
 import {runRules,riskIncreased} from './rules-engine.js';
 import {exportBackup} from './backup-export.js';
 import { scheduler } from './scheduler.js';
@@ -36,7 +34,6 @@ async function stop(code) {
   if (stopping) return;
   stopping = true;
   timers.forEach(clearInterval);
-  shutdownAudio();
   server?.close();
   await client.destroy();
   store.close();
@@ -54,7 +51,7 @@ async function register(guild) {
     await commandsByGuild.sync(guild,client.user.id,host.preview,command,async commands=>{
     await registerEnabled(host,guild,commands,[
       ['genshin',registerGenshin],['stream-studio',registerStream],
-      ['activity',registerActivity],['music',registerMusic],['music',registerAudio],
+      ['activity',registerActivity],
       ['servertools',registerServerTools]
     ]);
     });
@@ -64,11 +61,7 @@ async function register(guild) {
 }
 if(!host.preview){
 client.on(Events.VoiceStateUpdate,(old,state)=>{
-  if(state.channelId&&old.channelId!==state.channelId){
-    const room=store.get(state.guild.id,'rooms',state.channelId);
-    if(room?.emptySince)store.put(state.guild.id,'rooms',state.channelId,{...room,emptySince:null});
-  }
-  if(old.channelId!==state.channelId){voiceRoom(state,host,store).catch(()=>console.error('Voice room creation failed'));if(!state.member?.user.bot)logEvent(state.guild,host,store,'voice',Date.now(),{member:state.id,from:old.channelId,to:state.channelId}).catch(()=>{});}
+  if(old.channelId!==state.channelId&&!state.member?.user.bot)logEvent(state.guild,host,store,'voice',Date.now(),{member:state.id,from:old.channelId,to:state.channelId}).catch(()=>{});
 });
 client.on(Events.GuildMemberAdd,m=>{
   logEvent(m.guild,host,store,'join',Date.now(),{member:m.id}).catch(()=>{});
@@ -97,8 +90,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if(interaction.applicationId!==client.user.id)return;
   if(!host.preview){
   if(await handleOnboarding(interaction,host,store))return;
-  if(interaction.isChatInputCommand()&&interaction.commandName==='odtwarzacz'&&interaction.inCachedGuild()){await handleAudio(interaction,host,store);return;}
-  if(interaction.isChatInputCommand()&&interaction.commandName==='muzyka'&&interaction.inCachedGuild()){await handleMusic(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='poziomy'&&interaction.inCachedGuild()){await handleActivity(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='stream'&&interaction.inCachedGuild()){await handleStream(interaction,host,store);return;}
   if(interaction.isChatInputCommand()&&interaction.commandName==='genshin'&&interaction.inCachedGuild()){await handleGenshin(interaction,host,store);return;}
@@ -172,9 +163,7 @@ client.once(Events.ClientReady, async (ready) => {
     const runJobs=scheduler(client,host,store,dispatch);
     if(!host.preview)timers.push(
       setInterval(()=>finishContests(client,host,store).catch(()=>console.error('Contest cleanup failed')),60000),
-      setInterval(()=>audioTick(client,host,store),30000),
       setInterval(()=>runJobs().catch(()=>console.error('Scheduler failed')),10000),
-      setInterval(()=>cleanupRooms(client,host,store).catch(()=>console.error('Room cleanup failed')),60000),
       setInterval(()=>{for(const id of client.guilds.cache.keys())runRules(client,host,store,id,'weekly').catch(()=>console.error('Weekly rule failed'));},15000),
     );
     timers.push(

@@ -5,8 +5,8 @@ const bots=[
   ['carl-bot','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','powitania, AutoMod','Przycisk i reakcja, własne panele; stan weryfikacji i role trzeba przetestować.'],
   ['Dyno','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','moderacja, aktywność, AutoMod','Rozdzielne logi i moderacja, własne reguły; zachowujemy istniejący natywny AutoMod.'],
   ['Mimu','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','powitania','Powitania z grafiką i własne wiadomości.'],
-  ['.fmbot','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Last.fm: publiczne statystyki. Klucz API i test wymagane.'],
-  ['Musico','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Odtwarzacz lokalnej biblioteki Ogg Opus; brak odtwarzania z platform streamingowych.']
+  ['.fmbot','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Poza aktualnym zakresem Maliny. Istniejąca integracja pozostaje bez zmian.'],
+  ['Musico','Rola o nazwie integracji. Konfiguracja wymaga potwierdzenia.','muzyka','Poza aktualnym zakresem lokalnego odtwarzania; Song Request jest osobnym modułem.']
 ];
 const find=(channels,term)=>channels.find(c=>['GuildText','GuildAnnouncement','GuildNews'].includes(c.type)&&c.name.toLowerCase().includes(term));
 export function migrationPlan(inv){
@@ -27,7 +27,7 @@ export function migrationPlan(inv){
 export function seedDrafts(store,g,inv){
   const plan=migrationPlan(inv);
   if(!plan)return false;
-  const p=plan.targets,o=onboardingDraft(store,g),a=activityDraft(store,g),music=store.get(g,'music','draft')||{};
+  const p=plan.targets,o=onboardingDraft(store,g),a=activityDraft(store,g);
   // Fill missing channel assignments only; preserve existing drafts and never activate them.
   o.greeting.channel||=p.lobby;o.farewell.channel||=p.lobby;o.boost.channel||=p.boosts;o.verify.channel||=p.weryfikacja;o.roles.channel||=p['auto-role'];
   if(!o.verify.role)o.verify.role=plan.suggested.verified;
@@ -35,7 +35,6 @@ export function seedDrafts(store,g,inv){
   if(!o.joinRole)o.joinRole=plan.suggested.starter;
   if(!store.get(g,'onboarding','draft')?.verify){o.verify.method='reaction';o.verify.emoji=plan.suggested.emoji;}
   a.xp.channel||=p['level-up'];a.logs.channel||=p['logi-ogólne'];a.logs.messageChannel||=p['logi-wiadomości'];a.logs.voiceChannel||=p['logi-głosowe'];a.logs.memberChannel||=p['logi-użytkownicy'];
-  music.requestChannel||=p.muzyka;
-  store.put(g,'onboarding','draft',o);store.put(g,'activity','draft',a);store.put(g,'music','draft',music);
+  store.put(g,'onboarding','draft',o);store.put(g,'activity','draft',a);
   return true;
 }

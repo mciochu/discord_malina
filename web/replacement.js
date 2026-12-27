@@ -44,7 +44,7 @@ export function onboardingView(ctx){
       live&&data.active?button('Opublikuj aktywny panel',()=>{if(confirm('Wysłać panel wyboru ról na Discord?'))return save('onboarding',{action:'publish',kind:'roles'},'Opublikowano.');}):null)
   );
 }
-export function activityView(ctx){
+export function activityView(ctx,part='xp'){
   const {el,box,block,row,title,note,field,button,pill,server,active,save,navigate}=ctx;
   const data=server.suite?.activity;
   if(!data||!server.inventory)return box(note('Włącz przegląd serwera.'));
@@ -70,22 +70,22 @@ export function activityView(ctx){
   const gc=channel(d.giveaways.channel),prize=input('','text',{maxLength:100}),ends=input('','datetime-local'),winners=input(1,'number',{min:1,max:10});
   const live=active('activity');
   const details=(label,content)=>{const e=el('details','create-panel',el('summary','',label),content);return e;};
-  return block(box(title('Poziomy i aktywność'),pill(data.active?'Aktywne':'Tryb szkicu',!!data.active),note('Naliczanie XP używa wyłącznie ID, czasu i kanału — bez archiwizowania treści wiadomości. Użytkownik może usunąć XP i wyłączyć naliczanie.'),
+  return block(part==='xp'?box(title('Poziomy i aktywność'),pill(data.active?'Aktywne':'Tryb szkicu',!!data.active),note('Naliczanie XP używa wyłącznie ID, czasu i kanału — bez archiwizowania treści wiadomości. Użytkownik może usunąć XP i wyłączyć naliczanie.'),
     note(data.messageEvents?'Zdarzenia wiadomości dostępne.':'Zdarzenia wiadomości wymagają MALINA_ENABLE_MESSAGE_EVENTS=1. Autoresponder wymaga również Message Content Intent.'),
-    live?row(button('Aktywuj szkic',()=>{if(confirm('Aktywować funkcje aktywności?'))return save('activity',{action:'activate'},'Aktywowano.');}),data.active?button('Wyłącz konfigurację',()=>save('activity',{action:'deactivate'},'Wyłączono.')):null):button('Moduły',()=>navigate('Moduły'))),
-    box(title('Poziomy i XP'),field('Naliczaj XP',xe),field('Kanał level-up',xc),suggest(xc,'level-up'),field('XP za aktywność',amount),field('Cooldown (sekundy)',cool),
+    live?row(button('Aktywuj szkic',()=>{if(confirm('Aktywować funkcje aktywności?'))return save('activity',{action:'activate'},'Aktywowano.');}),data.active?button('Wyłącz konfigurację',()=>save('activity',{action:'deactivate'},'Wyłączono.')):null):button('Moduły',()=>navigate('Moduły'))):null,
+    part==='xp'?box(title('Poziomy i XP'),field('Naliczaj XP',xe),field('Kanał level-up',xc),suggest(xc,'level-up'),field('XP za aktywność',amount),field('Cooldown (sekundy)',cool),
       details('Wykluczone kanały',block(...ignore.map(([c,x])=>field(c.name,x)))),details('Nagrody za poziomy (0 = brak)',block(...rewards.map(([r,x])=>field(r.name,x)))),
-      button('Zapisz szkic',()=>saveDraft('xp',{enabled:xe.checked,channel:xc.value||null,amount:Number(amount.value),cooldown:Number(cool.value),ignore:ignore.filter(([,x])=>x.checked).map(([c])=>c.id),rewards:rewards.filter(([,x])=>Number(x.value)>0).map(([r,x])=>({role:r.id,level:Number(x.value)}))}),'primary')),
-    box(title('Logi i wykrywanie raidów'),field('Logi ogólne',lc),suggest(lc,'logi-ogólne'),field('Logi wiadomości',lmsg),suggest(lmsg,'logi-wiadomości'),field('Logi głosowe',lvoice),suggest(lvoice,'logi-głosowe'),field('Logi użytkowników',lmember),suggest(lmember,'logi-użytkownicy'),note('Kanał musi być niewidoczny dla @everyone. Rejestrujemy rodzaj zdarzenia i niezbędne identyfikatory, bez treści rozmów i nazw prywatnych kanałów.'),...checkEvents.map(([,label,x])=>field(label,x)),field('Próg dołączeń',count),field('Okno czasu (s)',seconds),
-      button('Zapisz szkic',()=>saveDraft('logs',{channel:lc.value||null,messageChannel:lmsg.value||null,voiceChannel:lvoice.value||null,memberChannel:lmember.value||null,events:checkEvents.filter(([, ,x])=>x.checked).map(([k])=>k),raidCount:Number(count.value),raidSeconds:Number(seconds.value)}),'primary')),
-    box(title('Autoresponder i tagi'),field('Włącz odpowiedzi',re),note('Tylko dokładna fraza, bez skryptów i bez pingowania. Nie zapisujemy treści odebranych wiadomości.'),responseRows,button('Dodaj odpowiedź',()=>addResponse()),
-      button('Zapisz szkic',()=>saveDraft('responses',{enabled:re.checked,items:res.map(x=>({trigger:x.t.value,reply:x.reply.value,channel:x.c.value||null}))}),'primary')),
-    box(title('Starboard'),field('Kanał wyróżnień',sc),field('Liczba gwiazdek ⭐',threshold),note('Tylko wybrane publiczne kanały; publikowany jest link, nie kopia rozmowy.'),
-      details('Kanały źródłowe',block(...sources.map(([c,x])=>field(c.name,x)))),button('Zapisz szkic',()=>saveDraft('star',{channel:sc.value||null,sources:sources.filter(([,x])=>x.checked).map(([c])=>c.id),threshold:Number(threshold.value)}),'primary')),
-    box(title('Konkursy'),field('Kanał konkursów',gc),button('Zapisz szkic',()=>saveDraft('giveaways',{channel:gc.value||null}),'primary'),
+      button('Zapisz szkic',()=>saveDraft('xp',{enabled:xe.checked,channel:xc.value||null,amount:Number(amount.value),cooldown:Number(cool.value),ignore:ignore.filter(([,x])=>x.checked).map(([c])=>c.id),rewards:rewards.filter(([,x])=>Number(x.value)>0).map(([r,x])=>({role:r.id,level:Number(x.value)}))}),'primary')):null,
+    part==='logs'?box(title('Logi i wykrywanie raidów'),field('Logi ogólne',lc),suggest(lc,'logi-ogólne'),field('Logi wiadomości',lmsg),suggest(lmsg,'logi-wiadomości'),field('Logi głosowe',lvoice),suggest(lvoice,'logi-głosowe'),field('Logi użytkowników',lmember),suggest(lmember,'logi-użytkownicy'),note('Kanał musi być niewidoczny dla @everyone. Rejestrujemy rodzaj zdarzenia i niezbędne identyfikatory, bez treści rozmów i nazw prywatnych kanałów.'),...checkEvents.map(([,label,x])=>field(label,x)),field('Próg dołączeń',count),field('Okno czasu (s)',seconds),
+      button('Zapisz szkic',()=>saveDraft('logs',{channel:lc.value||null,messageChannel:lmsg.value||null,voiceChannel:lvoice.value||null,memberChannel:lmember.value||null,events:checkEvents.filter(([, ,x])=>x.checked).map(([k])=>k),raidCount:Number(count.value),raidSeconds:Number(seconds.value)}),'primary')):null,
+    part==='responses'?box(title('Autoresponder i tagi'),field('Włącz odpowiedzi',re),note('Tylko dokładna fraza, bez skryptów i bez pingowania. Nie zapisujemy treści odebranych wiadomości.'),responseRows,button('Dodaj odpowiedź',()=>addResponse()),
+      button('Zapisz szkic',()=>saveDraft('responses',{enabled:re.checked,items:res.map(x=>({trigger:x.t.value,reply:x.reply.value,channel:x.c.value||null}))}),'primary')):null,
+    part==='xp'?box(title('Starboard'),field('Kanał wyróżnień',sc),field('Liczba gwiazdek ⭐',threshold),note('Tylko wybrane publiczne kanały; publikowany jest link, nie kopia rozmowy.'),
+      details('Kanały źródłowe',block(...sources.map(([c,x])=>field(c.name,x)))),button('Zapisz szkic',()=>saveDraft('star',{channel:sc.value||null,sources:sources.filter(([,x])=>x.checked).map(([c])=>c.id),threshold:Number(threshold.value)}),'primary')):null,
+    part==='giveaways'?box(title('Konkursy'),field('Kanał konkursów',gc),button('Zapisz szkic',()=>saveDraft('giveaways',{channel:gc.value||null}),'primary'),
       live&&data.active?block(field('Nagroda (bez opłat za udział)',prize),field('Termin',ends),field('Liczba zwycięzców',winners),button('Ogłoś konkurs',()=>{if(confirm('Opublikować konkurs?'))return save('activity',{action:'giveaway',prize:prize.value,ends:new Date(ends.value).getTime(),winners:Number(winners.value)},'Ogłoszono.');}),
-      ...data.giveaways.map(x=>row(block(el('strong','',x.prize),note(x.key+' • '+x.participants+' uczestników • '+new Date(x.ends).toLocaleString('pl-PL'))),x.state==='open'&&x.ends<=Date.now()?button('Losuj',()=>{if(confirm('Wylosować zwycięzców?'))return save('activity',{action:'draw',id:x.key},'Zakończono konkurs.');}):pill(x.state==='open'?'Otwarty':'Zamknięty',x.state==='closed')))):null),
-    box(title('Komendy'),note('/poziomy poziom, ranking, ranking-tak, ranking-nie, usun, wlacz, konkursy, dolacz, wycofaj.'))
+      ...data.giveaways.map(x=>row(block(el('strong','',x.prize),note(x.key+' • '+x.participants+' uczestników • '+new Date(x.ends).toLocaleString('pl-PL'))),x.state==='open'&&x.ends<=Date.now()?button('Losuj',()=>{if(confirm('Wylosować zwycięzców?'))return save('activity',{action:'draw',id:x.key},'Zakończono konkurs.');}):pill(x.state==='open'?'Otwarty':'Zamknięty',x.state==='closed')))):null):null,
+    part==='xp'?box(title('Komendy'),note('/poziomy poziom, ranking, ranking-tak, ranking-nie, usun, wlacz, konkursy, dolacz, wycofaj.')):null
   );
 }
 export function automodView(ctx){
@@ -107,26 +107,6 @@ export function automodView(ctx){
       row(button('Przygotuj wyłączoną',()=>{if(confirm('Utworzyć lub zaktualizować wyłączoną regułę?'))return save('automod',{action:'prepare',kind},'Przygotowano.');}),data.rules[kind]?button('Włącz',()=>{if(confirm('Włączyć regułę blokowania/alertów?'))return save('automod',{action:'enable',kind},'Włączono.');}):null,data.rules[kind]?button('Wyłącz',()=>{if(confirm('Wyłączyć regułę Discorda?'))return save('automod',{action:'disable',kind},'Wyłączono.');}):null)))):note('Włącz moduł AutoMod dopiero podczas migracji.')
   );
 }
-export function musicView(ctx){
-  const {el,box,block,row,title,note,field,button,server,active,save}=ctx;
-  if(!server.inventory||!server.suite?.music)return box(note('Włącz przegląd.'));
-  const d=server.suite.music,channels=server.inventory.channels.filter(c=>c.view&&textKinds.includes(c.type));
-  const ch=select([['','Nie wybrano'],...channels.map(c=>[c.id,c.name])],d.draft.requestChannel||'');
-  const voice=select([['','Wyłączony'],...server.inventory.channels.filter(c=>c.type==='GuildVoice'&&c.view).map(c=>[c.id,c.name])],d.draft.voiceChannel||'');
-  const dj=select([['','Tylko administratorzy'],...server.inventory.roles.filter(r=>r.id!==server.id&&!r.managed).map(r=>[r.id,r.name])],d.draft.djRole||'');
-  const suggested=channels.find(c=>c.name.toLowerCase().includes('muzyka'));
-  return block(box(title('Last.fm i muzyka'),note(d.lastfm?'Klucz Last.fm skonfigurowany.':'Wymaga klucza API Last.fm w prywatnej konfiguracji bota. Klucz nie jest widoczny w panelu.'),
-    note('Publiczne statystyki ostatnich odsłuchań, najczęściej słuchanych artystów, utworów i albumów. Bez haseł i bez synchronizacji prywatnej historii.'),
-    note('/muzyka konto, teraz, ostatnie, artysci, utwory, albumy, usun.')),
-    box(title('Kolejka propozycji'),field('Kanał muzyki',ch),suggested?button('Użyj: '+suggested.name,()=>{ch.value=suggested.id;},'ghost'):null,
-    field('Kanał głosowy odtwarzacza',voice),field('Rola DJ',dj),button('Zapisz szkic',()=>save('music',{action:'draft',channel:ch.value||null,voiceChannel:voice.value||null,djRole:dj.value||null},'Zapisano szkic.'),'primary'),
-    active('music')?button('Aktywuj szkic',()=>{if(confirm('Aktywować konfigurację?'))return save('music',{action:'activate'},'Zapisano.');}):null,
-    note('Gracze dodają linki komendą /muzyka dodaj. Linki są propozycjami, nie źródłami audio.'),
-    ...d.queue.map(x=>row(block(el('strong','',x.label),note(x.url)),active('music')?button('Usuń',()=>save('music',{action:'remove',id:x.id},'Usunięto.')):null)),
-    !d.queue.length?note('Brak propozycji.'):null),
-    box(title('Odtwarzacz głosowy'),note(d.audioConfigured?'Biblioteka audio skonfigurowana.':'Wymaga katalogu MALINA_AUDIO_DIR z legalnie udostępnionymi plikami Ogg Opus.'),note('/odtwarzacz biblioteka, graj, kolejka, pauza, wznow, pomin, stop. Bez nagrywania głosu.'),note(d.audio?'Stan: '+d.audio.status+' • '+(d.audio.current||'—')+' • '+d.audio.queue.length+' w kolejce':'Odtwarzacz nieaktywny.')));
-}
-
 export function migrationView(ctx){
   const {el,box,block,row,title,note,button,server,save,navigate}=ctx;
   const m=server.suite?.migration;if(!m)return box(note('Włącz przegląd serwera.'));
@@ -135,6 +115,6 @@ export function migrationView(ctx){
     box(title('Boty do zastąpienia'),...m.bots.map(b=>box(title(b.bot),note(b.evidence),note('Moduły: '+b.modules),note(b.remaining)))),
     box(title('Istniejące kanały'),...Object.entries(m.targets).map(([k,id])=>row(el('strong','',k),note(names.get(id)||'Nie znaleziono')))),
     box(title('Blokery przed przełączeniem'),...m.blockers.map(x=>note('⚠ '+x)),note('Nie przesuwamy roli Maliny ani nie zmieniamy ról członków automatycznie.')),
-    box(title('Konfiguracja'),row(button('Powitania',()=>navigate('Powitania')),button('Aktywność',()=>navigate('Aktywność')),button('Muzyka',()=>navigate('Muzyka'))))
+    box(title('Konfiguracja'),row(button('Powitania',()=>navigate('Powitania')),button('Aktywność',()=>navigate('Aktywność'))))
   );
 }
