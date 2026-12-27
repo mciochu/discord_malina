@@ -48,7 +48,7 @@ function bridge(core, path, gid) {
       check(req.method === 'POST' && req.url === '/discord');
       const { guild, b } = await readBody(req, 4096);
       check(snowflake(guild));
-      const out = b.op === 'config' ? core.discordConfig(guild) : await core.discord(guild, b);
+      const out = b.op === 'config' ? core.discordConfig(guild) : b.op === 'ranking' ? core.discordRanking(guild,b.period) : b.op === 'account-link' ? core.discordAccountLink(guild,b) : await core.discord(guild, b);
       res.end(JSON.stringify(out));
     } catch (e) {
       res.end(JSON.stringify({ error: e.live || 'busy' }));

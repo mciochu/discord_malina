@@ -929,6 +929,19 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   const first = await init(owner);
   assert.equal(first.body.mode, 'owner');
   const room = first.body.id;
+  const integration='/api/guilds/'+guild+'/tiktok-integration';
+  assert.equal((await call(integration,{action:'view'})).status,401);
+  assert.equal((await call(integration,{action:'view'},mod)).status,403);
+  assert.equal((await call(integration,{action:'view'},viewer)).status,403);
+  assert.equal((await call(integration,{action:'view'},{...owner,'x-csrf-token':'invalid'})).status,403);
+  const integrationView=await call(integration,{action:'view'},owner);
+  assert.equal(integrationView.status,200);
+  assert.equal(integrationView.body.rankDiscord,false);
+  assert.equal(integrationView.body.linkDiscord,false);
+  assert.ok(!Object.hasOwn(integrationView.body,'key'));
+  assert.equal((await call(integration,{action:'settings',version:-1,config:{autoChat:false}},owner)).status,409);
+  assert.equal((await call(integration,{action:'settings',version:integrationView.body.version,config:{tiktok:true}},owner)).status,400);
+
   const run = (creds, op, args = {}) => call(path, { op, guild, room, ...args }, creds);
   const state = (creds) => run(creds, 'stream');
   const config = (await state(owner)).body;

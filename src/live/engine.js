@@ -119,7 +119,7 @@ export function engine({
   chatLogDir,
   canRequestLong = async () => false,
 } = {}) {
-  const db = store(path),
+  const db = store(path, now),
     rooms = db.rooms,
     rt = new Map(),
     limits = new Expiring(5000),
@@ -554,6 +554,11 @@ export function engine({
     if (e.type === 'roomUser') {
       d.viewers = e.viewers;
       d.metrics = true;
+      if (!d.analyticsViewerAt || now()-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak||0)) {
+        d.analyticsViewerAt=now();
+        d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
+        db.analytics.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
+      }
       return;
     }
     const id = e.type + ':' + e.eventId;
@@ -563,6 +568,8 @@ export function engine({
     if (Object.hasOwn(r.stats, e.type)) r.stats[e.type]++;
     d.flush = true;
     d.metrics = true;
+    if(r.config.linkDiscord&&d.broadcast)db.analytics.observeProof(r.guild,r.config.profile,e);
+    db.analytics.ingest(r.guild,r.config.profile,d.broadcast,e);
     if (e.type !== 'chat') return;
     archive?.write({
       profile: r.config.profile,
@@ -683,6 +690,7 @@ export function engine({
       d.checkedAt = now();
       if (terminal) {
         if (connectedAt && now() - connectedAt >= 300000) d.failures = 0;
+        if (s.state === 'ended' || s.state === 'offline') db.analytics.end(r.guild,r.config.profile,d.broadcast||r.lastBroadcast);
         d.session = null;
         const stop = d.stop;
         d.stop = null;
@@ -697,6 +705,8 @@ export function engine({
       } else if (s.state === 'connected') {
         d.connectedAt = now();
         d.retryAt = 0;
+        d.analyticsPeak=0;
+        db.analytics.connect(r.guild,r.config.profile,s.broadcast);
         // Automatic connection is intentionally silent even on a new broadcast.
         if (s.broadcast && r.lastBroadcast !== s.broadcast) {
           commit(r, () => {
@@ -1011,6 +1021,7 @@ export function engine({
     }
   }
   function pulse() {
+    db.analytics.maintain();
     archive?.maintain();
     for (const r of rooms) {
       const d = rt.get(r.id);
@@ -1174,6 +1185,34 @@ export function engine({
   }
   return {
     access,
+    async integration(guild,b,a,channels,valid){
+      check(a.admin && valid(),'denied');
+      check(b&&['view','settings','key'].includes(b.action));
+      const r=primary(guild), d=rt.get(r.id);
+      if(b.action==='settings'){
+        check(b.config&&Object.keys(b.config).every(k=>['profile','autoChat','rankDiscord','linkDiscord'].includes(k)));
+        await studioOperation(r,{op:'settings',version:b.version,config:b.config},a,channels,valid);
+      }
+      if(b.action==='key') await studioOperation(r,{op:'keys',euler:b.euler},a,channels,valid);
+      check(valid(),'denied');
+      const period=b.period||'all';
+      check(['day','week','month','all'].includes(period));
+      return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
+        keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
+        analytics:db.analytics.view(guild,r.config.profile,period)};
+    },
+    discordRanking(guild,period){
+      const r=primary(guild);
+      check(r.config.rankDiscord,'disabled');
+      check(['day','week','month','all'].includes(period));
+      return {ranking:db.analytics.view(guild,r.config.profile,period).ranking.slice(0,10).map(({discord,...row})=>row)};
+    },
+    discordAccountLink(guild,b){
+      const r=primary(guild);
+      check(r.config.linkDiscord||b.action==='unlink'||b.action==='status','disabled');
+      check(['start','status','confirm','unlink'].includes(b.action));
+      return db.analytics.link(guild,r.config.profile,b.user,b.action,b.handle);
+    },
     staffCandidates: (guild) => [...(rt.get(primary(guild).id).staff?.values() ?? [])].reverse(),
     operator,
     room,
@@ -1199,6 +1238,7 @@ export function engine({
         for (const l of [...d.listeners]) l.stop();
         if (d.flush) db.save(r);
       }
+      db.analytics.close();
       db.close();
     },
   };

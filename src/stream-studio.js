@@ -2,6 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { MessageFlags, PermissionFlagsBits as P } from 'discord.js';
 import { streamCommand as command, viewerStreamActions } from '../web/command-catalog.js';
 import { slashRegistry } from './slash-registry.js';
+import { localCall } from './live/discord.js';
 import { Expiring } from './policy.js';
 import { exact, requireThat } from './policy.js';
 export const streamState = (store, g) => store.get(g, 'stream-studio', 'session') || null;
@@ -242,7 +243,26 @@ export async function handleStream(i, host, store) {
         host.configured(i.guildId).some((m) => m.id === 'genshin' && m.enabled),
         403
       );
-    const result = runStream(store, i.guildId, i.user.id, action, i.options);
+    let result;
+    if(action==='ranking'){
+      const period=i.options.getString('okres')||'all';
+      const response=await localCall(i.guildId,{op:'ranking',period});
+      if(response.error==='disabled')result='Ranking TikTok nie jest udostępniony na tym serwerze.';
+      else if(response.error)result='Ranking TikTok jest chwilowo niedostępny.';
+      else result=response.ranking.map((u,j)=>(j+1)+'. '+String(u.name||'Użytkownik').replace(/[*_~`@<>\\]/g,'').slice(0,64)+' • '+u.ranked+' wiadomości • '+u.lives+' LIVE').join('\n')||'Brak danych rankingu.';
+    }else if(action==='konto-tiktok'){
+      const requested=i.options.getString('akcja',true);
+      const response=await localCall(i.guildId,{op:'account-link',action:requested,user:i.user.id,handle:i.options.getString('konto')});
+      if(response.code)result='W ciągu 10 minut napisz na czacie TikTok: !malina-link '+response.code+'\nKod jest jednorazowy i widoczny na czacie. Następnie użyj /stream konto-tiktok akcja:status, sprawdź nazwę konta i potwierdź ją komendą z akcją confirm oraz polem konto.';
+      else if(response.observed)result='Zaobserwowano konto @'+response.observed+'. Jeśli to Twoje konto, użyj /stream konto-tiktok akcja:confirm konto:'+response.observed+'. Jeśli nie, uruchom nowe powiązanie.';
+      else if(response.linked)result='Powiązano konto TikTok @'+response.linked+'. Możesz je odłączyć przez akcję unlink.';
+      else if(response.unlinked)result='Usunięto powiązanie i oczekujący kod.';
+      else if(response.waiting)result='Jeszcze nie zaobserwowano kodu na czacie TikTok.';
+      else if(response.error==='disabled')result='Powiązania kont są wyłączone w Malinie.';
+      else if(response.error==='proof')result='Najpierw sprawdź dowód z TikToka, a następnie potwierdź dokładną nazwę konta.';
+      else if(response.error==='conflict')result='To konto TikTok jest już powiązane.';
+      else result='Nie ma aktywnego powiązania lub operacja jest niedostępna.';
+    }else result = runStream(store, i.guildId, i.user.id, action, i.options);
     if (host.refreshPoll && ['glos', 'zamknij', 'stop'].includes(action))
       await host.refreshPoll().catch(() => {});
     await i.editReply({
@@ -251,6 +271,8 @@ export async function handleStream(i, host, store) {
           title:
             {
               ankieta: 'Ankieta',
+              ranking: 'Ranking aktywności TikTok',
+              'konto-tiktok': 'Moje konto TikTok',
               glos: 'Twój głos',
               glosowanie: 'Nowe głosowanie',
               kolejka: 'Kolejka ocen',

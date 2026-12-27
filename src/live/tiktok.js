@@ -14,6 +14,7 @@ export function normalize(type, e, now = Date.now()) {
   return {
     type,
     name,
+    handle: String(u.uniqueId||u.displayId||'').slice(0,24),
     id,
     accountId: /^\d{1,32}$/.test(accountId) ? accountId : '',
     mod: !!(ident.isModeratorOfAnchor || ident.isAnchor || u.isModerator || u.isAdmin),

@@ -31,7 +31,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ...['common', 'channels', 'admin', 'suite', 'creator', 'replacement','blueprints','drafts','simulations','playground','lab','events','command-catalog','command-guide','natural','natural-cards','natural-panel','brain','brain-responses','brain-help','brain-faq','brain-social','brain-composer','brain-joke-intent','brain-conversation','brain-knowledge','brain-game-data','brain-game-facts','brain-topics'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
+  ...['common', 'channels', 'admin', 'suite', 'creator', 'tiktok-integration', 'replacement','blueprints','drafts','simulations','playground','lab','events','command-catalog','command-guide','natural','natural-cards','natural-panel','brain','brain-responses','brain-help','brain-faq','brain-social','brain-composer','brain-joke-intent','brain-conversation','brain-knowledge','brain-game-data','brain-game-facts','brain-topics'].map((name) => ['/' + name + '.js', [name + '.js', 'text/javascript']]),
   ['/src/templates.js', ['../src/templates.js', 'text/javascript']],
   ['/src/channel-order.js', ['../src/channel-order.js', 'text/javascript']],
   ['/natural.css',['natural.css','text/css']],
@@ -288,7 +288,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|tiktok-integration))?$/.exec(
             path
           );
         requireThat(match, 404);
@@ -297,6 +297,18 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
         const input = post ? await readBody(req, 14000) : undefined;
         const isAdmin = (await oauth.guilds(user.access)).some((g) => g.id === guild);
         requireThat(isAdmin && valid(sid, user), 403);
+        if(op==='tiktok-integration'){
+          const view=await bot({op:'view',guild,actor});
+          requireThat(view.id===guild&&valid(sid,user),403);
+          limits.hit('tiktok-integration:'+actor,30);
+          requireThat(input&&['view','settings','key'].includes(input.action));
+          const channels=(view.inventory?.channels||[]).filter(c=>c.type==='GuildText'&&c.send&&c.history&&c.view);
+          let result;
+          try { result=await live.core.integration(guild,input,{admin:true,source:'web',name:user.username,id:actor},channels,()=>valid(sid,user)); }
+          catch(e){ if(e.live)throw new Failure(e.live==='stale'?409:e.live==='denied'?403:400);throw e; }
+          requireThat(valid(sid,user),401);
+          return send(res,200,result);
+        }
         if(op==='natural'){
           requireThat(preview&&guild===communityGuild,403);
           limits.hit('natural:'+actor,15);

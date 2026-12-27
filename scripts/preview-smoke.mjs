@@ -138,6 +138,11 @@ const server = http.createServer(async (req, res) => {
         })
       );
     }
+    if(path==='/api/guilds/'+id+'/tiktok-integration'){
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
+        connection:{state:'connected'},analytics:{available:true,ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
+    }
     if (path === '/api/guilds/' + id) {
       res.setHeader('content-type', 'application/json');
       return res.end(
@@ -288,6 +293,15 @@ try {
       await pick('nav button', name);
       await sleep(20);
       assert.equal(await run('document.querySelector("main").dataset.section'), name, JSON.stringify(errors));
+      if(name==='Ustawienia'||name==='TikTok LIVE'){
+        const expected=name==='Ustawienia'?'Integracja TikTok':'Ranking aktywności TikTok';
+        for(let i=0;i<30;i++){
+          if(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'))break;
+          await sleep(50);
+        }
+        assert.ok(await run('document.querySelector("main").innerText.includes('+JSON.stringify(expected)+')'));
+        if(name==='TikTok LIVE')assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
+      }
       if (name === 'Moduły') assert.equal(await run('document.querySelectorAll("[role=switch]").length'), 7);
       if (name === 'Interakcje') {
         assert.equal(await run('document.querySelectorAll(".nat-map select").length'), 7);
@@ -345,7 +359,7 @@ try {
         if (key === 'genshin')
           assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 23);
         if (key === 'stream-studio') {
-          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 10);
+          assert.equal(await run('document.querySelectorAll(".command-guide-row").length'), 12);
           assert.ok(await run('!!document.querySelector("[data-key=streamerRole]")'));
         }
         const tasks = {

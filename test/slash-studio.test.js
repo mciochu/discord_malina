@@ -38,7 +38,7 @@ test('native subcommands have unique names, typed options and required options f
     }
   }
   assert.equal(genshinCommand.options.length, 23);
-  assert.deepEqual(viewerStreamActions, ['ankieta', 'glos']);
+  assert.deepEqual(viewerStreamActions, ['ankieta', 'glos', 'ranking', 'konto-tiktok']);
 });
 test('registry refuses foreign commands and binds correct guild/application', async () => {
   const reg = slashRegistry(genshinCommand, 'old'),

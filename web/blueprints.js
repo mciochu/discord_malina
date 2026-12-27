@@ -256,9 +256,9 @@ define(
   'stream-studio',
   'TikTok LIVE',
   'Studio transmisji',
-  'Sygnały TikFinity, filmy i alerty są oddzielne. Brak sygnału nie oznacza końca transmisji.',
+  'Szkic głosowań, filmów i alertów. Konto oraz rzeczywiste wykrywanie LIVE są we wspólnej integracji TikTok.',
   [
-    text('handle', 'Nazwa twórcy bez @', '', 32),
+    text('handle', 'Nazwa twórcy tylko do symulacji', '', 32),
     ref('streamerRole','Rola streamera (jedna dla całego studia)','role'),
     ch,
     ref('videos', 'Nowe filmy'),

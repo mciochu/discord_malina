@@ -28,6 +28,8 @@ export const defaults = () => ({
   profile: '',
   tiktok: false,
   autoChat: false,
+  rankDiscord: false,
+  linkDiscord: false,
   discord: false,
   channel: '',
   notice: false,

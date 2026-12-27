@@ -6,6 +6,7 @@ function leaveDraft(){return !document.querySelector('[data-dirty="true"]')||con
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-dirty="true"]')){event.preventDefault();event.returnValue=true}});
 import {onboardingView,activityView,automodView,musicView,migrationView} from './replacement.js';
 import {creatorView} from './creator.js';
+import {tiktokIntegration} from './tiktok-integration.js';
 import {templates} from '../src/templates.js';
 import { suiteView, permissionAudit, auditHistory, memberTools, discordAudit, serverTools, batchTools, ruleTools } from './suite.js';
 import { character } from './common.js';
@@ -417,7 +418,8 @@ function draw({ preserveScroll = false } = {}) {
     ...Object.fromEntries(['Archiwum','Laboratorium','Moderacja'].map(k=>[k,()=>k==='Moderacja'?block(suiteView(context(),k),memberTools(context())):k==='Laboratorium'?block(suiteView(context(),k),batchTools(context(),templates),ruleTools(context())):suiteView(context(),k)])),
   };
   const draft=Object.values(catalog).some(d=>d.section===tab);
-  const content = el('div','chapter-content',draft&&(server.preview||!view[tab])?draftView(context(),tab,preferred,seed):view[tab]());
+  const sharedPreview=server.preview&&draft&&['Ustawienia','TikTok LIVE'].includes(tab)?tiktokIntegration(context(),{showSettings:tab==='Ustawienia',showRanking:tab==='TikTok LIVE'}):null;
+  const content = el('div','chapter-content',sharedPreview,draft&&(server.preview||!view[tab])?draftView(context(),tab,preferred,seed):view[tab]());
   seed=undefined;
   content.id = 'chapter-workspace';
   const refresh = button('Odśwież', () => leaveDraft()&&load(server.id, true), 'secondary page-refresh', 'Odśwież');
@@ -597,7 +599,7 @@ function roles() {
   return roleWorkspace(context());
 }
 function settings() {
-  return guildSettings(context());
+  return block(tiktokIntegration(context(),{showSettings:true}),guildSettings(context()));
 }
 function announcements() {
   if (!active('announcements') || !server.inventory) return disabled('Ogłoszenia i przegląd serwera');

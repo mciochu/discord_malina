@@ -1,4 +1,5 @@
 import {commandGuide} from './command-guide.js';
+import {tiktokIntegration} from './tiktok-integration.js';
 import {input,select} from './common.js';
 export function creatorView(ctx,section){
   const {el,box,block,row,title,note,field,button,server,active,save,navigate,call}=ctx;
@@ -16,11 +17,13 @@ export function creatorView(ctx,section){
       box(title('Kolejka oceny kont'),note('Gracze zgłaszają się dobrowolnie przez /genshin kolejka.'),...data.queue.map((x,i)=>row(block(el('strong','',(i+1)+'. UID '+x.data.uid),note(x.data.description)),button('Zakończ',()=>save('genshin',{action:'queue-done',user:x.key},'Zakończono.')))),!data.queue.length?note('Brak zgłoszeń.'):null),
       commandGuide(ctx,true));
   }
-  if(!active('stream-studio'))return disabled('stream-studio');
+  let sharedProfile='';
+  const shared=tiktokIntegration(ctx,{showRanking:true,onData:data=>{sharedProfile=data.profile;}});
+  if(!active('stream-studio'))return block(shared,disabled('stream-studio'));
   const data=server.suite?.stream||{},cfg=data.config||{},s=data.session;
   const autoLive=input(!!cfg.autoLive,'checkbox');
   const streamerRole=select([['','Tylko administratorzy'],...(server.inventory?.roles||[]).filter(r=>r.id!==server.id&&!r.managed).map(r=>[r.id,r.name])],data.access?.role||'');
-  const handle=input(cfg.handle||data.suggestedHandle||'','text',{maxLength:24,placeholder:'Nazwa bez @'}),channel=pickChannel('streamy',cfg.channel);
+  const channel=pickChannel('streamy',cfg.channel);
   const question=input('','text',{maxLength:100}),options=input('','text',{placeholder:'A | B | C',maxLength:180}),marker=input('','text',{maxLength:100});
   const counters=note(''),pollResults=el('div',''),feedTime=note('');
   function renderLive(current){
@@ -38,10 +41,11 @@ export function creatorView(ctx,section){
     setTimeout(refresh,15000);
   }
   return block(
+    shared,
     box(title('Dostęp do studia'),note('Jedna rola streamera dla zarządzania sesjami, kolejką i głosowaniami. Widzowie mogą głosować bez tej roli.'),field('Rola streamera',streamerRole),button('Zapisz rolę',()=>save('stream-studio',{action:'access',role:streamerRole.value||null},'Zapisano rolę.'))),
     commandGuide(ctx,false),
-    box(title('Studio TikTok'),note('Sesja ręczna lub na podstawie pierwszego zdarzenia LIVE z TikFinity. Most musi działać na komputerze twórcy. Brak danych nie dowodzi zakończenia transmisji.'),
-      field('TikTok @',handle),field('Kanał streamy',channel),field('Ogłaszaj automatycznie po wykryciu aktywności LIVE',autoLive),button('Zapisz',()=>save('stream-studio',{action:'configure',handle:handle.value.trim().replace(/^@/,''),channel:channel.value||null,autoLive:autoLive.checked},'Zapisano.')),
+    box(title('Studio TikTok'),note('Starsze studio głosowań i ogłoszeń; jego most jest niezależny od wspólnego odbiornika Malina LIVE powyżej. Brak danych nie dowodzi zakończenia transmisji.'),
+      note('Konto TikTok jest wspólne: zmień je w Ustawieniach Maliny.'),field('Kanał streamy',channel),field('Ogłaszaj automatycznie po wykryciu aktywności LIVE',autoLive),button('Zapisz',()=>sharedProfile?save('stream-studio',{action:'configure',handle:sharedProfile,channel:channel.value||null,autoLive:autoLive.checked},'Zapisano.'):ctx.toast('Najpierw ustaw konto TikTok w głównych ustawieniach.',true)),
       note(data.relayConfigured?'Skonfigurowano identyfikator serwera mostu.':'Most nie jest jeszcze skonfigurowany.')),
     box(title(s?.active?'🔴 Sesja aktywna':'Sesja nieaktywna'),counters,feedTime,
       s?.active?row(s.announcement?note('Ogłoszenie: '+s.announcement):button('Ogłoś stream',()=>{if(confirm('Wysłać ogłoszenie na Discord?'))return save('stream-studio',{action:'announce'},'Ogłoszono.');}),button('Zakończ sesję',()=>{if(confirm('Zakończyć sesję?'))return save('stream-studio',{action:'end'},'Zakończono.');})):button('Rozpocznij sesję',()=>save('stream-studio',{action:'start'},'Rozpoczęto.'),'primary')),

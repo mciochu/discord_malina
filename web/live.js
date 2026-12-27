@@ -859,6 +859,7 @@ function settings() {
     'stack',
     box(
       title(L('settings')),
+      p(t('Profil i automatyczne łączenie są wspólne z głównymi ustawieniami Maliny. Opcja TikTok poniżej dotyczy zamawiania piosenek.','Profile and automatic connection are shared with Malina settings. TikTok switch below is for song requests.')),
       f.grid,
       field(t('Kanał Discord', 'Discord channel'), ch),
       field(t('Język bota i nakładek', 'Bot and overlay language'), lng),

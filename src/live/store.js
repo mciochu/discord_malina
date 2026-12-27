@@ -1,4 +1,5 @@
 import { quotaStore } from './quota.js';
+import { analytics } from './analytics.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createCipheriv, createDecipheriv, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
@@ -12,7 +13,7 @@ export async function password(code, old) {
   if (old) check(timingSafeEqual(hash, Buffer.from(old.split('.')[1], 'hex')), 'code');
   return salt.toString('hex') + '.' + hash.toString('hex');
 }
-export function store(path = ':memory:') {
+export function store(path = ':memory:', now = Date.now) {
   let key = randomBytes(32);
   if (path !== ':memory:') {
     try {
@@ -31,7 +32,14 @@ export function store(path = ':memory:') {
   const save = db.prepare('INSERT OR REPLACE INTO rooms VALUES(?,?)');
   const get = db.prepare('SELECT data FROM vault WHERE id=?');
   const put = db.prepare('INSERT OR REPLACE INTO vault VALUES(?,?)');
+  let tracking;
+  try { tracking=analytics(db,now); }
+  catch {
+    console.warn('TikTok analytics initialization unavailable');
+    tracking={connect(){},end(){},observe(){},observeProof(){},link:()=>({error:'unavailable'}),ingest(){},maintain(){},close(){},view:(_,__,period)=>({period,ranking:[],sessions:[],available:false})};
+  }
   return {
+    analytics: tracking,
     quota: quotaStore(db, key),
     rooms: db
       .prepare('SELECT body FROM rooms')

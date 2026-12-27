@@ -90,6 +90,8 @@ export const streamCommand = {
   description: 'Studio streamera i głosowania widzów',
   options: [
     sub('ankieta', 'Pokaż aktualne głosowanie'),
+    sub('konto-tiktok','Dobrowolne, zweryfikowane powiązanie TikTok z Discord',[{type:3,name:'akcja',description:'Działanie',required:true,choices:[{name:'Rozpocznij',value:'start'},{name:'Sprawdź',value:'status'},{name:'Potwierdź',value:'confirm'},{name:'Odłącz',value:'unlink'}]},str('konto','Nazwa konta zaobserwowana w TikTok przy potwierdzaniu',false,24)]),
+    sub('ranking', 'Ranking aktywności TikTok (jeśli włączony)', [{type:3,name:'okres',description:'Zakres rankingu',required:false,choices:[{name:'Dzisiaj',value:'day'},{name:'7 dni',value:'week'},{name:'30 dni',value:'month'},{name:'Całość',value:'all'}]}]),
     sub('glos', 'Oddaj lub zmień swój głos', [int('numer', 'Numer odpowiedzi', 1, 5)]),
     sub('start', 'Rozpocznij sesję studia'),
     sub('stop', 'Zakończ sesję studia'),
@@ -106,7 +108,7 @@ export const streamCommand = {
     sub('znacznik', 'Zapisz moment transmisji', [str('opis', 'Opis momentu', true, 100)]),
   ],
 };
-export const viewerStreamActions = ['ankieta', 'glos'];
+export const viewerStreamActions = ['ankieta', 'glos', 'ranking', 'konto-tiktok'];
 export const examples = {
   uid: 'uid:612345678',
   build: 'postac:Venti',
