@@ -2,7 +2,8 @@ import { quotaStore } from './quota.js';
 import { analytics } from './analytics.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createCipheriv, createDecipheriv, scrypt, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync, statfsSync, openSync, closeSync, unlinkSync, fsyncSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { check } from './youtube.js';
 const derive = promisify(scrypt);
@@ -12,6 +13,42 @@ export async function password(code, old) {
   const hash = await derive(code, salt, 32);
   if (old) check(timingSafeEqual(hash, Buffer.from(old.split('.')[1], 'hex')), 'code');
   return salt.toString('hex') + '.' + hash.toString('hex');
+}
+// A consistent, private pre-migration snapshot is created by Malina itself, with
+// its existing database permissions. Never copy a live SQLite file or expose it.
+function backupBeforeTikTok(db, path) {
+  if (path === ':memory:') return;
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+  if (!table.get('rooms') || table.get('tt_sessions')) return;
+  const disk = statfsSync(dirname(path));
+  const size = db.prepare('PRAGMA page_count').get().page_count * db.prepare('PRAGMA page_size').get().page_size;
+  if (disk.bavail * disk.bsize < size * 2 + 512 * 1024 * 1024) throw Error('Insufficient disk space for TikTok migration backup');
+  const target = path + '.pre-tiktok-' + Date.now() + '-' + randomBytes(6).toString('hex') + '.sqlite';
+  const fd = openSync(target, 'wx', 0o600);
+  closeSync(fd);
+  let snapshot;
+  try {
+    db.prepare('VACUUM INTO ?').run(target);
+    chmodSync(target, 0o600);
+    snapshot = new DatabaseSync(target, { readOnly: true });
+    if (snapshot.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw Error('Backup integrity check failed');
+    for (const name of ['rooms','vault']) {
+      if (!table.get(name)) continue;
+      const count = 'SELECT count(*) AS n FROM ' + name;
+      if (snapshot.prepare(count).get().n !== db.prepare(count).get().n) throw Error('Backup verification failed');
+    }
+    snapshot.close();
+    snapshot = null;
+    const saved = openSync(target, 'r');
+    try { fsyncSync(saved); } finally { closeSync(saved); }
+    const parent = openSync(dirname(target), 'r');
+    try { fsyncSync(parent); } finally { closeSync(parent); }
+    console.log('TikTok migration backup verified');
+  } catch {
+    try { snapshot?.close(); } catch {}
+    try { unlinkSync(target); } catch {}
+    throw Error('TikTok migration backup failed');
+  }
 }
 export function store(path = ':memory:', now = Date.now) {
   let key = randomBytes(32);
@@ -26,6 +63,7 @@ export function store(path = ':memory:', now = Date.now) {
   }
   const db = new DatabaseSync(path);
   if (path !== ':memory:') chmodSync(path, 0o600);
+  try { backupBeforeTikTok(db, path); } catch (e) { db.close(); throw e; }
   db.exec(
     'PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS vault(id TEXT PRIMARY KEY,data BLOB NOT NULL)'
   );
