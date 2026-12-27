@@ -76,9 +76,9 @@ export function liveNoticeStore(db, now=Date.now, warn=()=>console.warn('TikTok 
     const base={samples:r.viewer_samples,average:r.viewer_samples?Math.round(r.viewer_sum/r.viewer_samples):null,peak:r.peak};
     try {
       const row=db.prepare('SELECT chat,likes,gifts,shares,follows,subs FROM tt_session_totals WHERE guild=? AND profile=? AND broadcast=?').get(r.guild,r.profile,r.broadcast);
-      const participants=db.prepare('SELECT COUNT(DISTINCT CASE WHEN chat>0 THEN account END) AS active FROM tt_daily WHERE guild=? AND profile=? AND broadcast=?').get(r.guild,r.profile,r.broadcast);
+      const participants=db.prepare(`SELECT COUNT(DISTINCT CASE WHEN chat>0 AND account NOT LIKE 'nick:%' THEN account END) AS active,COUNT(DISTINCT CASE WHEN chat>0 AND account LIKE 'nick:%' THEN account END) AS activeNicknames FROM tt_daily WHERE guild=? AND profile=? AND broadcast=?`).get(r.guild,r.profile,r.broadcast);
       const tracked=db.prepare('SELECT started FROM tt_sessions WHERE guild=? AND profile=? AND broadcast=?').get(r.guild,r.profile,r.broadcast);
-      return {...base,...(row||{}),active:tracked?participants.active:null};
+      return {...base,...(row||{}),active:tracked?participants.active:null,activeNicknames:tracked?participants.activeNicknames:null};
     } catch{return base;}
   }
   function payload(row,phase) {

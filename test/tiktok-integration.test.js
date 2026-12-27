@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { store } from '../src/live/store.js';
 import { engine } from '../src/live/engine.js';
+import { normalize } from '../src/live/tiktok.js';
 const guild='123456789012345678', other='234567890123456789', profile='streamer';
 const at=Date.parse('2026-12-27T20:00:00Z');
 const msg=(id, accountId, text, clock, type='chat')=>({type,eventId:id,accountId,name:'viewer'+accountId,text,at:clock});
-test('TikTok analytics deduplicates across restart, distinguishes spam, sessions and guilds',t=>{
+test('TikTok analytics deduplicates provider IDs across restart and counts every genuine message, distinct sessions and guilds',t=>{
   const dir=mkdtempSync(join(tmpdir(),'malina-analytics-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   let clock=at, db=store(join(dir,'live.sqlite'),()=>clock);
   db.analytics.connect(guild,profile,'one');
@@ -24,8 +25,10 @@ test('TikTok analytics deduplicates across restart, distinguishes spam, sessions
   db.analytics.observe(guild,profile,'one',90);
   db.analytics.end(guild,profile,'one');
   let view=db.analytics.view(guild,profile,'day');
-  assert.equal(view.ranking.length,2);
-  assert.deepEqual({...view.ranking[0]},{name:'viewer1',messages:3,ranked:2,lives:1,discord:null,likes:1,gifts:1,shares:1,follows:0,subscriptions:0});
+  assert.equal(view.ranking.length,3);
+  assert.deepEqual({...view.ranking[0]},{name:'viewer1',identity:'account',messages:3,ranked:3,lives:1,discord:null,likes:1,gifts:1,shares:1,follows:0,subscriptions:0});
+  assert.equal(view.ranking.find(x=>x.identity==='nickname').messages,1);
+  assert.equal(view.quality.nicknameMessages,1);assert.equal(view.quality.technicalDuplicates,1);
   assert.equal(view.sessions[0].peak,90);
   assert.ok(view.sessions[0].ended);
   db.analytics.close();db.close();
@@ -122,7 +125,7 @@ test('leaderboards isolate metrics, filter active LIVE, show observed days and n
   assert.equal(board.entries[1].daily.length,1);
   assert.equal(Object.hasOwn(board.entries[0],'account'),false);
   assert.equal(Object.hasOwn(board.entries[0],'discord'),false);
-  assert.equal(db.analytics.board(guild,profile,'week','lives').entries.length,2);
+  assert.equal(db.analytics.board(guild,profile,'week','lives').entries.length,3);
   assert.equal(db.analytics.board(guild,profile,'week','gifts').entries[0].name,'viewer2');
   assert.equal(db.analytics.board(guild,profile,'week','likes').entries[0].name,'viewer1');
   assert.equal(db.analytics.board(guild,profile,'week','shares').entries[0].name,'viewer3');
@@ -219,7 +222,7 @@ test('trend compares calendar positions only with sufficient recorded coverage',
 });
 
 test('ranking embed has compact podium, readable remaining fields and a friendly empty state',()=>{
-  const entries=Array.from({length:10},(_,i)=>({name:'Widz '+(i+1),ranked:1000-i,likes:i,identity:i===1?'nickname':'verified',trend:i===0?2:0}));
+  const entries=Array.from({length:10},(_,i)=>({name:'Widz '+(i+1),ranked:1000-i,likes:i,identity:i===1?'nickname':'account',trend:i===0?2:0}));
   const card=rankingCardPayload({period:'week',metric:'ranked',entries,comparable:true}).embeds[0];
   assert.equal(card.title,'Malina • Ranking widzów TikTok');
   assert.match(card.description,/Ostatnie 7 dni/);
@@ -231,4 +234,34 @@ test('ranking embed has compact podium, readable remaining fields and a friendly
   const empty=rankingCardPayload({period:'day',metric:'likes',entries:[]}).embeds[0];
   assert.match(empty.description,/Jeszcze nie ma wyników/);assert.equal(empty.fields,undefined);
   assert.match(empty.footer.text,/zdarzenia/);
+});
+
+test('no text/rate filtering, only trusted event-ID dedup and explicit anonymous nick namespace',async t=>{
+  let clock=at,receive;const core=engine({origin:'https://test.invalid',publicGuild:guild,now:()=>clock,provider:arg=>{receive=arg;return ()=>{};},catalog:()=>({videos:async()=>[]})});
+  t.after(()=>core.close());
+  const admin={admin:true,source:'web',name:'admin',id:'1'},valid=()=>true;
+  const r=core.primary(guild);
+  await core.integration(guild,{action:'settings',version:r.version,config:{profile,autoChat:true}},admin,[],valid);
+  clock+=16000;core.pulse();receive.status({state:'connected',live:true,broadcast:'actual-room'});
+  const incoming=(id,name,account,txt='😀')=>normalize('chat',{user:{uniqueId:name,id:account},content:txt,common:{msgId:id,createTime:clock}},clock);
+  for(let i=0;i<20;i++)receive.receive(incoming('p'+i,'same','11','😀'));
+  receive.receive(incoming('p0','same','11','😀')); // actual provider duplicate only
+  const a=incoming(undefined,'same','11','😀'),b=incoming(undefined,'same','11','😀');
+  assert.equal(a.eventIdSource,'observed');assert.notEqual(a.eventId,b.eventId);
+  receive.receive(a);receive.receive(b);
+  receive.receive(incoming(Number.MAX_SAFE_INTEGER+10,'same','11','😀'));
+  receive.receive(incoming('command','same','11','!malina-link abcdefghijklmnopqrstuv'));
+  receive.receive(incoming('blank','same','11',''));
+  receive.receive(incoming('nick','same',undefined,'😀'));
+  receive.receive(incoming('unnamed','',undefined,'😀'));
+  const out=await core.integration(guild,{action:'view'},admin,[],valid);
+  const known=out.analytics.ranking.find(x=>x.identity==='account'),unknown=out.analytics.ranking.find(x=>x.identity==='nickname');
+  assert.equal(known.messages,25);assert.equal(known.ranked,25);
+  assert.equal(unknown.name,'same');assert.equal(unknown.messages,1);
+  assert.equal(out.analytics.quality.unnamedMessages,1);
+  assert.equal(out.analytics.quality.knownRecordedMessages,27);
+  assert.equal(out.analytics.quality.observedIds,3);
+  assert.equal(out.analytics.quality.technicalDuplicates,1);
+  assert.equal(out.analytics.sessions[0].messages,27);
+  assert.equal(JSON.stringify(core.state(r,'admin')).includes('abcdefghijklmnopqrstuv'),false);
 });

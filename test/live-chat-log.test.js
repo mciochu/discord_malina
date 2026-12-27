@@ -63,9 +63,13 @@ test('all received chat, including ordinary messages and blocked requests, is ar
   receive(
     normalize('chat', { user: { uniqueId: 'Viewer' }, content: 'kolejny live', common: { msgId: 'd' } })
   );
-  assert.equal(rows(dir).length, 3);
+  ms+=1000;s.pulse();
+  assert.equal(rows(dir).length, 4);
   assert.ok(rows(dir).some((x) => x.text === text && x.user === 'Viewer' && x.live === 'live-A'));
   assert.ok(rows(dir).some((x) => x.live === 'live-B'));
+  assert.ok(rows(dir).every(x=>x.schema===2&&x.eventId&&x.eventIdSource));
+  assert.ok(rows(dir).some(x=>x.accountId==='123'&&x.observedAt&&x.type==='chat'));
+  assert.ok(rows(dir).some(x=>x.type==='gift'));
   assert.equal(r.queue.length, 0);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   for (const f of readdirSync(dir)) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600);
@@ -78,7 +82,7 @@ test('archive rotates without ever expiring old files or deleting at an aggregat
     warnings = 0;
   const a = chatArchive(dir, {
     now: () => now,
-    partBytes: 350,
+    partBytes: 800,
     reserveBytes: 0,
     warn: () => warnings++,
   });
@@ -107,7 +111,7 @@ test('archive rotates without ever expiring old files or deleting at an aggregat
   writeFileSync(large, 'old archive');
   truncateSync(large, 257 * 1024 * 1024);
   utimesSync(large, new Date(0), new Date(0));
-  const resumed = chatArchive(dir, { now: () => now, reserveBytes: 0, partBytes: 350 });
+  const resumed = chatArchive(dir, { now: () => now, reserveBytes: 0, partBytes: 800 });
   resumed.maintain();
   assert.equal(write(12), true);
   assert.equal(
@@ -169,4 +173,29 @@ test('archive is not a public asset or an API route', async (t) => {
     );
     assert.ok([401, 403, 404, 405].includes(status), path + ' ' + status);
   }
+});
+
+test('versioned archive preserves v1 bytes, redacts link proof, bounds metrics and reports old names separately',async t=>{
+ const dir=directory(t);let now=Date.now();
+ const old=join(dir,'2026-12-01__test__aaaaaaaaaaaaaaaaaaaa__0000.jsonl');
+ const v1=JSON.stringify({profile:'test',live:'old-room',user:'Old Nick',text:'historic private message'})+'\n';
+ writeFileSync(old,v1);
+ const a=chatArchive(dir,{now:()=>now,reserveBytes:0,metricLimit:2,buffered:true});
+ const code='abcdefghijklmnopqrstuv';
+ for(const [id,type,text] of [['one','chat','!malina-link '+code],['two','chat','legit'],['three','like',''],['four','gift',''],['five','like','']]){
+  a.write({profile:'test',broadcast:'new-room',event:{type,eventId:id,eventIdSource:'provider',accountId:'123',name:'New Nick',text,at:now,providerAt:now-50}});
+ }
+ now+=1100;a.maintain();
+ assert.equal(readFileSync(old,'utf8'),v1);
+ const newRows=readdirSync(dir).filter(x=>x.includes('__v2__')).flatMap(f=>readFileSync(join(dir,f),'utf8').trim().split('\n').map(JSON.parse));
+ assert.equal(newRows.length,4);assert.equal(newRows[0].redacted,true);
+ assert.ok(newRows.every(x=>x.schema===2&&x.providerAt&&x.broadcast==='new-room'));
+ assert.ok(!JSON.stringify(newRows).includes(code));
+ assert.equal(a.status().metricSkipped,1);
+ assert.equal(a.legacy('test').state,'scanning');
+ let legacy;
+ for(let i=0;i<50;i++){await new Promise(r=>setTimeout(r,10));legacy=a.legacy('test');if(legacy.state!=='scanning')break;}
+ assert.equal(legacy.records,1);assert.deepEqual(legacy.entries,[{name:'Old Nick',messages:1}]);
+ assert.ok(!JSON.stringify(legacy).includes('historic private message'));
+ assert.equal(a.legacy('test').records,1);
 });

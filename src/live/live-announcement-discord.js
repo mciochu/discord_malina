@@ -40,6 +40,7 @@ export function liveCard(job, end=job.phase==='finish') {
     if(Number.isSafeInteger(st.average)&&st.samples>0)field('Średnia widzów ('+st.samples+' próbek)',number(st.average));
     if(Number.isSafeInteger(st.chat))field('Komentarze zarejestrowane',number(st.chat));
     if(Number.isSafeInteger(st.active))field('Aktywne rozpoznane konta',number(st.active));
+    if(st.activeNicknames>0)field('Aktywne nicki (bez ID)',number(st.activeNicknames));
     if(Number.isSafeInteger(st.likes))field('Polubienia (zdarzenia)',number(st.likes));
     if(Number.isSafeInteger(st.gifts))field('Prezenty (zdarzenia)',number(st.gifts));
     if(Number.isSafeInteger(st.shares))field('Udostępnienia (zdarzenia)',number(st.shares));

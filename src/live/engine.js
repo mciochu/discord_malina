@@ -29,7 +29,7 @@ import {
 } from './room.js';
 import { store, password } from './store.js';
 import { watch } from './tiktok.js';
-import { chatArchive } from './chat-log.js';
+import { chatArchive, redactProof } from './chat-log.js';
 const clean = (t) => {
   if (!t) return null;
   const { owner, durationExempt, ...data } = t;
@@ -125,7 +125,7 @@ export function engine({
     limits = new Expiring(5000),
     services = new Map();
   let closed = false;
-  const archive = chatLogDir ? chatArchive(chatLogDir, { now }) : null;
+  const archive = chatLogDir ? chatArchive(chatLogDir, { now, buffered:true }) : null;
   function log(r, code) {
     const d = rt.get(r.id);
     d.metrics = true;
@@ -551,6 +551,7 @@ export function engine({
   function ingest(r, e) {
     const d = rt.get(r.id);
     if (closed) return;
+    if(typeof e.eventId!=='string'||!e.eventId||!/^[A-Za-z0-9._:-]{1,160}$/.test(e.eventId))e={...e,eventId:'observed:'+random(),eventIdSource:'observed'};
     if (e.type === 'roomUser') {
       d.viewers = e.viewers;
       d.metrics = true;
@@ -559,25 +560,34 @@ export function engine({
         d.analyticsViewerAt=now();
         d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
         db.analytics.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
+        if(e.viewerObserved!==false)archive?.write({profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
       }
       return;
     }
     const id = e.type + ':' + e.eventId;
-    if (d.seen.has(id) || r.recent.includes(id)) return;
-    d.seen.add(id);
-    if (d.seen.size > 3000) d.seen.delete(d.seen.values().next().value);
+    const delivery=(d.broadcast||d.chatLogSession||'unknown')+':'+id;
+    const trusted=e.eventIdSource!=='observed';
+    if(trusted&&d.seen.has(delivery)){
+      db.analytics.duplicate(r.guild,r.config.profile,d.broadcast,e);
+      return;
+    }
+    if(trusted){
+      d.seen.add(delivery);
+      if(d.seen.size>3000)d.seen.delete(d.seen.values().next().value);
+    }
     if (Object.hasOwn(r.stats, e.type)) r.stats[e.type]++;
     d.flush = true;
     d.metrics = true;
     if(r.config.linkDiscord&&d.broadcast)db.analytics.observeProof(r.guild,r.config.profile,e);
     db.analytics.ingest(r.guild,r.config.profile,d.broadcast,e);
-    if (e.type !== 'chat') return;
     archive?.write({
       profile: r.config.profile,
       broadcast: d.broadcast,
       session: d.chatLogSession,
       event: e,
     });
+    if(e.type!=='chat')return;
+    const safeText=redactProof(e.text);
     if (e.mod && typeof e.accountId === 'string' && /^\d{1,32}$/.test(e.accountId)) {
       d.staff ??= new Map();
       d.staff.delete(e.accountId);
@@ -585,7 +595,7 @@ export function engine({
       if (d.staff.size > 100) d.staff.delete(d.staff.keys().next().value);
     }
     d.delay = e.delay;
-    const row = { id: random(), text: e.text, name: e.name, at: e.at, mod: e.mod };
+    const row = { id: random(), text: safeText, name: e.name, at: e.at, mod: e.mod };
     d.chat.push(row);
     if (d.chat.length > 80) d.chat.shift();
     d.batch ??= [];
@@ -596,7 +606,8 @@ export function engine({
         send(r, 'chat', d.batch);
         d.batch = [];
       }, 100);
-    if (!r.config.tiktok || !e.id || !e.text || e.delay > 120000) return;
+    // Song Request has its own persistent replay guard; it never suppresses a genuine comment from statistics.
+    if (r.recent.includes(id)||safeText!==e.text||!r.config.tiktok || !e.id || !e.text || e.delay > 120000) return;
     const b = parse(e.text, r.config);
     if (!b) return;
     const a = {
@@ -637,6 +648,7 @@ export function engine({
     } catch {}
   }
   function disconnect(r) {
+    archive?.flush();
     const d = rt.get(r.id);
     const stop = d.stop;
     d.session = null;
@@ -1210,7 +1222,7 @@ export function engine({
       check(['day','week','month','all'].includes(period));
       return {version:r.version,profile:r.config.profile,automatic:r.config.autoChat,rankDiscord:r.config.rankDiscord,linkDiscord:r.config.linkDiscord,
         keyConfigured:!!key(guild,'euler'),connection:diagnostic(d,r),
-        analytics:db.analytics.view(guild,r.config.profile,period),board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
+        analytics:{...db.analytics.view(guild,r.config.profile,period),archive:archive?.status()||null,legacyArchive:guild===publicGuild&&r.config.profile&&!rooms.some(x=>x.guild!==guild&&x.config.profile===r.config.profile)?archive?.legacy(r.config.profile)||null:null},board:db.analytics.board(guild,r.config.profile,period,metric),card:guild===publicGuild?db.analytics.cardView(guild):null,rankChannels:guild===publicGuild?channels.map(({id,name})=>({id,name})):[]};
     },
     liveNotificationsManaged(guild){return db.notices.managed(guild);},
     liveNotificationSettings(guild,b,a,inventory,valid){
@@ -1268,6 +1280,7 @@ export function engine({
         for (const l of [...d.listeners]) l.stop();
         if (d.flush) db.save(r);
       }
+      archive?.flush();
       db.analytics.close();
       db.close();
     },

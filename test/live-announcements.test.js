@@ -71,7 +71,7 @@ test('metrics count unique received provider events, unknown commenters excluded
   clock+=60000;db.analytics.end(guild,profile,a);n.offline(guild,profile);
   const end=n.work(guild,{action:'next'},[]).job;
   assert.equal(end.reason,'offline');
-  assert.equal(end.stats.chat,2);assert.equal(end.stats.active,1);
+  assert.equal(end.stats.chat,2);assert.equal(end.stats.active,1);assert.equal(end.stats.activeNicknames,1);
   assert.equal(end.stats.follows,1);assert.equal(end.stats.gifts,1);
   assert.equal(end.stats.peak,20);assert.equal(end.stats.average,10);assert.equal(end.stats.samples,2);
   const card=liveCard(end);

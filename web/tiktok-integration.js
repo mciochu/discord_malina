@@ -136,7 +136,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       entries.length?el('div','rank-section-head',title('Podium'),note(info.unit)):null,entries.length?podium:null,
       entries.length>3?el('div','rank-section-head',title('Dalsze miejsca'),note('4–10')):null,entries.length>3?el('div','rank-list',...entries.slice(3).map((u,i)=>listItem(u,i+3))):null,
       !entries.length&&board.available?el('div','rank-empty',el('span','rank-empty-icon','TOP'),el('strong','','Czekamy na pierwsze wyniki'),note('W tym okresie nie ma jeszcze zarejestrowanej aktywności dla wybranego kryterium. Ranking uzupełni się przy kolejnych transmisjach.')):null,
-      el('details','rank-explainer',el('summary','','Jak liczymy i porównujemy?'),note('Każdą zarejestrowaną wiadomość liczymy raz. Prezentów ani reakcji nie dodajemy do punktów rozmów. Niezweryfikowane nazwy widzów pozostają osobne od kont z identyfikatorem TikTok.'),quality?.version===2?el('div','rank-quality',statCell('Z ID TikTok',quality.stableMessages),statCell('Tylko nick',quality.nicknameMessages),statCell('Bez nazwy',quality.unnamedMessages)):null,note(board.comparable?'Strzałki porównują pozycje w poprzednim okresie kalendarzowym tej samej długości; bieżący dzień nie jest jeszcze zakończony.':'Trend niedostępny: brak zarejestrowanego poprzedniego okresu lub wybrano całość.'))):null;
+      el('details','rank-explainer',el('summary','','Jak liczymy i porównujemy?'),note('Każdą zarejestrowaną wiadomość liczymy raz. Prezentów ani reakcji nie dodajemy do punktów rozmów. Niezweryfikowane nazwy widzów pozostają osobne od kont z identyfikatorem TikTok.'),quality?.version===2?el('div','rank-quality',statCell('Z ID TikTok',quality.stableMessages),statCell('Tylko nick',quality.nicknameMessages),statCell('Bez nazwy (nowy zapis)',quality.unnamedMessages)):null,quality?.version===2&&quality.since?note('Dokładne rozróżnienie nicków i wpisów bez nazwy od '+quality.since+'. Starsze znane ID: '+fmt(quality.legacyStableMessages||0)+' wiadomości. Wpisy bez ID zdarzenia liczymy przy każdym odebraniu; nie filtrujemy po treści.'):null,note(board.comparable?'Strzałki porównują pozycje w poprzednim okresie kalendarzowym tej samej długości; bieżący dzień nie jest jeszcze zakończony.':'Trend niedostępny: brak zarejestrowanego poprzedniego okresu lub wybrano całość.'))):null;
     ranking?.classList.add('rank-workspace');
     const card=c.card;
     let publishing=null;
@@ -163,16 +163,17 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       note(({scanning:'Trwa odczyt archiwum',ready:'Odczyt zakończony',partial:'Odczyt częściowy',waiting:'Oczekiwanie na odczyt',unavailable:'Archiwum niedostępne'})[legacy.state]||'Stan nieznany'),
       Number.isFinite(legacy.records)?el('div','rank-quality',statCell('Zapisy w archiwum',legacy.records),statCell('Zapisy z nazwą',legacy.named),statCell('Transmisje',legacy.sessions)):null,
       ...(legacy.entries||[]).slice(0,10).map((u,i)=>row(el('strong','',String(i+1)+'. '+(u.name||'Brak nazwy')),note(fmt(u.messages)+' zapisów')))):null;
+    const health=a.archive;
     const archive=showRanking?box(title('Archiwum transmisji'),note('Ostatnie 50 transmisji od momentu uruchomienia statystyk. Utrata połączenia nie oznacza zakończenia LIVE.'),
       ...a.sessions.map(s=>row(block(el('strong','',new Date(s.started).toLocaleString('pl-PL')),note((s.ended?'Zakończono '+new Date(s.ended).toLocaleString('pl-PL'):'Ostatnie dane: '+new Date(s.last).toLocaleString('pl-PL'))+' • komentarze: '+s.messages+' • szczyt: '+s.peak)))),
-      !a.sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null,legacyInfo):null;
+      !a.sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null,legacyInfo,health?el('details','rank-explainer',el('summary','','Stan prywatnego zapisu archiwum'),note('Liczniki od uruchomienia Maliny. Komentarze zapisujemy bez filtrowania; tylko zdarzenia dodatkowe mogą być próbkowane.'),el('div','rank-quality',statCell('Zapisane rekordy',health.written),statCell('Oczekujące',health.pending),statCell('Próbkowane zdarzenia',health.metricSkipped)),health.paused||health.dropped?note('Zapis archiwum niedostępny lub utracone wpisy: '+fmt(health.dropped)+'. Song Request działa niezależnie.'):null):null):null;
     syncSections([
       ['status',status,JSON.stringify([c.profile,con,showRanking])],
       ['settings',settings,JSON.stringify([c.version,c.profile,c.automatic,c.rankDiscord,c.linkDiscord,c.keyConfigured])],
       ['notifications',notifications,'stable'],
       ['ranking',ranking,JSON.stringify([board,metric,period,quality])],
       ['publishing',publishing,JSON.stringify([card,c.rankChannels])],
-      ['archive',archive,JSON.stringify([a.sessions,legacy])]
+      ['archive',archive,JSON.stringify([a.sessions,legacy,health])]
     ]);
   }
   content.replaceChildren(box(title(showRanking?'Aktualny TikTok LIVE':'Integracja TikTok'),note('Pobieram aktualny stan odbiornika.')),

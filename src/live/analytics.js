@@ -5,7 +5,11 @@ import { createHash, randomBytes } from 'node:crypto';
 const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' });
 const day = at => calendar.format(new Date(at));
 const digest = value => createHash('sha256').update(value).digest('hex').slice(0,32);
-const types = new Set(['chat','like','gift','share','follow','subscribe']);
+const types = new Set(['chat','like','gift','share','follow','subscribe','member']);
+const stableId = value => /^\d{1,32}$/.test(value||'');
+// An observed nickname is a separate, explicitly unverified identity. No mapping to account IDs.
+const identityKey=e=>stableId(e.accountId)?String(e.accountId):(typeof e.name==='string'&&e.name.trim()?'nick:'+digest(e.name.normalize('NFC').trim()):'');
+const identityType=account=>account.startsWith('nick:')?'nickname':'account';
 const periods = { day: 1, week: 7, month: 30, all: 0 };
 const metrics = new Set(['ranked','lives','likes','gifts','shares']);
 const dayShift=(d,n)=>day(Date.parse(d+'T12:00:00Z')+n*86400000);
@@ -20,6 +24,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     CREATE TABLE IF NOT EXISTS tt_session_totals(guild TEXT,profile TEXT,broadcast TEXT,chat INTEGER DEFAULT 0,likes INTEGER DEFAULT 0,gifts INTEGER DEFAULT 0,shares INTEGER DEFAULT 0,follows INTEGER DEFAULT 0,subs INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,broadcast));
     CREATE TABLE IF NOT EXISTS tt_seen(id TEXT PRIMARY KEY,at INTEGER);
     CREATE INDEX IF NOT EXISTS tt_seen_at ON tt_seen(at);
+    CREATE TABLE IF NOT EXISTS tt_quality_daily(guild TEXT,profile TEXT,day TEXT,stable INTEGER DEFAULT 0,nickname INTEGER DEFAULT 0,unnamed INTEGER DEFAULT 0,observedIds INTEGER DEFAULT 0,duplicates INTEGER DEFAULT 0,members INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,day));
     CREATE TABLE IF NOT EXISTS tt_spam(guild TEXT,profile TEXT,account TEXT,at INTEGER,hash TEXT,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_link_requests(guild TEXT,profile TEXT,discord TEXT,codehash TEXT UNIQUE,expires INTEGER,account TEXT,handle TEXT,PRIMARY KEY(guild,profile,discord));
     CREATE TABLE IF NOT EXISTS tt_rank_cards(guild TEXT PRIMARY KEY,body TEXT NOT NULL);
@@ -33,8 +38,17 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   const totals=db.prepare(`INSERT INTO tt_session_totals VALUES(?,?,?,?,?,?,?,?,?)
     ON CONFLICT(guild,profile,broadcast) DO UPDATE SET chat=chat+excluded.chat,likes=likes+excluded.likes,gifts=gifts+excluded.gifts,shares=shares+excluded.shares,follows=follows+excluded.follows,subs=subs+excluded.subs`);
   const user = db.prepare('INSERT INTO tt_users VALUES(?,?,?,?,?) ON CONFLICT(guild,profile,account) DO UPDATE SET name=excluded.name,last=excluded.last WHERE excluded.last>=last');
-  const spamGet = db.prepare('SELECT at,hash FROM tt_spam WHERE guild=? AND profile=? AND account=?');
-  const spamPut = db.prepare('INSERT INTO tt_spam VALUES(?,?,?,?,?) ON CONFLICT(guild,profile,account) DO UPDATE SET at=excluded.at,hash=excluded.hash');
+  const qualityWrite=db.prepare(`INSERT INTO tt_quality_daily VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(guild,profile,day) DO UPDATE SET stable=stable+excluded.stable,nickname=nickname+excluded.nickname,unnamed=unnamed+excluded.unnamed,observedIds=observedIds+excluded.observedIds,duplicates=duplicates+excluded.duplicates,members=members+excluded.members`);
+  function quality(g,p,since,until){
+    const counted=db.prepare(`SELECT COALESCE(SUM(CASE WHEN account LIKE 'nick:%' THEN chat ELSE 0 END),0) nicknameMessages,
+      COALESCE(SUM(CASE WHEN account NOT LIKE 'nick:%' THEN chat ELSE 0 END),0) stableMessages FROM tt_daily WHERE guild=? AND profile=? AND day>=? AND day<=?`).get(g,p,since,until);
+    const q=db.prepare(`SELECT MIN(day) since,COALESCE(SUM(stable),0) stable,COALESCE(SUM(nickname),0) nickname,COALESCE(SUM(unnamed),0) unnamed,
+      COALESCE(SUM(observedIds),0) observedIds,COALESCE(SUM(duplicates),0) duplicates,COALESCE(SUM(members),0) members FROM tt_quality_daily WHERE guild=? AND profile=? AND day>=? AND day<=?`).get(g,p,since,until);
+    return {version:2,mode:'all-recorded-comments',since:q.since,stableMessages:counted.stableMessages,nicknameMessages:counted.nicknameMessages,
+      trackedMessages:counted.stableMessages+counted.nicknameMessages,knownRecordedMessages:counted.stableMessages+counted.nicknameMessages+q.unnamed,unnamedMessages:q.unnamed,observedIds:q.observedIds,technicalDuplicates:q.duplicates,memberEvents:q.members,
+      legacyStableMessages:Math.max(0,counted.stableMessages-q.stable)};
+  }
   const write = db.prepare(`INSERT INTO tt_daily VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(guild,profile,broadcast,day,account) DO UPDATE SET
     chat=chat+excluded.chat, ranked=ranked+excluded.ranked, likes=likes+excluded.likes,
@@ -58,7 +72,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     const until=day(now()), length=periods[period], since=length?dayShift(until,1-length):'';
     const firstSession=db.prepare('SELECT MIN(started) first FROM tt_sessions WHERE guild=? AND profile=?').get(g,p)?.first;
     const aggregates=(from,to,limit)=>db.prepare(`WITH totals AS (
-      SELECT d.account,u.name,SUM(d.chat) messages,SUM(d.ranked) ranked,COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
+      SELECT d.account,u.name,SUM(d.chat) messages,SUM(d.chat) ranked,COUNT(DISTINCT CASE WHEN d.chat>0 THEN d.broadcast END) lives,
         SUM(d.likes) likes,SUM(d.gifts) gifts,SUM(d.shares) shares
       FROM tt_daily d JOIN tt_users u USING(guild,profile,account)
       WHERE d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? GROUP BY d.account
@@ -69,7 +83,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     const priorFrom=length?dayShift(since,-length):'', priorTo=length?dayShift(since,-1):'';
     const comparable=!!(length&&firstSession&&day(firstSession)<priorFrom);
     const priorRank=comparable&&rows.length?db.prepare(`WITH totals AS (
-      SELECT d.account,u.name,SUM(d.ranked) ranked,COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
+      SELECT d.account,u.name,SUM(d.chat) ranked,COUNT(DISTINCT CASE WHEN d.chat>0 THEN d.broadcast END) lives,
         SUM(d.likes) likes,SUM(d.gifts) gifts,SUM(d.shares) shares
       FROM tt_daily d JOIN tt_users u USING(guild,profile,account)
       WHERE d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? GROUP BY d.account
@@ -79,17 +93,17 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     const chartFrom=since&&since>dayShift(until,-29)?since:dayShift(until,-29);
     const entries=rows.map(({account,...row})=>{
       const previous=priorPositions.get(account);
-      const out={...row,trend:previous===undefined?null:previous-row.position};
+      const out={...row,identity:identityType(account),trend:previous===undefined?null:previous-row.position};
       if(details){
         const span=db.prepare('SELECT MIN(day) first,MAX(day) last FROM tt_daily WHERE guild=? AND profile=? AND account=?').get(g,p,account);
-        const daily=db.prepare('SELECT day,SUM(ranked) ranked,SUM(chat) messages,COUNT(DISTINCT CASE WHEN ranked>0 THEN broadcast END) lives,SUM(likes) likes,SUM(gifts) gifts,SUM(shares) shares FROM tt_daily WHERE guild=? AND profile=? AND account=? AND day>=? AND day<=? GROUP BY day ORDER BY day').all(g,p,account,chartFrom,until);
+        const daily=db.prepare('SELECT day,SUM(chat) ranked,SUM(chat) messages,COUNT(DISTINCT CASE WHEN chat>0 THEN broadcast END) lives,SUM(likes) likes,SUM(gifts) gifts,SUM(shares) shares FROM tt_daily WHERE guild=? AND profile=? AND account=? AND day>=? AND day<=? GROUP BY day ORDER BY day').all(g,p,account,chartFrom,until);
         out.first=span?.first;out.last=span?.last;
         // No fabricated previous measurements: days without data are explicitly absent.
         out.daily=daily;
       }
       return out;
     });
-    return {period,metric,since,until,comparable,entries,available:now()>=retryAt&&!capacityBlocked};
+    return {period,metric,since,until,comparable,entries,quality:quality(g,p,since,until),available:now()>=retryAt&&!capacityBlocked};
   }
   function cardAction(g,p,action,b,channels){
     let c=getCard(g);
@@ -147,23 +161,26 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       db.exec('BEGIN');
       try{
         for(const [g,p,b,e] of batch){
-          const at=e.at;
-          if(!seen.run(digest(JSON.stringify([g,p,b,e.type,e.eventId])),at).changes)continue;
-          touch.run(at,0,g,p,b);
-          totals.run(g,p,b,+(e.type==='chat'),+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
-          const isChat=e.type==='chat', account=e.accountId;
-          // Never merge unknown identities by nick; those messages remain in raw chat logs.
-          if(!/^\d{1,32}$/.test(account||''))continue;
-          let ranked=0;
-          if(isChat){
-            const hash=digest(e.text.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' '));
-            const previous=spamGet.get(g,p,account);
-            if(e.text.trim()&&!/^!malina-link [A-Za-z0-9_-]{22}$/.test(e.text)&&(!previous||(at-previous.at>=2000&&(hash!==previous.hash||at-previous.at>=30000)))){
-              ranked=1;spamPut.run(g,p,account,at,hash);
-            }
+          const at=e.at, date=day(at), isChat=e.type==='chat';
+          if(e.duplicate){if(isChat)qualityWrite.run(g,p,date,0,0,0,0,1,0);continue;}
+          const trusted=e.eventIdSource!=='observed';
+          // Only a trusted provider event ID identifies a technical duplicate.
+          if(trusted&&!seen.run(digest(JSON.stringify([g,p,b,e.type,e.eventId])),at).changes){
+            if(isChat)qualityWrite.run(g,p,date,0,0,0,0,1,0);
+            continue;
           }
+          touch.run(at,0,g,p,b);
+          const isMember=e.type==='member';
+          if(isMember){qualityWrite.run(g,p,date,0,0,0,0,0,1);continue;}
+          totals.run(g,p,b,+isChat,+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
+          const account=identityKey(e);
+          if(isChat)qualityWrite.run(g,p,date,+(!!account&&stableId(account)),+(account.startsWith('nick:')), +(!account),+(!trusted),0,0);
+          // Without either stable ID or observed name, count only the session/quality totals.
+          if(!account)continue;
           user.run(g,p,account,String(e.name||'').slice(0,64),at);
-          write.run(g,p,b,day(at),account,+isChat,ranked,+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
+          // Compatibility column remains, but every distinct observed comment is ranked.
+          // Historic raw chat counts are used by all ranking queries; no old data are rewritten.
+          write.run(g,p,b,date,account,+isChat,+isChat,+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
         }
         db.exec('COMMIT');
       }catch(e){db.exec('ROLLBACK');throw e;}
@@ -210,7 +227,13 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       if(!p||!b||!types.has(e.type)||!e.eventId||now()<retryAt||capacityBlocked&&now()<capacityCheck)return;
       if(pending.length>=1000){failed();return;}
       if(!pending.length)due=now()+3000;
-      pending.push([g,p,b,{...e,at:Number.isSafeInteger(e.at)?e.at:now(),text:String(e.text||'').slice(0,350)}]);
+      pending.push([g,p,b,{type:e.type,eventId:e.eventId,eventIdSource:e.eventIdSource,name:e.name,accountId:e.accountId,at:Number.isSafeInteger(e.at)?e.at:now()}]);
+      if(pending.length>=100)flush();
+    },
+    duplicate(g,p,b,e){
+      if(!p||!b||e.type!=='chat'||e.eventIdSource==='observed'||now()<retryAt||pending.length>=1000)return;
+      if(!pending.length)due=now()+3000;
+      pending.push([g,p,b,{type:'chat',duplicate:true,at:Number.isSafeInteger(e.at)?e.at:now()}]);
       if(pending.length>=100)flush();
     },
     maintain(){
@@ -229,14 +252,14 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       flush();
       const until=day(now());
       const since=periods[period]?day(Date.parse(until+'T12:00:00Z')-(periods[period]-1)*86400000):'';
-      const ranking=db.prepare(`SELECT u.name, SUM(d.chat) messages, SUM(d.ranked) ranked, COUNT(DISTINCT CASE WHEN d.ranked>0 THEN d.broadcast END) lives,
+      const ranking=db.prepare(`SELECT u.name,CASE WHEN d.account LIKE 'nick:%' THEN 'nickname' ELSE 'account' END identity, SUM(d.chat) messages, SUM(d.chat) ranked, COUNT(DISTINCT CASE WHEN d.chat>0 THEN d.broadcast END) lives,
         MAX(l.discord) discord, SUM(d.likes) likes, SUM(d.gifts) gifts, SUM(d.shares) shares, SUM(d.follows) follows, SUM(d.subs) subscriptions
         FROM tt_daily d JOIN tt_users u USING(guild,profile,account) LEFT JOIN tt_links l ON l.guild=d.guild AND l.profile=d.profile AND l.account=d.account WHERE d.guild=? AND d.profile=? AND d.day>=?
-        GROUP BY d.account ORDER BY ranked DESC,lives DESC,messages DESC,u.name COLLATE NOCASE LIMIT 100`).all(g,p,since);
+        GROUP BY d.account HAVING SUM(d.chat)>0 ORDER BY ranked DESC,lives DESC,messages DESC,u.name COLLATE NOCASE LIMIT 100`).all(g,p,since);
       const sessions=db.prepare(`SELECT started,last,ended,peak,
-        COALESCE((SELECT SUM(chat) FROM tt_daily d WHERE d.guild=s.guild AND d.profile=s.profile AND d.broadcast=s.broadcast),0) messages
+        MAX(COALESCE((SELECT SUM(chat) FROM tt_daily d WHERE d.guild=s.guild AND d.profile=s.profile AND d.broadcast=s.broadcast),0),COALESCE((SELECT chat FROM tt_session_totals t WHERE t.guild=s.guild AND t.profile=s.profile AND t.broadcast=s.broadcast),0)) messages
         FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 50`).all(g,p);
-      return {period,since,ranking,sessions,available:now()>=retryAt&&!capacityBlocked};
+      return {period,since,ranking,sessions,quality:quality(g,p,since,until),available:now()>=retryAt&&!capacityBlocked};
     },
     board,cardView,cardAction,cardWork,
     close:flush,

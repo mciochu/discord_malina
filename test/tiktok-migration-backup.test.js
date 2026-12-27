@@ -40,3 +40,26 @@ test('fresh database creates no unnecessary migration copy',t=>{
   const db=store(join(dir,'live.sqlite'));db.close();
   assert.ok(!readdirSync(dir).some(n=>n.includes('.pre-tiktok-')));
 });
+
+test('v1 TikTok quality upgrade creates one verified native backup and preserves raw historic counts',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'malina-quality-migration-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'live.sqlite'),g='123456789012345678',p='streamer';
+ const original=store(path);original.close();
+ const v1=new DatabaseSync(path);v1.exec('DROP TABLE tt_quality_daily; PRAGMA journal_mode=WAL');
+ v1.prepare('INSERT INTO tt_users VALUES(?,?,?,?,?)').run(g,p,'1','Old',1);
+ v1.prepare('INSERT INTO tt_sessions(guild,profile,broadcast,started,last) VALUES(?,?,?,?,?)').run(g,p,'old',1,1);
+ v1.prepare('INSERT INTO tt_daily VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(g,p,'old','2026-12-01','1',9,2,0,0,0,0,0);
+ const updated=store(path,()=>Date.parse('2026-12-27T20:00:00Z'));
+ const backups=()=>readdirSync(dir).filter(n=>n.includes('.pre-tiktok-quality-'));
+ assert.equal(backups().length,1);
+ const copy=new DatabaseSync(join(dir,backups()[0]),{readOnly:true});
+ assert.equal(copy.prepare('PRAGMA quick_check').get().quick_check,'ok');
+ assert.equal(copy.prepare('SELECT chat FROM tt_daily').get().chat,9);
+ assert.equal(copy.prepare('SELECT ranked FROM tt_daily').get().ranked,2);
+ assert.equal(copy.prepare("SELECT count(*) n FROM sqlite_master WHERE name='tt_quality_daily'").get().n,0);
+ copy.close();
+ const result=updated.analytics.view(g,p,'all');
+ assert.equal(result.ranking[0].messages,9);assert.equal(result.ranking[0].ranked,9);
+ assert.equal(result.quality.legacyStableMessages,9);
+ updated.close();v1.close();const again=store(path);again.close();assert.equal(backups().length,1);
+});

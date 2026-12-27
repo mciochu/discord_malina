@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { noticeMetadata } from './notices.js';
 export function roomMetadata(info, now=Date.now()) {
   const d=info?.data||info||{};
@@ -13,9 +14,13 @@ export function normalize(type, e, now = Date.now()) {
   const id = String(u.id || u.userId || name).slice(0, 72);
   const rawAccount = u.id || u.userId;
   const accountId =
-    typeof rawAccount === 'string' || Number.isSafeInteger(rawAccount) ? String(rawAccount) : '';
+    typeof rawAccount === 'string' || typeof rawAccount === 'bigint' || Number.isSafeInteger(rawAccount) ? String(rawAccount) : '';
   const raw = Number(c.createTime || e.createTime);
   const at = raw > 1e12 ? raw : raw * 1000;
+  const providerAt=Number.isSafeInteger(at)&&at>0&&at<=now+2000?at:null;
+  const messageId=c.msgId;
+  const trustedId=(typeof messageId==='string'||typeof messageId==='bigint'||Number.isSafeInteger(messageId))&&/^[A-Za-z0-9._:-]{1,128}$/.test(String(messageId))&&String(messageId)!=='0'?String(messageId):null;
+  const eventId=trustedId||'observed:'+randomUUID();
   const logText = String(e.content ?? e.comment ?? '');
   const text = logText.slice(0, 350);
   return {
@@ -27,11 +32,12 @@ export function normalize(type, e, now = Date.now()) {
     mod: !!(ident.isModeratorOfAnchor || ident.isAnchor || u.isModerator || u.isAdmin),
     text,
     logText,
-    eventId:
-      c.msgId && c.msgId !== '0' ? String(c.msgId) : [id, at || Math.floor(now / 1500), text].join('|'),
-    at: now,
-    delay: at > 0 && at <= now + 2000 ? Math.max(0, now - at) : null,
+    eventId,
+    eventIdSource:trustedId?'provider':'observed',
+    at: now,providerAt,
+    delay: providerAt===null?null:Math.max(0,now-providerAt),
     viewers: Number(e.total ?? e.viewerCount) || 0,
+    metrics: Object.fromEntries(Object.entries({likeCount:e.likeCount,totalLikes:e.totalLikeCount,giftId:e.giftId,repeatCount:e.repeatCount,diamondCount:e.diamondCount,repeatEnd:typeof e.repeatEnd==='boolean'?+e.repeatEnd:undefined,shareCount:e.shareCount}).filter(([,v])=>Number.isSafeInteger(v)&&v>=0)),
     ...(type==='roomUser'?{viewerObserved:(typeof (e.total??e.viewerCount)==='number'||(typeof (e.total??e.viewerCount)==='string'&&/^\d+$/.test(e.total??e.viewerCount)))&&Number.isSafeInteger(Number(e.total??e.viewerCount))&&Number(e.total??e.viewerCount)>=0}:{}),
   };
 }
