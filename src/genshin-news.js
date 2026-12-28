@@ -51,12 +51,16 @@ export function officialItems(rows, kind, now = Date.now()) {
     if (kind === 'banners') {
       if (!/Event Wishes? Notice/i.test(title)) continue;
       const notices = [];
+      let matchedRanges = 0;
+      let datedRanges = 0;
       for (const [, name, range] of body.matchAll(
         /Event Wish "[^"]{1,90}" - Boosted Drop Rate for ([^!]{2,160})!.{0,260}?Event Wish Duration[〓: ]+([^〓]{1,100})〓/g
       )) {
+        matchedRanges++;
         const end = range.match(/[–—~-]\s*(\d{4}\/\d{2}\/\d{2}) (\d\d:\d\d)\s*$/);
         const until = end ? date(end[1]) : null;
-        if (!until || until + day < now || until > now + 60 * day) continue;
+        if (until !== null) datedRanges++;
+        if (until === null || until + day < now || until > now + 60 * day) continue;
         // These times have no UTC offset. Show the publisher's wall time unchanged.
         notices.push(cleanName(name.replace(/^"[^"]+" /, '')) + ' · do ' + end[1] + ' ' + end[2]);
       }
@@ -67,7 +71,8 @@ export function officialItems(rows, kind, now = Date.now()) {
             notices.slice(0, 3).join('\n') +
             '\nGodziny wg ogłoszenia. Sprawdź czas na swoim serwerze.'
         );
-      else if (now - published < 14 * day) items.push(source + ' · sprawdź terminy w ogłoszeniu');
+      else if ((!matchedRanges || datedRanges < matchedRanges) && now - published < 14 * day)
+        items.push(source + ' · sprawdź terminy w ogłoszeniu');
       continue;
     }
     const range = eventWindow(body);
@@ -83,9 +88,13 @@ export function officialItems(rows, kind, now = Date.now()) {
   }
   return items.slice(0, 3);
 }
+const staleMax = 2 * 60 * 60000;
+
 export function newsReader(fetcher = fetch) {
   let pending,
-    cache = [],
+    cache = null,
+    lastSuccess = null,
+    failed = false,
     until = 0;
   async function refresh(now) {
     until = now + 60000;
@@ -102,9 +111,13 @@ export function newsReader(fetcher = fetch) {
       const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       requireThat(payload.retcode === 0 && Array.isArray(payload.data?.list), 502);
       cache = payload.data.list.slice(0, 20);
+      lastSuccess = now;
+      failed = false;
       until = now + 15 * 60000;
     } catch {
-      cache = [];
+      // A failed refresh is not a successful empty response. Keep only the
+      // bounded previous snapshot, and never present it as fresh.
+      failed = true;
     }
   }
   return async (kind, now = Date.now()) => {
@@ -113,18 +126,62 @@ export function newsReader(fetcher = fetch) {
         pending = null;
       });
     if (pending) await pending;
-    return officialItems(cache, kind, now);
+    if (cache === null || lastSuccess === null || now - lastSuccess > staleMax) {
+      cache = null;
+      return { state: 'unavailable', items: [], lastSuccess };
+    }
+    // Re-evaluate the publication and event windows on *every* read, not only
+    // when the official source responds. Expired events never survive a cache hit.
+    const items = officialItems(cache, kind, now);
+    return { state: failed ? 'stale' : items.length ? 'fresh' : 'no-matching-notices', items, lastSuccess };
   };
 }
 export const latest = newsReader();
 export async function enrichNews(payload, kind, read = latest) {
-  const official = await read(kind).catch(() => []);
-  if (!official.length) return payload;
+  let result;
+  try {
+    result = await read(kind);
+  } catch {
+    result = { state: 'unavailable', items: [], lastSuccess: null };
+  }
   const card = payload.embeds[0];
-  const local = card.description.startsWith('Brak wpisów') ? '' : card.description;
-  card.description = official.join('\n\n');
-  if (local && card.description.length + local.length < 3900)
-    card.description += '\n\n**Kalendarz społeczności**\n' + local;
-  card.footer = { text: 'HoYoverse  ·  najnowsze komunikaty (EN)' };
+  const local = card.description;
+  const sections = [];
+  if (result.state === 'stale') {
+    const when = Number.isFinite(result.lastSuccess)
+      ? ' (<t:' + Math.floor(result.lastSuccess / 1000) + ':R>)'
+      : '';
+    sections.push('⚠️ **HoYoverse chwilowo niedostępne.** Ostatni udany odczyt' + when + '.');
+    if (!result.items.length) sections.push('Brak pasujących pozycji w zachowanej kopii komunikatów. Sprawdź źródło.');
+  } else if (result.state === 'unavailable') {
+    sections.push('⚠️ **Nie udało się sprawdzić HoYoverse.** Nie oznacza to braku wydarzeń. Sprawdź źródło.');
+  } else if (result.state === 'no-matching-notices') {
+    sections.push('Brak pasujących ogłoszeń w pobranych komunikatach. Sprawdź źródło.');
+  }
+  // Preserve the local calendar ahead of optional official previews. Fit whole
+  // entries within the Discord embed limit rather than clipping Markdown links.
+  const official = [];
+  const calendar = [];
+  let shortened = false;
+  const calendarTitle = '**Kalendarz społeczności**\n';
+  const description = () =>
+    [...sections, ...official, ...(calendar.length ? [calendarTitle + calendar.join('\n\n')] : [])].join('\n\n');
+  function addEntry(target, entry) {
+    target.push(entry);
+    if (description().length > 3900) {
+      target.pop();
+      shortened = true;
+    }
+  }
+  if (!local.startsWith('Brak wpisów') || !result.items.length)
+    for (const entry of local.split('\n\n')) addEntry(calendar, entry);
+  for (const item of result.items) addEntry(official, item);
+  if (shortened) sections.push('Więcej pozycji w źródle lub kalendarzu.');
+  card.description = description();
+  const status =
+    result.state === 'stale' ? 'HoYoverse · kopia z ostatniego odczytu (EN)' :
+    result.state === 'unavailable' ? 'HoYoverse · źródło niedostępne' :
+    'HoYoverse · pobrane ogłoszenia (EN)';
+  card.footer = { text: status + '  ·  kalendarz: wpisy administracji' };
   return payload;
 }
