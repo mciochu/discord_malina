@@ -115,7 +115,7 @@ function context() {
     save,
     toast,
     navigate,
-    call:(op,body)=>api('/api/guilds/'+guild+'/'+op,body),
+    call:(op,body,options)=>api('/api/guilds/'+guild+'/'+op,body,options),
   };
 }
 
@@ -221,7 +221,7 @@ function issue(e) {
   }
   toast(errors[e.status] || 'Nie udało się połączyć. Sprawdź połączenie i spróbuj ponownie.', true);
 }
-async function api(url, body) {
+async function api(url, body, {signal} = {}) {
   const opt = body
     ? {
         method: 'POST',
@@ -235,7 +235,7 @@ async function api(url, body) {
   const r = await fetch(url, {
     ...opt,
     cache: 'no-store',
-    signal: AbortSignal.timeout(22000),
+    signal: signal?AbortSignal.any([signal,AbortSignal.timeout(22000)]):AbortSignal.timeout(22000),
   });
   if (!r.ok) throw { status: r.status };
   return r.json();

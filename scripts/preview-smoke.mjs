@@ -123,6 +123,7 @@ const types = {
   '.woff2': 'font/woff2',
 };
 let loggedIn = true;
+const auditCalls=[];
 const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -142,12 +143,13 @@ const server = http.createServer(async (req, res) => {
       await new Promise(resolve=>setTimeout(resolve,150));
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
-        connection:{state:'connected',live:true,viewers:128,connectedAt:Date.parse('2026-12-27T18:00Z'),checkedAt:Date.parse('2026-12-27T18:05Z')},board:{available:true,metric:'ranked',period:'all',quality:{version:2,stableMessages:100,nicknameMessages:20,unnamedMessages:3},entries:Array.from({length:10},(_,i)=>({name:i===0?'TestWidz':i===1?'BardzoDługaNazwaWidza_ABC123456789012345678901234567890123':'Widz '+(i+1),identity:i===1?'nickname':'verified',messages:324-i*27,ranked:324-i*27,lives:12-i,likes:142-i*10,gifts:i,shares:1,trend:i%3===0?2:i%3===1?-1:null,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-25',messages:12,ranked:12},{day:'2026-12-26',messages:40,ranked:40},{day:'2026-12-27',messages:28,ranked:28}]}))},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,legacyArchive:{state:'complete',imported:108,overlap:4,unresolved:2,invalid:0,files:3,completedFiles:3,changedFiles:0},ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
+        connection:{state:'connected',live:true,viewers:0,viewerQuality:'fresh',viewerObservedAt:Date.parse('2026-12-27T18:05Z'),connectedAt:Date.parse('2026-12-27T18:00Z'),checkedAt:Date.parse('2026-12-27T18:05Z')},board:{available:true,metric:'ranked',period:'all',since:'',until:'2026-12-27',quality:{version:2,stableMessages:100,nicknameMessages:20,unnamedMessages:3},entries:Array.from({length:10},(_,i)=>({name:i===0?'TestWidz':i===1?'BardzoDługaNazwaWidza_ABC123456789012345678901234567890123':'Widz '+(i+1),identity:i===1?'nickname':'verified',profileKey:'testviewer'+i,messages:324-i*27,ranked:324-i*27,lives:12-i,likes:142-i*10,gifts:i,shares:1,trend:i%3===0?2:i%3===1?-1:null,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-25',messages:12,ranked:12},{day:'2026-12-26',messages:40,ranked:40},{day:'2026-12-27',messages:28,ranked:28}]}))},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,recordingHealth:{state:'incomplete',lastCommit:Date.parse('2026-12-27T18:05Z'),observedGap:true},legacyArchive:{state:'complete',imported:108,overlap:4,unresolved:2,invalid:0,files:3,completedFiles:3,changedFiles:0},ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:Array.from({length:7},(_,i)=>({started:Date.parse('2026-12-27T18:00Z')-i*86400000,last:Date.parse('2026-12-27T18:05Z')-i*86400000,ended:null,peak:10,messages:10}))}}));
     }
     if(path==='/api/guilds/'+id+'/tiktok-audit'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       const body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
-      const data=body.action==='messages'?{available:true,viewer:{name:'TestWidz',identity:'account',position:1,messages:324},recorded:324,matched:324,duplicates:0,unranked:0,invalid:0,partial:false,rows:[{at:Date.now(),text:'Testowa wiadomość, <script>bez HTML</script>',source:'WSS v2',ref:'abcdef012345'}],more:true}:{available:true,profile:'dretwyandrzej',sessions:[{key:'testsession',started:Date.now(),ended:null}],viewers:[{key:'testviewer',name:'TestWidz',identity:'account',position:1,messages:324}],more:false};
+      auditCalls.push(body);await new Promise(resolve=>setTimeout(resolve,200));
+      const data=body.action==='messages'?{available:true,viewer:{name:'TestWidz',identity:'account',position:1,messages:324},recorded:324,matched:324,duplicates:0,unranked:0,invalid:0,partial:false,rows:[{at:Date.now(),text:'Testowa wiadomość, <script>bez HTML</script>',source:'WSS v2',ref:'abcdef012345'}],more:true}:{available:true,profile:'dretwyandrzej',sessions:[{key:'testsession',started:Date.now(),ended:null}],viewers:[{key:'testviewer0',name:'TestWidz',identity:'account',position:1,messages:324}],more:false};
       res.setHeader('content-type','application/json');return res.end(JSON.stringify(data));
     }
     if(path==='/api/guilds/'+id+'/tiktok-announcements'){
@@ -281,6 +283,7 @@ try {
     [390, 844, 'mobile'],
     [768, 1024, 'tablet'],
     [1920, 1080, 'wide'],
+    [320, 740, 'narrow'],
   ]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
@@ -319,11 +322,16 @@ try {
         if(name==='TikTok LIVE'){
           assert.ok(await run('!document.querySelector(".draft") && !document.querySelector("main").innerText.includes("Próba transmisji")'));
           assert.ok(await run('document.querySelector("main").innerText.includes("TestWidz")'));
-          assert.ok(await run('document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
-          assert.equal(await run('document.querySelectorAll(".rank-podium-card").length'),3);
-          assert.equal(await run('document.querySelectorAll(".rank-list-card").length'),7);
-          assert.ok(await run('document.querySelector(".rank-podium-card.rank-place-2").innerText.includes("Niezweryfikowany nick")'));
-          assert.ok(await run('Array.from(document.querySelectorAll(".rank-podium-card,.rank-list-card,.rank-list-main,.rank-controls"),x=>x.scrollWidth<=x.clientWidth+2).every(Boolean)'));
+          assert.ok(await run('document.querySelector(".rank-table-row")?.innerText.includes("TestWidz")'));
+          assert.equal(await run('document.querySelectorAll(".rank-table").length'),1);
+          assert.equal(await run('document.querySelectorAll(".rank-table-row").length'),10);
+          assert.equal(await run('document.querySelectorAll(".rank-compact-medal").length'),3);
+          assert.ok(await run('document.querySelectorAll(".rank-table-row")[1].innerText.includes("Niezweryfikowany nick")'));
+          assert.ok(await run('Array.from(document.querySelectorAll(".rank-table,.rank-table-row,.rank-controls"),x=>x.scrollWidth<=x.clientWidth+2).every(Boolean)'));
+          assert.ok(await run('Array.from(document.querySelectorAll(".tt-live-stat")).some(x=>x.innerText.includes("Widzowie")&&x.innerText.endsWith("0")) && document.querySelector(".tt-live-status").innerText.includes("Zapis niepełny")'));
+          assert.equal(await run('document.querySelectorAll(".tt-archive-row").length'),5);
+          await run('document.querySelector("[data-rank-focus=archive-toggle]").click()');
+          assert.equal(await run('document.querySelectorAll(".tt-archive-row").length'),7);
           if(process.env.MALINA_SHOTS){
             await run('document.querySelector(".rank-workspace").scrollIntoView({block:"start"})');
             await sleep(100);
@@ -332,24 +340,41 @@ try {
 
           assert.ok(await run('Array.from(document.querySelectorAll(".rank-tabs button"),b=>b.textContent).join("|").includes("Stali bywalcy")'));
           assert.ok(await run('document.querySelector("main").innerText.includes("Karta TOP 10 na Discordzie")'));
-          await run('document.querySelector(".rank-details").open=true');
-          assert.ok(await run('!!document.querySelector(".rank-details progress")'));
+          await run('document.querySelector(".rank-table-toggle").click()');
+          assert.ok(await run('!!document.querySelector(".rank-details progress")&&document.querySelectorAll(".rank-details").length===1'));
+          await run('document.querySelectorAll(".rank-table-toggle")[1].click()');
+          assert.equal(await run('document.querySelectorAll(".rank-details").length'),1);
+          await run('document.querySelector(".rank-table-toggle").click()');
           assert.ok(await run('document.querySelector(".rank-quality").textContent.includes("Bez nazwy")'));
           assert.ok(await run('Array.from(document.querySelectorAll(".rank-explainer"),d=>d.textContent).some(t=>t.includes("Starsze archiwum czatu")&&t.includes("Zaimportowane wiadomości"))'));
           await run('window.__liveMain=document.querySelector("main");window.__rankNode=document.querySelector(".rank-workspace");document.querySelector(".page-refresh").click()');
-          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-podium-card")?.innerText.includes("TestWidz")'));
+          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-table-row")?.innerText.includes("TestWidz")'));
           for(let i=0;i<30;i++){if(await run('document.querySelector(".tiktok-workspace")?.getAttribute("aria-busy")==="false"'))break;await sleep(50);}
-          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-workspace")===window.__rankNode && document.querySelector(".rank-details")?.open && !document.querySelector(".draft")'));
+          assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-workspace")===window.__rankNode && !!document.querySelector(".rank-details") && !document.querySelector(".draft")'));
           await run('delete window.__liveMain;delete window.__rankNode');
-          await run('Array.from(document.querySelectorAll(".tt-audit-tabs button")).find(b=>b.textContent.includes("Statystyki")).click()');
-          for(let i=0;i<30;i++){if(await run('!!document.querySelector(".tt-audit-viewer")'))break;await sleep(50);}
+          await run('Array.from(document.querySelectorAll(".rank-details button")).find(b=>b.textContent==="Sprawdź wiadomości").click()');
+          for(let i=0;i<40;i++){if(await run('!!document.querySelector(".tt-audit-message")'))break;await sleep(50);}
           assert.ok(await run('document.querySelector(".tiktok-content").hidden && !document.querySelector(".tt-audit").hidden && !!document.querySelector(".tt-audit-viewer")'));
-          await run('document.querySelector(".tt-audit-viewer").click()');
+          assert.equal(auditCalls.at(-1).viewer,'testviewer0');
+          assert.equal(auditCalls.at(-1).until,'2026-12-27');
           for(let i=0;i<30;i++){if(await run('!!document.querySelector(".tt-audit-message")'))break;await sleep(50);}
           assert.ok(await run('document.querySelector(".tt-audit-message")?.innerText.includes("<script>bez HTML</script>") && !document.querySelector(".tt-audit-message script") && document.querySelector(".tt-audit-detail").innerText.includes("Liczby zgodne")'));
           assert.ok(await run('Array.from(document.querySelectorAll(".tt-audit,.tt-audit-list,.tt-audit-message,.tt-audit-summary"),x=>x.scrollWidth<=x.clientWidth+2).every(Boolean)'));
-          await run('document.querySelector(".tt-audit-tabs button").click()');
-          assert.ok(await run('document.querySelector(".tt-audit").hidden && !document.querySelector(".tt-audit-message") && !document.querySelector(".tiktok-content").hidden'));
+          const beforeRefresh=auditCalls.length;
+          await run('document.querySelector(".page-refresh").click()');
+          for(let i=0;i<40;i++){if(auditCalls.length>beforeRefresh&&await run('!!document.querySelector(".tt-audit-message")&&document.querySelector(".tt-audit").getAttribute("aria-busy")==="false"'))break;await sleep(50);}
+          assert.ok(auditCalls.length>beforeRefresh);
+          assert.equal(auditCalls.at(-1).viewer,'testviewer0');
+          assert.equal(auditCalls.at(-1).until,'2026-12-27');
+          // Change filters during the delayed response; no stale results, busy resets immediately.
+          await run('document.querySelector(".tt-audit-viewer").click();const x=document.querySelector(".tt-audit input[type=date]");x.value="2026-12-20";x.dispatchEvent(new Event("change"))');
+          assert.ok(await run('document.querySelector(".tt-audit").getAttribute("aria-busy")==="false"&&!document.querySelector(".tt-audit-message")'));
+          await sleep(250);
+          assert.ok(await run('!document.querySelector(".tt-audit-viewer")&&!document.querySelector(".tt-audit-message")&&document.querySelector(".tt-audit").getAttribute("aria-busy")==="false"'));
+          await run('Array.from(document.querySelectorAll(".tt-audit-filters button")).find(b=>b.textContent==="Pokaż widzów").click();document.querySelector(".tt-audit-tabs button").click()');
+          assert.ok(await run('document.querySelector(".tt-audit").hidden && !document.querySelector(".tt-audit-message") && !document.querySelector(".tiktok-content").hidden && document.querySelector(".tt-audit").getAttribute("aria-busy")==="false"'));
+          await sleep(250);
+          assert.ok(await run('!document.querySelector(".tt-audit-viewer")'));
 
         }
       }
