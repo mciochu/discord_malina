@@ -30,8 +30,8 @@ export function liveCard(job, end=job.phase==='finish') {
     else content='🔴 Live wystartował!';
   }else{
     if(meta.title)embed.description='**'+clean(meta.title)+'**\nDziękujemy za wspólną transmisję!';
-    field('Koniec potwierdzony',stamp(job.ended));
     const exact=job.reason==='streamEnd';
+    field(exact?'Koniec potwierdzony':job.reason==='superseded'?'Wykryto nową transmisję':'Wykryto koniec LIVE',stamp(job.ended));
     const measured=Math.max(start,exact?job.ended:job.last);
     field(meta.start&&exact?'Czas trwania':'Czas do ostatniego potwierdzenia','≈ '+duration(measured-start));
     if(!exact)field('Ostatni potwierdzony LIVE',stamp(job.last));

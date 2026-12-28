@@ -83,7 +83,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
     const view=await bot({op:'view',guild,actor});
     return view?.id===guild;
   };
-  const live=liveService({origin,...liveOptions,members,canRequestLong});
+  const live=liveService({origin,...liveOptions,members,canRequestLong,naturalMapping:mapping});
   const storage=preview?drafts(draftPath):null;
   const samples=[];
   const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};
@@ -93,7 +93,8 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
     flows = new Expiring(),
     limits = new Expiring(10000);
   const refreshing = new Map();
-  const valid = (sid, user) => sessions.get(sid)?.csrf === user.csrf;
+  let shuttingDown=false,resourcesClosed=false;
+  const valid = (sid, user) => !shuttingDown && sessions.get(sid)?.csrf === user.csrf;
   async function accessFor(sid, user) {
     if (!user.accessUntil || user.accessUntil > Date.now() + 30000) return user;
     requireThat(user.refresh, 401);
@@ -125,6 +126,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
     { maxHeaderSize: 12288, requestTimeout: 12000, headersTimeout: 8000 },
     async (req, res) => {
       try {
+        requireThat(!shuttingDown,503);
         requireThat(req.headers.host === host && req.url.startsWith('/') && !req.url.startsWith('//'), 403);
         const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
         const url = new URL(req.url, origin);
@@ -372,6 +374,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           })
         );
       } catch (e) {
+        if(shuttingDown){res.destroy();return;}
         if (!res.headersSent) {
           if (e instanceof Failure && e.status === 401 && req.url.startsWith('/api/')) {
             sessions.take(readCookie(req, 'malina'));
@@ -385,17 +388,56 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
   live.attach(server);
   server.keepAliveTimeout = 5000;
   server.maxConnections = 256;
-  server.on('close', () => {
+  function closeResources(){
+    if(resourcesClosed)return;
+    shuttingDown=resourcesClosed=true;
     clearInterval(cleanup);clearInterval(monitoring);
-    live.close(); storage?.close(); sessions.close();
+    try{live.close();}finally{try{storage?.close();}finally{sessions.close();}}
+  }
+  server.on('close', () => {
+    try{closeResources();}catch{console.error('Malina panel shutdown incomplete');}
   });
+  let shutdown;
+  server.shutdown=()=>{
+    if(shutdown)return shutdown;
+    shuttingDown=true;
+    let error;
+    shutdown=new Promise((resolve,reject)=>{
+      // Stop accepting requests before releasing resources. SSE and upgraded
+      // sockets are closed by live.close; incomplete HTTP bodies cannot stall.
+      server.close(e=>error?reject(error):e&&e.code!=='ERR_SERVER_NOT_RUNNING'?reject(e):resolve());
+      try{closeResources();}catch(e){error=e;}
+      server.closeAllConnections();
+    });
+    return shutdown;
+  };
   return server;
+}
+// Only the panel entrypoint registers process handlers. Exporting this small
+// adapter lets a fixture use the exact shutdown path with a fake receiver.
+export function installPanelShutdown(server,stopSync=()=>{}){
+  let stopping=false;
+  const stop=()=>{
+    if(stopping)return;
+    stopping=true;
+    // Unref keeps a fully drained process free to terminate immediately;
+    // otherwise enforce a finite exit even if an unrelated async task stalls.
+    const deadline=setTimeout(()=>process.exit(1),5000);deadline.unref();
+    try{stopSync();}catch{console.error('Malina background shutdown incomplete');}
+    server.shutdown().then(
+      ()=>{clearTimeout(deadline);process.exit(0);},
+      ()=>{clearTimeout(deadline);console.error('Malina panel shutdown incomplete');process.exit(1);}
+    );
+  };
+  process.on('SIGINT',stop);
+  process.on('SIGTERM',stop);
 }
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const { PUBLIC_ORIGIN: origin, DISCORD_CLIENT_ID: clientId, DISCORD_CLIENT_SECRET: secret } = process.env;
-  startEnkaSync();
+  const stopSync=startEnkaSync();
   const oauth = discordAuth({ origin, clientId, secret });
   const server = createPanel({ origin, clientId, oauth, liveOptions:{path:'live.sqlite',chatLogDir:'live-chat-logs',gid:process.env.MALINA_LIVE_GID}, sessionPath:'sessions.sqlite',preview:true,draftPath:'drafts.sqlite' });
+  installPanelShutdown(server,stopSync);
   server.listen(Number(process.env.MALINA_PORT ?? 8787), '127.0.0.1', () =>
     console.log('Malina panel ready', server.address().port)
   );

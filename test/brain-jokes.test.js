@@ -117,7 +117,8 @@ test('live joke path uses exact database text and no automatic actions or cross-
   assert.equal(await brain.message(msg('Malina, daj suchara')), true);
   assert.equal(messages[0].content, fixtures[0].text);
   assert.equal(await brain.message(msg('jeszcze jeden', { author: { id: '223456789012345678' } })), false);
-  assert.equal(await brain.message(msg('jeszcze jeden')), true);
+  assert.equal(await brain.message(msg('jeszcze jeden')), false);
+  assert.equal(await brain.message(msg('jeszcze jeden', { reference: { messageId: 'r1' } })), true);
   assert.equal(messages[1].content, fixtures[1].text);
   assert.equal(await brain.message(msg('Malina, opowiedz żart informatyczny')), true);
   assert.equal(messages[2].content, fixtures[2].text);

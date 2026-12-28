@@ -50,6 +50,16 @@ function viewerName(u){
   return url?'['+name+']('+url+')':name;
 }
 const nickname=u=>u.identity==='historical'?' · nick historyczny':u.identity==='nickname'?' · niezweryfikowany nick':'';
+// Recording state describes our aggregates, never full provider coverage.
+// Use categorical states only, so advancing lastCommit cannot trigger a public edit.
+const dataUnavailable=b=>b?.available===false||b?.recordingHealth?.state==='unavailable';
+function recordingNotice(data){
+  const h=data?.recordingHealth;
+  if(dataUnavailable(data))return 'Dane rankingu niedostępne';
+  if(h?.observedGap===true||h?.state==='incomplete')return 'Zapis rankingu niepełny';
+  if(h?.state!=='recording')return 'Stan zapisu rankingu nieznany';
+  return null;
+}
 const payload=components=>({flags:V2,components,allowedMentions:{parse:[]}});
 function periodActions(prefix,period,metric,mode='view'){
   return actions(...Object.keys(rankPeriod).map(p=>btn(shortPeriods[p],prefix+':'+mode+':'+p+(mode==='view'?':'+metric:''),p===period?1:2)));
@@ -65,7 +75,7 @@ function rankControls(board,prefix){
 export function rankingCardPayload(board,{session=null}={}){
   if(!validMetric(board?.metric)||!validPeriod(board?.period)||!Array.isArray(board?.entries))throw Error('invalid board');
   const label=metricInfo[board.metric], period=rankPeriod[board.period], prefix=session?'mlrank:p:'+session:'mlrank:u';
-  const top=board.entries.slice(0,10);
+  const unavailable=dataUnavailable(board),top=unavailable?[]:board.entries.slice(0,10);
   if(top.some(u=>!Number.isSafeInteger(score(u,board.metric))||score(u,board.metric)<0))throw Error('invalid score');
   const rows=top.map((u,i)=>{
     const place=['🥇','🥈','🥉'][i]||String(i+1).padStart(2,'0')+'.';
@@ -75,14 +85,15 @@ export function rankingCardPayload(board,{session=null}={}){
   const legend=[label.note,
     top.some(u=>u.identity==='historical')?'† nick historyczny':null,
     top.some(u=>u.identity==='nickname')?'‡ niezweryfikowany nick':null,
-    board.comparable?'↑↓ zmiana pozycji':null].filter(Boolean).join(' · ');
+    !unavailable&&board.comparable?'↑↓ zmiana w zapisie':null,recordingNotice(board)].filter(Boolean).join(' · ');
   const heading=nativeMarker+'\n**Ranking widzów TikTok** · '+period+'\n**'+label.unit[0].toLocaleUpperCase('pl-PL')+label.unit.slice(1)+'**';
   return payload([container(burgundy,text(heading),
-    text(rows.length?rows.join('\n'):'**Jeszcze nie ma wyników.**'),
-    text('-# '+legend),separator(),...rankControls(board,prefix))]);
+    text(unavailable?'**Nie udało się odczytać rankingu.**':rows.length?rows.join('\n'):recordingNotice(board)?'Brak wyników w dostępnym zapisie.':'Brak zarejestrowanej aktywności w tym okresie.'),
+    text('-# '+legend),separator(),...rankControls(unavailable?{...board,entries:[]}:board,prefix))]);
 }
 export function rankingProfilePayload(profile,{session,metric='ranked'}){
   if(!profile||!validPeriod(profile.period)||!validKey(profile.profileKey)||!session)throw Error('invalid profile');
+  if(dataUnavailable(profile))return errorPayload('Dane rankingu są chwilowo niedostępne. Spróbuj ponownie później.');
   const prefix='mlrank:p:'+session, name=viewerName(profile), link=verifiedUrl(profile);
   const title='-# Malina LIVE · PROFIL WIDZA\n**'+name+'** · '+rankPeriod[profile.period]+nickname(profile);
   const thumb=avatar(profile), heading=thumb?section(title,thumb):text(title);
@@ -90,7 +101,7 @@ export function rankingProfilePayload(profile,{session,metric='ranked'}){
   const daily=Array.isArray(profile.daily)?profile.daily.slice(-7):[];
   return payload([container(burgundy,heading,
     text('**'+fmt(profile.messages)+'** wiadomości · **'+fmt(profile.lives)+'** aktywne LIVE · pozycja '+position+'\n**'+fmt(profile.likes)+'** zd. polubień · **'+fmt(profile.gifts)+'** zd. prezentów · **'+fmt(profile.shares)+'** zd. udostępnień\n-# Pierwszy zapis: '+safeDate(profile.first)+' · ostatni: '+safeDate(profile.last)),
-    text('**Ostatnie dni**\n'+(daily.length?daily.map(d=>safeDate(d.day)+' · **'+fmt(d.messages??d.ranked)+'**').join('\n'):'Brak aktywności w tym okresie.')),
+    text('**Ostatnie dni**\n'+(daily.length?daily.map(d=>safeDate(d.day)+' · **'+fmt(d.messages??d.ranked)+'**').join('\n'):'Brak zarejestrowanej aktywności w tym okresie.')+(recordingNotice(profile)?'\n-# '+recordingNotice(profile):'')),
     separator(),periodActions(prefix,profile.period,metric,'profile'),
     actions(btn('Wróć do rankingu',prefix+':back:'+profile.period+':'+(validMetric(metric)?metric:'ranked')),link?linkBtn('Otwórz TikTok',link):null))]);
 }
@@ -132,7 +143,9 @@ function sameNative(current,wanted){
 }
 export async function syncRankingCard(guild,client,call){
   const job=await call(guild.id,{op:'ranking-card',action:'poll'});
-  if(!job||job.idle||job.error||!job.token||!job.board)return;
+  // The backend must claim a real, readable board before touching Discord. If a stale
+  // or mixed-version bridge supplies an unavailable board, fail closed even for an existing card.
+  if(!job||job.idle||job.error||!job.token||job.board?.available!==true||dataUnavailable(job.board))return;
   const ack=(action,extra={})=>call(guild.id,{op:'ranking-card',action,token:job.token,...extra});
   try{
     if(!validSnowflake(job.channel))throw Error('invalid job');
@@ -211,7 +224,9 @@ export function rankingInteractions(client,call,rankGuild,{now=Date.now}={}){
       try{
         if(privateView)await i.deferUpdate();else await i.deferReply({flags:PRIVATE});
         const data=await call(i.guildId,{...query,message:s.message,channel:s.channel});
-        if(data?.error||!(mode==='board'?data?.board:data?.profile)){await respondError(i);return true;}
+        if(data?.error||!(mode==='board'?data?.board:data?.profile)){
+          await respondError(i,['data-unavailable','busy'].includes(data?.error)?'Dane rankingu są chwilowo niedostępne. Spróbuj ponownie później.':expiredMessage);return true;
+        }
         const response=mode==='board'?rankingCardPayload(data.board,{session:id}):rankingProfilePayload(data.profile,{session:id,metric:s.metric});
         s.expires=now()+10*60000;sessions.set(id,s);
         await i.editReply({...response,content:null,embeds:[],attachments:[]});

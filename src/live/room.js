@@ -154,6 +154,14 @@ export function settings(r, input, channels, all) {
   }
   return c;
 }
+// The LIVE adapter runs before natural conversation. A mapped conversation
+// must not treat a human's ordinary message as a song or short queue command.
+export function sharedConversationChannel(mapping, id) {
+  if (!id || !mapping) return false;
+  return Object.entries(mapping.channels ?? {}).some(([key, channel]) =>
+    channel === id && (key === 'stream' ? mapping.stream : mapping.genshin)
+  ) || !!(mapping.brain && (mapping.brainChannel || mapping.channels?.genshin) === id);
+}
 export function parse(text, c, discord = false) {
   const s = text.trim(),
     lower = s.toLowerCase();
@@ -356,6 +364,7 @@ export function control(r, b, a, now = Date.now()) {
       r.anchor = now;
       break;
     case 'seek':
+      check(b.duration === undefined || b.duration === r.current?.duration, 'stale');
       check(r.current && Number.isFinite(b.seconds) && b.seconds >= 0 && b.seconds < r.current.duration);
       r.offset = b.seconds;
       r.anchor = now;

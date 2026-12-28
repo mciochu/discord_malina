@@ -413,7 +413,7 @@ test('official news isolates the event interval from publication expiry, dedupli
     await newsReader(async () => {
       throw Error('offline');
     })('events', now),
-    []
+    { state: 'unavailable', items: [], lastSuccess: null }
   );
 });
 

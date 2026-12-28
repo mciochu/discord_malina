@@ -386,3 +386,66 @@ test('actual admin conversation: managed-role mention, questions and slang', asy
   assert.match(messages.at(-1).content, /Dzień serwera EU.*Liyue/);
   brain.clear();
 });
+
+test('shared conversation: another speaker closes joke and help follow-ups, silent until explicitly reopened', async () => {
+  const { brain, msg, messages, reactions } = fixture();
+  assert.equal(await brain.message(msg('Malina, opowiedz żart')), true);
+  assert.equal(await brain.message(msg('x'.repeat(250), { author: { id: other } })), false);
+  assert.equal(await brain.message(msg('jeszcze jeden')), false);
+  assert.equal(await brain.message(msg('jeszcze jeden', { reference: { messageId: 'r1' } })), true);
+  assert.equal(await brain.message(msg('Malina, gdzie znajdę UID?')), true);
+  assert.equal(await brain.message(msg('hej', { author: { id: other } })), false);
+  for (const phrase of ['dzięki', 'powtórz', 'daj spokój', 'gdzie go znajdę'])
+    assert.equal(await brain.message(msg(phrase)), false, phrase);
+  assert.equal(messages.length, 3);
+  assert.deepEqual(reactions, []);
+  // An unrelated reference, despite the old help, never supplies authority.
+  assert.equal(await brain.message(msg('powtórz', { reference: { messageId: 'r1', channelId: 'other' } })), false);
+  assert.equal(await brain.message(msg('powtórz', { reference: { messageId: 'x' }, fetchReference: async () => ({ author: { id: other } }) })), false);
+  assert.equal(await brain.message(msg('powtórz', { reference: { messageId: 'r3' } })), true);
+  assert.equal(messages[2].content, messages[3].content);
+  assert.equal(await brain.message(msg('dzięki')), true);
+  assert.deepEqual(reactions, ['👍']);
+  brain.clear();
+});
+
+test('shared floor expiration also applies to help, feature rooms and mute requests', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { brain, msg, messages, reactions, config } = fixture();
+  const uid = (text, extra = {}) => msg(text, { channelId: config.channels.uid, ...extra });
+  assert.equal(await brain.message(uid('co mam tu wpisać')), true);
+  assert.equal(await brain.message(uid('powtórz')), true);
+  assert.equal(await brain.message(uid('hej', { author: { id: other } })), false);
+  assert.equal(await brain.message(uid('powtórz')), false);
+  assert.equal(await brain.message(uid('daj spokój')), false);
+  assert.equal(await brain.message(uid('powtórz', { reference: { messageId: 'r2' } })), true);
+  now += 46000;
+  assert.equal(await brain.message(uid('dzięki')), false);
+  // Verified reference to a bot card may explicitly reopen context.
+  assert.equal(await brain.message(uid('powtórz', { reference: { messageId: 'another-own-card' }, fetchReference: async () => ({ author: { id: bot } }) })), true);
+  assert.equal(await brain.message(uid('daj spokój')), true);
+  assert.equal(await brain.message(uid('co mam tu wpisać')), false);
+  assert.deepEqual(reactions, []);
+  assert.equal(messages.length, 4);
+  brain.clear();
+});
+
+test('a delayed shared-channel response does not restore an implicit floor after intervening speech', async () => {
+  const { brain, msg, messages } = fixture();
+  let release, started;
+  const gate = new Promise((r) => (release = r));
+  const ready = new Promise((r) => (started = r));
+  const first = brain.message(msg('Malina, opowiedz żart', { reply: async (p) => {
+    started(); await gate; messages.push(p); return { id: 'r1' };
+  } }));
+  await ready;
+  assert.equal(await brain.message(msg('hej', { author: { id: other } })), false);
+  assert.equal(await brain.message(msg('jeszcze jeden')), false);
+  release();
+  assert.equal(await first, true);
+  assert.equal(await brain.message(msg('jeszcze jeden')), false);
+  assert.equal(await brain.message(msg('jeszcze jeden', { reference: { messageId: 'r1' } })), true);
+  assert.equal(messages.length, 2);
+  brain.clear();
+});

@@ -75,7 +75,8 @@ test('brain only responds when addressed, replies to its own conversation or nar
   assert.equal(await brain.message(msg('Malina, nudzi mi się')), true);
   assert.match(messages[0].content, /quiz|Quiz/);
   assert.equal(await brain.message(msg('drużynę', { author: { id: other } })), false);
-  assert.equal(await brain.message(msg('drużynę')), true);
+  assert.equal(await brain.message(msg('drużynę')), false);
+  assert.equal(await brain.message(msg('drużynę', { reference: { messageId: 'r1' } })), true);
   assert.deepEqual(actions, [{ type: 'team' }]);
   assert.equal(await brain.message(msg('45')), false);
   assert.equal(await brain.message(msg('Malina, przegrałem 50/50')), true);
@@ -246,7 +247,8 @@ test('help responds on the UID channel without a mention, continues per person a
   assert.equal(await brain.message(msg('Nie rozumiem tego bota', { channelId })), true);
   assert.match(messages[0].content, /UID.*To moje konto/);
   assert.equal(await brain.message(msg('jak to zrobić', { channelId, author: { id: other } })), false);
-  assert.equal(await brain.message(msg('jak to zrobić', { channelId })), true);
+  assert.equal(await brain.message(msg('jak to zrobić', { channelId })), false);
+  assert.equal(await brain.message(msg('jak to zrobić', { channelId, reference: { messageId: 'r1' } })), true);
   assert.match(messages[1].content, /UID|numer/);
   assert.equal(await brain.message(msg('a czy mogę sprawdzić cudzy UID', { channelId })), true);
   assert.match(messages[2].content, /kolegi|innych|cudzy/);
@@ -286,7 +288,8 @@ test('multi-turn conversation follows the actual question and respects stop requ
   const { brain, msg, messages, actions, config, other } = setup();
   assert.equal(await brain.message(msg('Malina, jak się masz?')), true);
   assert.equal(await brain.message(msg('dobrze', { author: { id: other } })), false);
-  assert.equal(await brain.message(msg('dobrze')), true);
+  assert.equal(await brain.message(msg('dobrze')), false);
+  assert.equal(await brain.message(msg('dobrze', { reference: { messageId: 'r1' } })), true);
   assert.match(messages.at(-1).content, /dobrze/i);
   assert.equal(await brain.message(msg('Malina, nie chcę gadać')), true);
   assert.equal(await brain.message(msg('Nie rozumiem tego bota')), false);

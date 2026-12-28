@@ -207,7 +207,7 @@ test('Persistent clock, pause, seek, order, skip, catch-up, encrypted keys and r
     run = (op, args = {}) => s.admin(guild, { op, room: id, ...args }, admin, [], valid);
   await run('keys', { youtube: 'do-not-log-this-key' });
   for (const q of [one, two, three]) await run('request', { q });
-  await run('move', { id: r.queue[1].id, index: 0 });
+  await run('move', { id: r.queue[1].id, index: 0, queueTag: s.state(r, 'admin').queueTag });
   ms += 3200;
   assert.equal(position(r, ms), 3.2);
   await run('pause', { id: r.current.id });
@@ -1278,7 +1278,7 @@ test('bulk queue admits up to 1000 tracks atomically; compact clear tag rejects 
   assert.equal(tag.length, 43);
   assert.equal(service.state(r, 'public').queueTag, undefined);
   await assert.rejects(service.act(r, { op: 'clearQueue', queueTag: tag }, actor), /denied/);
-  await run('move', { id: r.queue[0].id, index: 1 });
+  await run('move', { id: r.queue[0].id, index: 1, queueTag: tag });
   await assert.rejects(run('clearQueue', { queueTag: tag }), /stale/);
   assert.equal(r.queue.length, 1000);
   const current = r.current.id;
@@ -1329,4 +1329,117 @@ test('assigned Discord moderator can request long videos and an entire playlist 
   await save({ moderators: [] });
   await assert.rejects(service.discord(guild, { ...base, q }), /playlistStaff/);
   await assert.rejects(service.discord(guild, { ...base, q: two }), /long/);
+});
+
+test('LIVE routing preserves conversation channels without changing dedicated room shortcuts', async (t) => {
+  const { communityGuild } = await import('../web/genshin-channels.js');
+  const g = {
+    id: communityGuild, available: true, channels: { cache: new Map() },
+    members: { me: {} }, commands: { fetch: async () => [] },
+  };
+  const ch = { type: 0, guild: g, permissionsFor: () => ({ has: () => true }) };
+  g.channels.cache.set(channel, ch);
+  const client = { user: { id: '765432109876543210' }, guilds: { cache: new Map([[communityGuild, g]]) } };
+  let mapping = { genshin: true, brain: false, stream: false, channels: { genshin: 'other', stream: '' } };
+  const calls = [], replies = [];
+  const bridge = discordLive(client, async (_guild, b) => {
+    if (b.op === 'config') return [{ room: 'room', channel, lang: 'pl', commands: ['!sr', '!play'], plain: true, links: true }];
+    calls.push(b);
+    return { now: null, queue: [], song: song(one), link: 'https://test.invalid/song-request' };
+  }, communityGuild, () => mapping);
+  t.after(() => bridge.close());
+  await bridge.sync();
+  const post = content => bridge.message({
+    guildId: communityGuild, channelId: channel, author: { id: user, username: 'Alice' },
+    content, channel: ch, reply: async (value) => replies.push(value),
+  });
+  assert.equal(await post('a title'), true);
+  assert.equal(await post('https://youtu.be/' + one), true);
+  assert.equal(await post('teraz'), true);
+  mapping = { ...mapping, channels: { ...mapping.channels, genshin: channel } };
+  const old = calls.length;
+  for (const msg of ['Quiz', 'Ranking quizu', 'Mam 45 pity', 'Malina, opowiedz żart', 'zwykła rozmowa', 'https://youtu.be/' + one, 'teraz', 'kolejka'])
+    assert.equal(await post(msg), false, msg);
+  assert.equal(calls.length, old);
+  assert.equal(await post('!sr ' + one), true);
+  assert.equal(calls.at(-1).op, 'request');
+  assert.equal(await post('!queue'), true);
+  assert.equal(calls.at(-1).op, 'queue');
+  assert.equal(await post('!now'), true);
+  assert.equal(calls.at(-1).op, 'now');
+  assert.equal(await post('Jak dodać piosenkę do kolejki?'), true);
+  assert.equal(calls.at(-1).op, 'now', 'read-only link answer never requests music');
+  assert.ok(replies.at(-1).components?.length);
+  mapping = { ...mapping, genshin: false, brain: true };
+  assert.equal(await post('Quiz'), false, 'Brain fallback shares its configured Genshin channel');
+  mapping = { ...mapping, brain: false, stream: true, channels: { genshin: 'other', stream: channel } };
+  assert.equal(await post('Głosuję na 2'), false);
+  mapping = { ...mapping, stream: false };
+  assert.equal(await post('a title'), true);
+  assert.equal(calls.at(-1).op, 'request');
+});
+
+test('operator move rechecks ordered snapshots and seek validates the track and duration', async (t) => {
+  const { service, r, run, save } = fixture(t);
+  await save({ cooldown: 0 });
+  for (const q of [one, two, three]) await run('request', { q });
+  const ids = r.queue.map(x => x.id);
+  const tag = service.state(r, 'admin').queueTag;
+  const current = r.current.id;
+  const intent = { id: ids[1], index: 0, queueTag: tag };
+  await assert.rejects(run('move', { id: ids[1], index: 0 }), /stale/);
+  await assert.rejects(service.act(r, { ...intent, op: 'move' }, actor), /denied/);
+  await run('request', { q: one });
+  let before = r.queue.map(x => x.id);
+  await assert.rejects(run('move', intent), /stale/);
+  await assert.rejects(run('move', { id: ids[1], index: 0, ids }), /stale/);
+  assert.deepEqual(r.queue.map(x => x.id), before);
+  await run('move', { id: ids[1], index: 0, ids: before });
+  assert.equal(r.queue[0].id, ids[1]);
+  await assert.rejects(run('move', { id: ids[1], index: 1, ids: before }), /stale/);
+  await run('seek', { id: current, duration: r.current.duration, seconds: 12 });
+  assert.equal(r.offset, 12);
+  await assert.rejects(run('seek', { id: current, duration: 180, seconds: 20 }), /stale/);
+  assert.equal(r.offset, 12);
+  await run('skip', { id: current });
+  assert.notEqual(r.current.id, current);
+  await assert.rejects(run('seek', { id: current, duration: 90, seconds: 20 }), /stale/);
+  assert.equal(r.offset, 0);
+});
+
+test('LIVE admin initialization preflights shared channel mapping and reports unknown on read failure', async t => {
+  const { liveService } = await import('../src/live/http.js');
+  const { communityGuild } = await import('../web/genshin-channels.js');
+  const { Readable } = await import('node:stream');
+  const dedicated = '333333333333333333', inaccessible = '444444444444444444';
+  let reads = 0, fail = false, active = true;
+  const service = liveService({ ...opts, publicGuild: communityGuild, naturalMapping: async input => {
+    reads++;
+    assert.deepEqual(input, { guild: communityGuild, actor: user, input: null });
+    if (fail) throw Error('unavailable');
+    return { genshin: true, stream: false, brain: false, channels: { genshin: channel, pomoc: inaccessible } };
+  } });
+  t.after(() => service.close());
+  const chan = id => ({ id, type:'GuildText',name:id,view:true,send:true,history:true });
+  const call = (role) => {
+    const req = Readable.from([Buffer.from(JSON.stringify({op:'init',guild:communityGuild}))]);
+    Object.assign(req, { method:'POST', headers:{'content-type':'application/json'} });
+    return service.handle({req,res:{},path:'/api/live/admin',ip:'127.0.0.1',
+      send:(_res,status,body)=>({status,body}), authenticate:async()=>({
+        user:{actor:user,username:'Admin'}, view:{inventory:{channels:[chan(channel),chan(dedicated),{...chan(inaccessible),view:false}]}},
+        active:()=>active, role,
+      }),
+    });
+  };
+  const init = await call('owner');
+  assert.equal(init.status, 200);
+  assert.deepEqual(init.body.sharedChannels, [channel]);
+  assert.equal(reads, 1);
+  assert.ok(!JSON.stringify(init.body).includes(inaccessible));
+  fail = true;
+  assert.equal((await call('owner')).body.sharedChannels, null);
+  const mod = await call('moderator');
+  assert.equal(mod.status,200);
+  assert.ok(!Object.hasOwn(mod.body,'sharedChannels'));
+  assert.equal(reads,2,'moderator never loads private mapping');
 });

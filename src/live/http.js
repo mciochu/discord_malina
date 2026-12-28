@@ -9,6 +9,8 @@ import { arrange } from '../channel-order.js';
 import { engine, overlayToken } from './engine.js';
 import { check } from './youtube.js';
 import { password } from './store.js';
+import { sharedConversationChannel } from './room.js';
+import { communityGuild } from '../../web/genshin-channels.js';
 const documents = ['/live', '/listen', '/overlay', '/song-request'];
 const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css', 'overlay.js', 'overlay.css'];
 const sourcePath = /^\/overlay\/(tiktok|obs)\/(now|queue|chat|alert)\/[\w-]{36}\/[\w-]{43}(?:\/green)?\/?$/;
@@ -66,7 +68,7 @@ export function liveService(options) {
     limits = new Expiring(5000),
     guests = new Expiring(4000);
   const ipc = options.gid ? bridge(core, '/run/malina-live/panel.sock', options.gid) : null;
-  let hashing = 0;
+  let hashing = 0, closed=false;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
   const permitted = (r, b) => r.overlay === b.token || overlayToken(r, b.kind) === b.token;
   function overlayAccess(b) {
@@ -83,7 +85,7 @@ export function liveService(options) {
     server.on('upgrade', (req, socket, head) => {
       try {
         requireThat(
-          req.url === '/api/live/overlay-ws' &&
+          !closed && req.url === '/api/live/overlay-ws' &&
             req.headers.host === host &&
             req.headers.origin === options.origin &&
             sockets.clients.size < 128,
@@ -145,6 +147,7 @@ export function liveService(options) {
   }
   async function handle({ req, res, path, ip, headers, send, authenticate, listener }) {
     try {
+      requireThat(!closed,503);
       if (path === '/api/live/time' && req.method === 'GET') return send(res, 200, { server: Date.now() });
       if (path === '/api/live/overlay' && req.method === 'GET') {
         const q = new URL(req.url, options.origin).searchParams;
@@ -241,7 +244,20 @@ export function liveService(options) {
           }
           if (b.op !== 'stream') {
             const result = await core.admin(b.guild, b, actor, channels, valid);
-            return send(res, 200, b.op === 'init' ? { ...result, mode: role } : result);
+            if (b.op !== 'init') return send(res, 200, result);
+            // Only already authorized admins see their available mapped
+            // channels; a failed check must not look like a conflict-free setup.
+            let sharedChannels = [];
+            if (b.guild === communityGuild) {
+              sharedChannels = null;
+              try {
+                const mapping = await options.naturalMapping?.({ guild: b.guild, actor: user.actor, input: null });
+                if (mapping?.channels)
+                  sharedChannels = channels.filter(c => sharedConversationChannel(mapping, c.id)).map(c => c.id);
+              } catch {}
+            }
+            check(valid(), 'denied');
+            return send(res, 200, { ...result, mode: role, sharedChannels });
           }
           r = core.room(b.room, b.guild);
           kind = 'admin';
@@ -333,10 +349,14 @@ export function liveService(options) {
     core,
     attach,
     close() {
-      for (const ws of sockets.clients) ws.terminate();
-      sockets.close();
+      if(closed)return;
+      closed=true;
       ipc?.close();
-      core.close();
+      ipc?.closeAllConnections();
+      try{core.close();}finally{
+        for (const ws of sockets.clients) ws.terminate();
+        sockets.close();
+      }
     },
   };
 }

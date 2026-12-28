@@ -62,6 +62,11 @@ const queueTag = (r) =>
   createHash('sha256')
     .update(r.queue.map((t) => t.id).join(','))
     .digest('base64url');
+const queueMatches = (r, b) =>
+  typeof b.queueTag === 'string'
+    ? b.queueTag === queueTag(r)
+    : Array.isArray(b.ids) && b.ids.length === r.queue.length &&
+      r.queue.every((t, i) => t.id === b.ids[i]);
 // Music moderators operate the LIVE studio, but do not manage credentials,
 // access grants, private invitations, token rotation or Discord channel integration.
 const moderatorSettings = new Set([
@@ -107,7 +112,7 @@ const moderatorStudioOps = new Set([
 const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
 const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
-  return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: 0, waiting: 0 };
+  return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: null, viewerObservedAt: null, waiting: 0 };
 }
 export function engine({
   path,
@@ -369,7 +374,14 @@ export function engine({
       diag: d.diag,
     };
   }
+  function viewerQuality(d) {
+    if (d.state !== 'connected' || d.live !== true) return 'not-connected';
+    if (d.viewerObservedAt == null) return 'awaiting-observation';
+    return now() - d.viewerObservedAt > 90000 ? 'last-known' : 'fresh';
+  }
   function diagnostic(d, r) {
+    const quality = viewerQuality(d);
+    const measured = quality === 'fresh' || quality === 'last-known';
     return {
       euler: db.quota.euler(key(r.guild, 'euler'), now).snapshot(),
       automatic: r.config.autoChat === true,
@@ -379,7 +391,9 @@ export function engine({
       delay: d.delay,
       probe: d.probe,
       next: d.next,
-      viewers: d.viewers,
+      viewers: measured ? d.viewers : null,
+      viewerQuality: quality,
+      viewerObservedAt: measured ? d.viewerObservedAt : null,
       connectedAt: d.connectedAt,
     };
   }
@@ -523,13 +537,7 @@ export function engine({
     }
     if (b.op === 'clearQueue') {
       check(a.admin || (a.source === 'web' && a.mod), 'denied');
-      check(
-        (typeof b.queueTag === 'string' && b.queueTag === queueTag(r)) ||
-          (Array.isArray(b.ids) &&
-            b.ids.length === r.queue.length &&
-            r.queue.every((t, i) => t.id === b.ids[i])),
-        'stale'
-      );
+      check(queueMatches(r, b), 'stale');
       const removed = new Set(r.queue.map((t) => t.id));
       const cleared = commit(r, () => {
         const count = r.queue.length;
@@ -543,7 +551,15 @@ export function engine({
       return { cleared };
     }
     const before = r.current;
-    const song = commit(r, () => control(r, b, a, now()));
+    const song = commit(r, () => {
+      if (b.op === 'move') {
+        check(a.admin || a.mod, 'denied');
+        // A numeric position is meaningful only in the ordered queue that
+        // produced it. Validate in the same synchronous transaction as move.
+        check(queueMatches(r, b), 'stale');
+      }
+      return control(r, b, a, now());
+    });
     const skipped = before && before.id !== r.current?.id && ['skip', 'vote'].includes(b.op) ? before : null;
     record(r, song, skipped, b.op === 'vote');
     return { votes: r.voters.length, threshold: r.config.votes, votePassed: !!skipped && b.op === 'vote' };
@@ -553,14 +569,20 @@ export function engine({
     if (closed) return;
     if(typeof e.eventId!=='string'||!e.eventId||!/^[A-Za-z0-9._:-]{1,160}$/.test(e.eventId))e={...e,eventId:'observed:'+random(),eventIdSource:'observed'};
     if (e.type === 'roomUser') {
+      // A malformed or absent count is not a measurement and must not
+      // replace the last valid value, refresh its age, or consume a sample.
+      if (e.viewerObserved !== true || !Number.isSafeInteger(e.viewers) || e.viewers < 0 || e.viewers > 1000000000) return;
+      const at = now();
+      if (d.viewerObservedAt != null && at < d.viewerObservedAt) return;
       d.viewers = e.viewers;
+      d.viewerObservedAt = at;
       d.metrics = true;
-      if(e.viewerObserved!==false)db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
-      if (!d.analyticsViewerAt || now()-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak||0)) {
-        d.analyticsViewerAt=now();
-        d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
+      db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
+      if (d.analyticsViewerAt == null || at-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak??-1)) {
+        d.analyticsViewerAt=at;
+        d.analyticsPeak=Math.max(d.analyticsPeak??0,e.viewers);
         db.analytics.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
-        if(e.viewerObserved!==false)archive?.write({guild:r.guild,profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
+        archive?.write({guild:r.guild,profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
       }
       return;
     }
@@ -660,7 +682,8 @@ export function engine({
       checkedAt: 0,
       next: 0,
       delay: null,
-      viewers: 0,
+      viewers: null,
+      viewerObservedAt: null,
       connectedAt: 0,
       broadcast: '',
       probe: null,
@@ -682,7 +705,7 @@ export function engine({
   }
   function connect(r) {
     const d = rt.get(r.id);
-    if (closed || d.session || d.draining || !r.config.autoChat || !r.config.profile) return;
+    if (closed || !db.analytics.recordingReady || d.session || d.draining || !r.config.autoChat || !r.config.profile) return;
     const session = (d.session = {});
     d.sessionProfile = r.config.profile;
     d.chatLogSession = random();
@@ -710,7 +733,8 @@ export function engine({
         d.session = null;
         const stop = d.stop;
         d.stop = null;
-        d.viewers = 0;
+        d.viewers = null;
+        d.viewerObservedAt = null;
         d.delay = null;
         d.connectedAt = 0;
         d.announce = 0;
@@ -721,7 +745,14 @@ export function engine({
       } else if (s.state === 'connected') {
         d.connectedAt = now();
         d.retryAt = 0;
-        d.analyticsPeak=0;
+        d.viewers = null;
+        d.viewerObservedAt = null;
+        d.analyticsViewerAt = null; // sample first valid observation after reconnect
+        if (!s.broadcast || d.analyticsBroadcast !== s.broadcast || d.analyticsProfile !== d.sessionProfile) {
+          d.analyticsPeak = null;
+        }
+        d.analyticsBroadcast = s.broadcast;
+        d.analyticsProfile = d.sessionProfile;
         db.analytics.connect(r.guild,r.config.profile,s.broadcast);
         if(s.live===true)db.notices.connected(r.guild,d.sessionProfile,s.broadcast,s.liveMetadata);
         // Automatic connection is intentionally silent even on a new broadcast.
@@ -757,8 +788,14 @@ export function engine({
     }
   }
   function autoConnect(r, d) {
-    if (!r.config.autoChat || !r.config.profile || d.session || d.draining || now() < (d.retryAt || 0))
+    if (closed || !r.config.autoChat || !r.config.profile || d.session || d.draining || now() < (d.retryAt || 0))
       return;
+    if(!db.analytics.recordingReady){
+      // Checkpoint init failed: keep the panel and manual Song Request
+      // available, but don't accept TikTok events with no durable protection.
+      if(d.state!=='saving'){d.state='saving';d.metrics=true;}
+      return;
+    }
     // Never open two chats for the same profile at once, even across rooms.
     if (
       rooms.some(
@@ -1070,6 +1107,12 @@ export function engine({
         d.lastUsage = now();
         d.metrics = true;
       }
+      // A quiet stream must still show the freshness transition without
+      // pretending that a stale viewer count proves a transport failure.
+      if (d.lastViewerQuality !== viewerQuality(d)) {
+        d.lastViewerQuality = viewerQuality(d);
+        d.metrics = true;
+      }
       if (d.metrics && now() - (d.last || 0) > 2000) {
         send(r, 'metrics', {
           connection: diagnostic(d, r),
@@ -1220,9 +1263,19 @@ export function engine({
       const p=historicalScope();
       if(guild!==publicGuild||!p)return {available:false};
       const allowed=()=>valid()&&historicalScope()===p;
+      // Archive and aggregate queues have independent timers. Flush both at
+      // the start, then invalidate the comparison if recording changes during
+      // the asynchronous bounded archive scan.
+      archive?.flush();
+      const before=archive?.status();
       const result=await db.analytics.audit(chatLogDir,guild,p,b,allowed);
       check(allowed(),'denied');
-      return result;
+      if(!result.available||b.action!=='messages')return result;
+      const after=archive?.status();
+      const moving=before&&after&&(before.written!==after.written||before.pending!==after.pending||after.pending>0);
+      const partial=!after||after.paused||after.dropped>0||result.consistency==='partial';
+      return {...result,consistency:partial?'partial':moving||result.consistency==='recording'?'recording':'stable',
+        partial:result.partial||!!moving||!!partial};
     },
     async integration(guild,b,a,channels,valid){
       check(a.admin && valid(),'denied');
@@ -1294,18 +1347,30 @@ export function engine({
     discordConfig,
     epoch: (r) => rt.get(r.id).epoch || 0,
     close() {
+      if(closed)return;
       closed = true;
       clearInterval(timer);
+      // Mark callbacks inactive before calling provider.stop. Its asynchronous
+      // transport drain cannot produce more accepted events or delay a flush.
+      let clean=true;
       for (const r of rooms) {
         const d = rt.get(r.id);
         clearTimeout(d.timer);
-        d.stop?.();
-        for (const l of [...d.listeners]) l.stop();
-        if (d.flush) db.save(r);
+        const stop=d.stop;d.stop=null;d.session=null;
+        drain(d,stop);
+        for (const l of [...d.listeners]) {
+          try{l.stop();}catch{clean=false;}
+        }
+        try{if(d.flush)db.save(r);}catch{clean=false;}
       }
-      archive?.flush();
-      db.analytics.close();
-      db.close();
+      try{
+        const before=archive?.status();
+        archive?.flush();
+        const after=archive?.status();
+        if(before&&after&&(after.pending||after.dropped>before.dropped))clean=false;
+      }catch{clean=false;}
+      try{db.analytics.close({clean});}finally{db.close();}
+      if(!clean)throw Error('Malina LIVE storage shutdown incomplete');
     },
   };
 }
