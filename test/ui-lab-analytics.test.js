@@ -108,6 +108,7 @@ test('analytics interactions fit all widths and stay local in real Chromium',
   const rows=()=>run('Array.from(document.querySelectorAll("#viewerMessages [data-event-id]"),x=>({id:x.dataset.eventId,text:x.textContent,body:x.querySelector("p")?.textContent||""}))');
   const overflow=()=>run('document.documentElement.scrollWidth > document.documentElement.clientWidth+2');
   await call('Runtime.enable');await call('Page.enable');await call('Network.enable');
+  await call('Page.bringToFront');await call('Emulation.setFocusEmulationEnabled',{enabled:true});
   for(const [width,height] of [[1440,1000],[768,1024],[390,844],[320,740]]){
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -164,8 +165,9 @@ test('analytics interactions fit all widths and stay local in real Chromium',
 
     // Drive selected period with keyboard (rather than only synthetic clicks).
     await run('document.querySelector("[data-period=week]").focus()');
-    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    assert.equal(await run('document.activeElement?.dataset.period'),'week');
+    await call('Input.dispatchKeyEvent',{type:'rawKeyDown',key:' ',code:'Space',windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
     assert.equal(await run('document.querySelector("[data-period=week]").getAttribute("aria-pressed")'),'true');
     assert.equal(await run('document.querySelectorAll("#periods [aria-pressed=true]").length'),1);
     assert.ok(await number('messages')>dayMessages);
