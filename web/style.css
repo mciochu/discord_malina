@@ -1519,3 +1519,8 @@ nav {
 @container tt-ranking (max-width:500px){.studio-archive-controls{grid-template-columns:1fr}.studio-periods{width:100%;justify-content:space-between}.studio-periods .studio-period{flex:1 1 auto;padding:6px 4px}.studio-kpi{padding:9px}.studio-value{font-size:1.5rem}.studio-card{padding:10px}.studio-status-row strong{font-size:.71rem}}
 
 .studio-archive-section{container-type:inline-size;container-name:tt-ranking}
+
+.tiktok-studio .row{flex-wrap:wrap;gap:8px}
+.tiktok-studio .row>button{flex:1 1 130px;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:.82rem;padding:8px 10px;line-height:1.2;clip-path:none;border-radius:7px}
+.studio-plot svg{stroke:none}
+.studio-axis{stroke:none}
