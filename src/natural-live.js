@@ -553,6 +553,7 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
   }, 60000);
   timer.unref();
   return {
+    observe: brain.observe,
     message,
     component,
     reaction,

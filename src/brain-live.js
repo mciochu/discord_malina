@@ -37,14 +37,17 @@ export function createBrain({
   // has independent, opt-in conversations for every user.
   const floorKey = (c, m) => (dedicated(c, m) ? m.channelId + ':' + m.author.id : m.channelId);
   const hasFloor = (c, m) => floor.get(floorKey(c, m)) === m.author.id;
+  // Shared messages may finish SR checks out of order. An older implicit turn
+  // must not borrow a newer floor opened by the same human.
+  const currentFloor = (c, m) => hasFloor(c, m) &&
+    (dedicated(c, m) || lastHuman.get(m.channelId) === m.id);
   const endFloor = (c, m) => {
     if (hasFloor(c, m)) floor.take(floorKey(c, m));
   };
   // Track speakers only in enabled conversation/feature rooms, not elsewhere.
-  const sharedRoom = (c, m) => !!c?.brain && !dedicated(c, m) && (
-    m.channelId === channelFor(c) || Object.entries(c.channels).some(([key, id]) =>
-      id && id === m.channelId && (key === 'stream' ? c.stream : c.genshin))
-  );
+  const sharedRoom = (c, m) => !!c?.brain && !dedicated(c, m) &&
+    Object.entries(c.channels).some(([key, id]) =>
+      id && id === m.channelId && (key === 'stream' ? c.stream : c.genshin));
   function observe(m) {
     const c = config();
     if (
@@ -54,6 +57,7 @@ export function createBrain({
       m.webhookId ||
       m.system ||
       m.author.system ||
+      m.member?.isCommunicationDisabled?.() ||
       !sharedRoom(c, m) ||
       !allowed(m.channel) ||
       !m.id || observed.get(m.id)
@@ -151,7 +155,7 @@ export function createBrain({
       guild === communityGuild &&
       songRequestQuestion(
         a.text,
-        old?.lastIntent === 'song-request' && (a.direct || reply || (primaryChat && hasFloor(c, m)))
+        old?.lastIntent === 'song-request' && (a.direct || reply || (primaryChat && currentFloor(c, m)))
       );
     const srAllowed = srQuestion && (a.direct || reply || primaryChat || room === 'stream');
     if (!room && !chat && !srAllowed) return false;
@@ -161,7 +165,7 @@ export function createBrain({
       m.mentions.repliedUser.id !== m.client?.user?.id;
     if (addressedOther && !a.direct) return false;
     if (muted.get(k) && !a.direct) return false;
-    const implicitContext = !!old && hasFloor(c, m) && !m.reference?.messageId &&
+    const implicitContext = !!old && currentFloor(c, m) && !m.reference?.messageId &&
       !/<@|<#|<@&|@everyone|@here/.test(a.text);
     const contextual = () => a.direct || reply || implicitContext;
     const stopRequest =
@@ -197,7 +201,7 @@ export function createBrain({
     const free = !!(
       primaryChat &&
       old &&
-      hasFloor(c, m) &&
+      currentFloor(c, m) &&
       !m.reference?.messageId &&
       !/<@|<#|<@&|@everyone|@here/.test(a.text)
     );
@@ -318,7 +322,7 @@ export function createBrain({
       }
     }
     if (!help && !chat) {
-      endFloor(c, m);
+      if (currentFloor(c, m)) endFloor(c, m);
       return false;
     }
     // A short answer is accepted only when we just asked a specific question.
@@ -336,7 +340,7 @@ export function createBrain({
     if (!help && !a.direct && !reply && !follow && !continueChat) {
       // Unrelated chatter ends the implicit window. Retain the short-lived
       // context only for explicit addresses or verified replies.
-      endFloor(c, m);
+      if (currentFloor(c, m)) endFloor(c, m);
       return false;
     }
     if (busy.has(k)) return false;

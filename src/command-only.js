@@ -167,12 +167,15 @@ client.on(Events.InteractionCreate, async (i) => {
   if (i.commandName === 'stream') await handleStream(i, host, store);
 });
 client.on(Events.MessageCreate, (m) => {
-  if (ready && !stopping)
+  if (ready && !stopping) {
+    // Observe receipt order even if SR or LIVE consumes this message or awaits I/O.
+    natural.observe(m);
     songRequest
       .message(m)
       .then((handled) => handled || live.message(m))
       .then((handled) => handled || natural.message(m))
       .catch(() => console.error('Natural response unavailable'));
+  }
 });
 client.on(Events.MessageReactionAdd, (r, user) => {
   if (ready && !stopping) natural.reaction(r, user).catch(() => {});
