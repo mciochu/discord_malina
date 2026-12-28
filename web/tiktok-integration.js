@@ -1,5 +1,6 @@
 import { input, select } from './common.js';
 import { liveNotifications } from './tiktok-announcements.js';
+import { overview, archiveView, profileLink, discordPreview } from './tiktok-studio.js';
 const choices=[['day','Dzisiaj'],['week','Ostatnie 7 dni'],['month','Ostatnie 30 dni'],['all','Całość']];
 const metrics=[['ranked','Wiadomości'],['lives','Różne aktywne LIVE'],['likes','Polubienia (zdarzenia)'],['gifts','Prezenty (zdarzenia)'],['shares','Udostępnienia (zdarzenia)']];
 const metricLabel=(id)=>metrics.find(([k])=>k===id)?.[1]||id;
@@ -105,8 +106,9 @@ function auditPanel(ctx){
 }
 export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onData=()=>{}}={}) {
   const {el,block,box,row,title,note,field,button,pill,call,toast,navigate}=ctx;
-  let current=null, seq=0, metric='ranked', period='all', activeViewer=null, archiveExpanded=false, lastLoadedAt=0;
-  const target=el('div','block tiktok-workspace');
+  let current=null, seq=0, metric='ranked', period='all', activeViewer=null, lastLoadedAt=0;
+  let studioState={},archiveState={};
+  const target=el('div','block tiktok-workspace'+(showRanking?' tiktok-studio':''));
   const content=el('div','block tiktok-content');
   const feedback=note('');
   feedback.className='muted tiktok-load-status';
@@ -119,12 +121,16 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     if(inspect)return audit.open(viewer,range);
     audit.close();
   };
-  const rankTab=showRanking?button('Ranking i transmisje',()=>selectTab(false),'primary'):null;
-  const auditTab=showRanking?button('Statystyki i weryfikacja',()=>selectTab(true)):null;
+  const jump=key=>{selectTab(false);slots.get(key)?.node.scrollIntoView({block:'start',behavior:'instant'});};
+  const rankTab=showRanking?button('Przegląd',()=>jump('status'),'primary'):null;
+  const auditTab=showRanking?button('Weryfikacja',()=>selectTab(true)):null;
   if(showRanking){rankTab.setAttribute('aria-pressed','true');auditTab.setAttribute('aria-pressed','false');}
-  target.append(feedback,...(showRanking?[el('div','tt-audit-tabs',rankTab,auditTab)]:[]),content,...(audit?[audit]:[]));
+  const jumpButtons=showRanking?[button('Ranking widzów',()=>jump('ranking')),button('Archiwum LIVE',()=>jump('archive')),button('Discord',()=>jump('discordPreview'))]:[];
+  const nav=el('div','tt-audit-tabs studio-nav',rankTab,...jumpButtons,auditTab);
+  if(showRanking){nav.setAttribute('role','navigation');nav.setAttribute('aria-label','Studio danych TikTok LIVE');}
+  target.append(feedback,...(showRanking?[nav]:[]),content,...(audit?[audit]:[]));
   let presentedPeriod=null,presentedMetric=null;
-  const slots=new Map(), sectionOrder=['status','settings','notifications','ranking','publishing','archive'];
+  const slots=new Map(), sectionOrder=['status','settings','notifications','ranking','archive','discordPreview','publishing'];
   function syncSections(sections){
     if(!slots.size)content.replaceChildren();
     for(const [key,node,signature] of sections){
@@ -153,7 +159,8 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       const profileChanged=current&&current.profile!==data.profile;
       const sameView=presentedPeriod===requestedPeriod&&presentedMetric===requestedMetric;
       if(!sameView||profileChanged||activeViewer?.startsWith('row:'))activeViewer=null;
-      if(profileChanged)archiveExpanded=false;
+      if(profileChanged){studioState={};archiveState={};}
+      if(!sameView)studioState.chartPoint=null;
       current=data;lastLoadedAt=Date.now();presentedPeriod=requestedPeriod;presentedMetric=requestedMetric;onData(data);render();
       if(profileChanged||action==='settings')notifications?.refresh();
       if(profileChanged)await audit?.profileChanged();
@@ -178,16 +185,13 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
     const key=input('','password',{maxLength:256,placeholder:c.keyConfigured?'Klucz jest zapisany':'Wklej klucz Euler'});
     const live=con.live===true;
     const liveLabel=con.state==='lost'||con.state==='connecting'?'Ponowne łączenie':live?'● LIVE potwierdzony':con.live===false?'Offline potwierdzony':states[con.state]||'Nieznany stan';
-    const isObserved=Number.isFinite(con.viewers)&&con.viewers>=0;
-    const viewerValue=isObserved&&con.viewerQuality==='fresh'?fmt(con.viewers):isObserved&&con.viewerQuality==='last-known'?fmt(con.viewers)+' · ostatni pomiar':'—';
-    const recording=a?.recordingHealth||c.board?.recordingHealth;
+     const recording=a?.recordingHealth||c.board?.recordingHealth;
     const recordingText=({unknown:'Stan zapisu nieznany',recording:'Zapis działa',incomplete:'Zapis niepełny',unavailable:'Zapis niedostępny'})[recording?.state]||'Stan zapisu nieznany';
     const archiveText=!a.archive?'Stan nieznany':a.archive.paused?'Wstrzymane':a.archive.dropped?'Utracone wpisy':a.archive.pending?'Zapis w toku':'Brak zgłoszonej awarii';
     const when=value=>Number.isFinite(value)&&value>0?new Date(value).toLocaleString('pl-PL'):'—';
-    const stat=(label,value)=>el('div','tt-live-stat',el('span','tt-stat-label',label),el('strong','tt-stat-value',value));
-    const status=box(el('div','tt-live-header',block(el('span','tt-eyebrow','MALINA LIVE · TIKTOK'),title(showRanking?'Aktualny TikTok LIVE':'Wspólny odbiornik TikTok LIVE')),pill(liveLabel,live&&con.state==='connected')),
+     const status=box(el('div','tt-live-header',block(el('span','tt-eyebrow','MALINA LIVE · TIKTOK'),title(showRanking?'Przegląd transmisji':'Wspólny odbiornik TikTok LIVE')),pill(liveLabel,live&&con.state==='connected')),
       el('div','tt-profile-line',el('span','tt-profile-mark','♪'),block(el('strong','tt-profile-name',c.profile?'@'+c.profile:'Nie wybrano konta'),note('Odbiornik: '+(states[con.state]||'Nieznany stan')))),
-      showRanking?el('div','tt-live-stats',stat('Widzowie',viewerValue),stat('Pomiar widzów',when(con.viewerObservedAt)),stat('Ostatnia kontrola',when(con.checkedAt)),stat('Rejestracja statystyk',recordingText),stat('Archiwum',archiveText)):note('Ten sam odbiornik obsługuje Malinę LIVE, Song Request i ranking. Wyłączenie zamawiania piosenek nie zatrzymuje statystyk.'),
+      showRanking?overview(ctx,c,studioState,period,next=>{if(period!==next){period=next;load();}},recordingText,archiveText):note('Ten sam odbiornik obsługuje Malinę LIVE, Song Request i ranking. Wyłączenie zamawiania piosenek nie zatrzymuje statystyk.'),
       row(button('Odśwież dane',()=>load()),button(showSettings?'Ranking TikTok LIVE':'Ustawienia integracji',()=>navigate(showSettings?'TikTok LIVE':'Ustawienia'))));
     status.classList.add('tt-live-status');
     const settings=showSettings?box(title('Integracja TikTok'),field('Profil TikTok',profile),field('Automatyczne wykrywanie i łączenie z LIVE',automatic),
@@ -245,7 +249,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       if(i>=0){detailCell.append(detail(entries[i]));tableBody.querySelectorAll('.rank-table-row')[i].after(detailRow);}
     };
     for(const [i,u] of entries.entries()){
-      const key=entryKey(u,i), name=el('strong','rank-table-name',displayName(u));name.title=displayName(u);
+      const key=entryKey(u,i), name=profileLink(ctx,u,displayName(u));if(name.tagName!=='A')name.title=displayName(u);
       const show=button('Szczegóły',()=>{activeViewer=activeViewer===key?null:key;renderDetail();});
       show.classList.add('rank-table-toggle');show.dataset.rankFocus='viewer:'+key;
       show.setAttribute('aria-label','Szczegóły: '+displayName(u));
@@ -281,7 +285,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       const stuck=['sending','uncertain'].includes(card.status);
       const statusText={off:'Wyłączona',pending:'Oczekuje na wysłanie',sending:'Wysłanie niepotwierdzone',active:'Opublikowana',uncertain:'Publikacja niepotwierdzona'};
       publishing=box(el('div','rank-header',block(el('span','tt-eyebrow','PUBLIKACJA · DISCORD'),title('Karta TOP 10 na Discordzie')),pill(statusText[card.status]||'Nieznany stan',card.status==='active')),
-        el('div','rank-publish-grid',field('Kanał',channel),field('Okres karty',cardPeriod),field('Kryterium karty',cardMetric)),
+         el('div','rank-publish-grid',field('Kanał',channel),field('Okres karty',cardPeriod),field('Kryterium karty',cardMetric)),
         note('Zapis sam nie wysyła nowej wiadomości. Publikacja po potwierdzeniu tworzy dokładnie jedną kartę, a kolejne aktualizacje edytują tę samą wiadomość. Zatrzymanie nie usuwa jej z Discorda.'),
         card.error?note(card.error):null,
         row(!stuck?button('Zapisz konfigurację',()=>load('board-config',config())):null,
@@ -297,27 +301,21 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       Number.isFinite(legacy.imported)?el('div','rank-quality',statCell('Zaimportowane wiadomości',legacy.imported),statCell('Pokrywające się zapisy',legacy.overlap),statCell('Nierozstrzygnięte',legacy.unresolved),statCell('Nieprawidłowe',legacy.invalid),statCell('Pliki ukończone',legacy.completedFiles),statCell('Pliki zmienione/niedostępne',legacy.changedFiles)):null):null;
     const health=a.archive;
     const sessions=a.sessions||[];
-    const sessionList=el('div','tt-archive-list');
-    const toggle=button('',()=>{archiveExpanded=!archiveExpanded;renderSessions();});
-    toggle.dataset.rankFocus='archive-toggle';
-    const renderSessions=()=>{
-      const visible=archiveExpanded?sessions:sessions.slice(0,5);
-      sessionList.replaceChildren(...visible.map(s=>el('div','tt-archive-row',block(el('strong','',when(s.started)),note(s.ended?'Zakończono '+when(s.ended):'Ostatnie dane: '+when(s.last))),el('span','','Wiad. '+fmt(s.messages)),el('span','','Szczyt '+fmt(s.peak)))));
-      toggle.textContent=archiveExpanded?'Pokaż 5 transmisji':'Pokaż wszystkie ('+sessions.length+')';
-      toggle.setAttribute('aria-expanded',String(archiveExpanded));
-    };
-    renderSessions();
     const healthInfo=health?el('details','rank-explainer',el('summary','','Stan prywatnego zapisu archiwum'),note('Liczniki od uruchomienia Maliny. Komentarze zapisujemy bez filtrowania; tylko zdarzenia dodatkowe mogą być próbkowane.'),el('div','rank-quality',statCell('Zapisane rekordy',health.written),statCell('Oczekujące',health.pending),statCell('Próbkowane zdarzenia',health.metricSkipped)),health.paused||health.dropped?note('Zapis archiwum niedostępny lub utracone wpisy: '+fmt(health.dropped)+'. Song Request działa niezależnie.'):null):null;
     if(legacyInfo)legacyInfo.dataset.keepOpen='legacy';
     if(healthInfo)healthInfo.dataset.keepOpen='archive';
     const archive=showRanking?box(title('Archiwum transmisji'),note('Do 50 ostatnich transmisji, w tym bezpiecznie zaimportowane historyczne zapisy. Utrata połączenia nie oznacza zakończenia LIVE.'),
-      sessionList,sessions.length>5?toggle:null,!sessions.length?note('Nie zarejestrowano jeszcze transmisji.'):null,
+      archiveView(ctx,a.available?sessions:[],archiveState),!a.available?note('Archiwum chwilowo niedostępne.'):null,
       note(recordingText+(recording?.lastCommit?' · ostatni zapis: '+when(recording.lastCommit):'')+' · nie potwierdza kompletności danych po stronie TikToka.'),legacyInfo,healthInfo):null;
+    archive?.classList.add('studio-archive-section');
+    const discordCard=showRanking?box(title('Podgląd Discord'),note('Widok prywatny, odczytowy. Używa filtrów panelu, a nie ustawień opublikowanej karty. Nie wysyła wiadomości.'),discordPreview(ctx,entries,info,period,countFor)):null;
+    discordCard?.classList.add('studio-discord-section');
     syncSections([
-      ['status',status,JSON.stringify([c.profile,con,showRanking,recording])],
+      ['status',status,JSON.stringify([c.profile,con,showRanking,recording,showRanking?a.studio:null,showRanking?a.sessions:null,showRanking?period:null,showRanking?a.archive:null])],
       ['settings',settings,JSON.stringify([c.version,c.profile,c.automatic,c.rankDiscord,c.linkDiscord,c.keyConfigured])],
       ['notifications',notifications,'stable'],
       ['ranking',ranking,JSON.stringify([c.profile,board,metric,period,quality])],
+      ['discordPreview',discordCard,JSON.stringify([board,period,metric])],
       ['publishing',publishing,JSON.stringify([card,c.rankChannels])],
       ['archive',archive,JSON.stringify([c.profile,a.sessions,legacy,health,recording])]
     ]);

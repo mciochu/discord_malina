@@ -16,6 +16,13 @@ const identityType=account=>account.startsWith('hist:')?'historical':account.sta
 const periods = { day: 1, week: 7, month: 30, all: 0 };
 const metrics = new Set(['ranked','lives','likes','gifts','shares']);
 const dayShift=(d,n)=>day(Date.parse(d+'T12:00:00Z')+n*86400000);
+// Calendar midnight in the configured time zone (also across DST).
+function dayStart(d){
+  const utc=Date.parse(d+'T00:00:00Z');
+  let lo=utc-86400000,hi=utc+86400000;
+  while(lo<hi){const mid=Math.floor((lo+hi)/2);if(day(mid)<d)lo=mid+1;else hi=mid;}
+  return lo;
+}
 const emptyCard=()=>({revision:0,channel:'',message:'',profile:'',period:'week',metric:'ranked',status:'off',claim:'',last:0,error:''});
 export function analytics(db, now = Date.now, warn = () => console.warn('TikTok analytics temporarily unavailable')) {
   db.exec(`
@@ -522,10 +529,21 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
         MAX(l.discord) discord, SUM(d.likes) likes, SUM(d.gifts) gifts, SUM(d.shares) shares, SUM(d.follows) follows, SUM(d.subs) subscriptions
         FROM tt_daily d JOIN tt_users u USING(guild,profile,account) LEFT JOIN tt_links l ON l.guild=d.guild AND l.profile=d.profile AND l.account=d.account WHERE d.guild=? AND d.profile=? AND d.day>=?
         GROUP BY d.account HAVING SUM(d.chat)>0 ORDER BY ranked DESC,lives DESC,messages DESC,u.name COLLATE NOCASE LIMIT 100`).all(g,p,since);
-      const sessions=db.prepare(`SELECT started,last,ended,peak,
+      const sessions=db.prepare(`SELECT broadcast,started,last,ended,peak,
         MAX(COALESCE((SELECT SUM(chat) FROM tt_daily d WHERE d.guild=s.guild AND d.profile=s.profile AND d.broadcast=s.broadcast),0),COALESCE((SELECT chat FROM tt_session_totals t WHERE t.guild=s.guild AND t.profile=s.profile AND t.broadcast=s.broadcast),0)) messages
-        FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 50`).all(g,p);
-      return {period,since,ranking,sessions,quality:quality(g,p,since,until),recordingHealth:recordingHealth(g,p),available:now()>=retryAt&&!capacityBlocked};
+        FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC,broadcast LIMIT 50`).all(g,p).map(({broadcast,...s})=>({...s,sessionKey:digest(JSON.stringify([g,p,broadcast])),day:day(s.started)}));
+      const q=quality(g,p,since,until);
+      // Read-only dashboard aggregates. No new recorder, data migration, or
+      // inferred samples. A legacy zero peak can mean "not measured".
+      const activeViewers=db.prepare('SELECT COUNT(DISTINCT account) n FROM tt_daily WHERE guild=? AND profile=? AND day>=? AND day<=? AND chat>0').get(g,p,since,until).n;
+      const peak=db.prepare('SELECT MAX(peak) n FROM tt_sessions WHERE guild=? AND profile=? AND started>=? AND started<? AND peak>0').get(g,p,since?dayStart(since):0,dayStart(dayShift(until,1))).n;
+      const chartFrom=since&&since>dayShift(until,-29)?since:dayShift(until,-29);
+      const daily=db.prepare(`SELECT day,SUM(messages) messages FROM (
+        SELECT day,SUM(chat) messages FROM tt_daily WHERE guild=? AND profile=? AND day>=? AND day<=? GROUP BY day
+        UNION ALL SELECT day,unnamed messages FROM tt_quality_daily WHERE guild=? AND profile=? AND day>=? AND day<=?
+      ) GROUP BY day HAVING SUM(messages)>0 ORDER BY day`).all(g,p,chartFrom,until,g,p,chartFrom,until);
+      const available=now()>=retryAt&&!capacityBlocked;
+      return {period,since,ranking,sessions,quality:q,studio:available?{messages:q.knownRecordedMessages,activeViewers,peak:peak??null,daily,chartFrom,until}:null,recordingHealth:recordingHealth(g,p),available};
     },
     board,cardView,cardAction,cardWork,cardRead,importLegacy,importStatus,audit,
     close({clean=true}={}){
