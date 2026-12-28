@@ -34,7 +34,6 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     CREATE TABLE IF NOT EXISTS tt_import_bounds(guild TEXT,profile TEXT,broadcast TEXT,started INTEGER,PRIMARY KEY(guild,profile,broadcast));
     CREATE TABLE IF NOT EXISTS tt_import_files(guild TEXT,profile TEXT,name TEXT,size INTEGER,stamp TEXT,offset INTEGER DEFAULT 0,done INTEGER DEFAULT 0,imported INTEGER DEFAULT 0,overlap INTEGER DEFAULT 0,unresolved INTEGER DEFAULT 0,invalid INTEGER DEFAULT 0,changed INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,name));
     CREATE TABLE IF NOT EXISTS tt_recording_health(guild TEXT,profile TEXT,active INTEGER NOT NULL DEFAULT 0,interrupted INTEGER NOT NULL DEFAULT 0,gap INTEGER NOT NULL DEFAULT 0,lastCommit INTEGER,PRIMARY KEY(guild,profile));
-    UPDATE tt_recording_health SET interrupted=1,active=0 WHERE active=1;
     CREATE TABLE IF NOT EXISTS tt_spam(guild TEXT,profile TEXT,account TEXT,at INTEGER,hash TEXT,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_link_requests(guild TEXT,profile TEXT,discord TEXT,codehash TEXT UNIQUE,expires INTEGER,account TEXT,handle TEXT,PRIMARY KEY(guild,profile,discord));
     CREATE TABLE IF NOT EXISTS tt_rank_cards(guild TEXT PRIMARY KEY,body TEXT NOT NULL);
@@ -99,6 +98,15 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   const healthOpen=db.prepare('INSERT INTO tt_recording_health(guild,profile,active) VALUES(?,?,1) ON CONFLICT(guild,profile) DO UPDATE SET active=1');
   const healthGap=db.prepare('INSERT INTO tt_recording_health(guild,profile,gap) VALUES(?,?,1) ON CONFLICT(guild,profile) DO UPDATE SET gap=1');
   const healthCommit=db.prepare('UPDATE tt_recording_health SET lastCommit=? WHERE guild=? AND profile=?');
+  // Open the process-wide crash checkpoint before any receiver can accept
+  // events. A scoped open may itself fail; this sentinel conservatively
+  // preserves uncertainty even when a failed scope never got its own marker.
+  db.exec('BEGIN');
+  try{
+    db.exec('UPDATE tt_recording_health SET interrupted=1,active=0 WHERE active=1');
+    healthOpen.run('','');
+    db.exec('COMMIT');
+  }catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}
   const activeScopes=new Set(),committedScopes=new Set(),dirtyGaps=new Map();
   let globalGap=false, revision=0;
   const scopeKey=(g,p)=>JSON.stringify([g,p]);
@@ -129,7 +137,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     try{
       const row=healthRead.get(g,p), all=healthRead.get('','');
       const observedGap=!!(row?.gap||all?.gap||globalGap||dirtyGaps.has(scopeKey(g,p)));
-      const interrupted=!!row?.interrupted;
+      const interrupted=!!(row?.interrupted||all?.interrupted);
       const state=now()<retryAt||capacityBlocked?'unavailable':observedGap?'incomplete':interrupted||!row?.active||!committedScopes.has(scopeKey(g,p))?'unknown':'recording';
       return {state,lastCommit:row?.lastCommit??null,pending:count,interrupted,observedGap};
     }catch{ return {state:'unavailable',lastCommit:null,pending:count,interrupted:true,observedGap:dirtyGaps.has(scopeKey(g,p))||globalGap}; }
@@ -434,6 +442,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     if(!committed){for(const [g,p,,e] of batch)if(!e.duplicate)markGap(g,p);saveGaps();}
   }
   return {
+    recordingReady:true,
     connect(g,p,b){
       if(!p||!b)return;
       flush();guard(()=>{if(capacity()){scopeOpen(g,p);old.run(g,p,b);start.run(g,p,b,now(),now());revision++;}});
@@ -514,10 +523,10 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       return {period,since,ranking,sessions,quality:quality(g,p,since,until),recordingHealth:recordingHealth(g,p),available:now()>=retryAt&&!capacityBlocked};
     },
     board,cardView,cardAction,cardWork,cardRead,importLegacy,importStatus,audit,
-    close(){
+    close({clean=true}={}){
       flush();
       // Leave active markers intact if pending data or an unpersisted gap remains.
-      if(!pending.length&&saveGaps()&&now()>=retryAt&&!capacityBlocked){
+      if(clean&&!pending.length&&saveGaps()&&now()>=retryAt&&!capacityBlocked){
         if(guard(()=>db.exec('UPDATE tt_recording_health SET active=0 WHERE active=1'))){activeScopes.clear();committedScopes.clear();}
       }
     },

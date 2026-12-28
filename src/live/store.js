@@ -80,7 +80,7 @@ export function store(path = ':memory:', now = Date.now) {
   catch {
     console.warn('TikTok analytics initialization unavailable');
     const health={state:'unavailable',lastCommit:null,pending:0,interrupted:true,observedGap:false};
-    tracking={connect(){},end(){},observe(){},observeProof(){},link:()=>({error:'unavailable'}),ingest(){},duplicate(){},maintain(){},close(){},board:(_,__,period,metric)=>({period,metric,entries:[],available:false,recordingHealth:health}),cardView:()=>({revision:0,channel:'',message:'',profile:'',period:'week',metric:'ranked',status:'off',error:'Niedostępny zapis statystyk'}),cardAction(){throw Error('unavailable')},cardWork:()=>({idle:true}),cardRead:()=>({error:'unavailable'}),importLegacy:async()=>{},audit:async()=>({available:false}),importStatus:()=>({state:'unavailable'}),view:(_,__,period)=>({period,ranking:[],sessions:[],available:false,recordingHealth:health})};
+    tracking={recordingReady:false,connect(){},end(){},observe(){},observeProof(){},link:()=>({error:'unavailable'}),ingest(){},duplicate(){},maintain(){},close(){},board:(_,__,period,metric)=>({period,metric,entries:[],available:false,recordingHealth:health}),cardView:()=>({revision:0,channel:'',message:'',profile:'',period:'week',metric:'ranked',status:'off',error:'Niedostępny zapis statystyk'}),cardAction(){throw Error('unavailable')},cardWork:()=>({idle:true}),cardRead:()=>({error:'unavailable'}),importLegacy:async()=>{},audit:async()=>({available:false}),importStatus:()=>({state:'unavailable'}),view:(_,__,period)=>({period,ranking:[],sessions:[],available:false,recordingHealth:health})};
   }
   let notices;
   try { notices=liveNoticeStore(db,now); }

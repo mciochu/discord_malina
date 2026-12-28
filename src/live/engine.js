@@ -682,7 +682,7 @@ export function engine({
   }
   function connect(r) {
     const d = rt.get(r.id);
-    if (closed || d.session || d.draining || !r.config.autoChat || !r.config.profile) return;
+    if (closed || !db.analytics.recordingReady || d.session || d.draining || !r.config.autoChat || !r.config.profile) return;
     const session = (d.session = {});
     d.sessionProfile = r.config.profile;
     d.chatLogSession = random();
@@ -757,8 +757,14 @@ export function engine({
     }
   }
   function autoConnect(r, d) {
-    if (!r.config.autoChat || !r.config.profile || d.session || d.draining || now() < (d.retryAt || 0))
+    if (closed || !r.config.autoChat || !r.config.profile || d.session || d.draining || now() < (d.retryAt || 0))
       return;
+    if(!db.analytics.recordingReady){
+      // Checkpoint init failed: keep the panel and manual Song Request
+      // available, but don't accept TikTok events with no durable protection.
+      if(d.state!=='saving'){d.state='saving';d.metrics=true;}
+      return;
+    }
     // Never open two chats for the same profile at once, even across rooms.
     if (
       rooms.some(
@@ -1304,18 +1310,30 @@ export function engine({
     discordConfig,
     epoch: (r) => rt.get(r.id).epoch || 0,
     close() {
+      if(closed)return;
       closed = true;
       clearInterval(timer);
+      // Mark callbacks inactive before calling provider.stop. Its asynchronous
+      // transport drain cannot produce more accepted events or delay a flush.
+      let clean=true;
       for (const r of rooms) {
         const d = rt.get(r.id);
         clearTimeout(d.timer);
-        d.stop?.();
-        for (const l of [...d.listeners]) l.stop();
-        if (d.flush) db.save(r);
+        const stop=d.stop;d.stop=null;d.session=null;
+        drain(d,stop);
+        for (const l of [...d.listeners]) {
+          try{l.stop();}catch{clean=false;}
+        }
+        try{if(d.flush)db.save(r);}catch{clean=false;}
       }
-      archive?.flush();
-      db.analytics.close();
-      db.close();
+      try{
+        const before=archive?.status();
+        archive?.flush();
+        const after=archive?.status();
+        if(before&&after&&(after.pending||after.dropped>before.dropped))clean=false;
+      }catch{clean=false;}
+      try{db.analytics.close({clean});}finally{db.close();}
+      if(!clean)throw Error('Malina LIVE storage shutdown incomplete');
     },
   };
 }

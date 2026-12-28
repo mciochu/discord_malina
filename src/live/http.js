@@ -66,7 +66,7 @@ export function liveService(options) {
     limits = new Expiring(5000),
     guests = new Expiring(4000);
   const ipc = options.gid ? bridge(core, '/run/malina-live/panel.sock', options.gid) : null;
-  let hashing = 0;
+  let hashing = 0, closed=false;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
   const permitted = (r, b) => r.overlay === b.token || overlayToken(r, b.kind) === b.token;
   function overlayAccess(b) {
@@ -83,7 +83,7 @@ export function liveService(options) {
     server.on('upgrade', (req, socket, head) => {
       try {
         requireThat(
-          req.url === '/api/live/overlay-ws' &&
+          !closed && req.url === '/api/live/overlay-ws' &&
             req.headers.host === host &&
             req.headers.origin === options.origin &&
             sockets.clients.size < 128,
@@ -145,6 +145,7 @@ export function liveService(options) {
   }
   async function handle({ req, res, path, ip, headers, send, authenticate, listener }) {
     try {
+      requireThat(!closed,503);
       if (path === '/api/live/time' && req.method === 'GET') return send(res, 200, { server: Date.now() });
       if (path === '/api/live/overlay' && req.method === 'GET') {
         const q = new URL(req.url, options.origin).searchParams;
@@ -333,10 +334,14 @@ export function liveService(options) {
     core,
     attach,
     close() {
-      for (const ws of sockets.clients) ws.terminate();
-      sockets.close();
+      if(closed)return;
+      closed=true;
       ipc?.close();
-      core.close();
+      ipc?.closeAllConnections();
+      try{core.close();}finally{
+        for (const ws of sockets.clients) ws.terminate();
+        sockets.close();
+      }
     },
   };
 }

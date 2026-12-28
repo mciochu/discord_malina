@@ -55,7 +55,7 @@ test('unclean reopen preserves unknown coverage; clean close does not invent a g
   assert.equal(a.board(g,p).recordingHealth.observedGap,false);
   a.connect(other,p,b);a.ingest(other,p,b,event(4));a.close();
   const clean=a.board(other,p).recordingHealth;
-  assert.equal(clean.interrupted,false);assert.equal(clean.observedGap,false);
+  assert.equal(clean.interrupted,true);assert.equal(clean.observedGap,false); // conservative global crash uncertainty
 });
 
 test('engine audit flushes both queues and marks concurrent writes as non-comparable',async t=>{
@@ -111,4 +111,41 @@ test('legacy aggregate writes remain schema-compatible; no fresh commit means un
   s.analytics.ingest(g,p,b,event(2,start+1));
   assert.equal(s.analytics.board(g,p).entries[0].messages,3);
   assert.equal(s.analytics.board(g,p).recordingHealth.state,'recording');
+});
+
+test('process checkpoint preserves uncertainty even when a scope could not open before crash',t=>{
+  const file=join(fixture(t),'tracking.sqlite');
+  let db=new DatabaseSync(file);let a=analytics(db,()=>start);
+  a.connect(g,p,b);a.ingest(g,p,b,event(1));a.close();db.close();
+  db=new DatabaseSync(file);a=analytics(db,()=>start,()=>{});
+  db.exec("CREATE TRIGGER reject_scope BEFORE UPDATE OF active ON tt_recording_health WHEN NEW.guild<>'' AND NEW.active=1 BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  a.connect(g,p,b);a.ingest(g,p,b,event(2));
+  assert.equal(a.board(g,p).recordingHealth.state,'unavailable');
+  assert.equal(a.board(g,p).recordingHealth.observedGap,true);
+  db.exec('DROP TRIGGER reject_scope');
+  db.close(); // fails before any scoped dirty/gap checkpoint could be persisted
+  db=new DatabaseSync(file);a=analytics(db,()=>start);t.after(()=>db.close());
+  a.connect(g,p,b);a.ingest(g,p,b,event(3));
+  const recovered=a.board(g,p);
+  assert.equal(recovered.entries[0].messages,2);
+  assert.equal(recovered.recordingHealth.state,'unknown');
+  assert.equal(recovered.recordingHealth.interrupted,true);
+});
+
+test('if process checkpoint cannot open, existing panel does not accept TikTok events',async t=>{
+  const file=join(fixture(t),'tracking.sqlite');
+  let s=store(file,()=>start);s.analytics.close();s.close();
+  const db=new DatabaseSync(file);
+  db.exec("CREATE TRIGGER reject_process BEFORE UPDATE OF active ON tt_recording_health WHEN NEW.guild='' AND NEW.active=1 BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  db.close();
+  const fallback=store(file,()=>start);assert.equal(fallback.analytics.recordingReady,false);fallback.close();
+  let called=0;
+  let clock=start;
+  const e=engine({path:file,publicGuild:g,now:()=>clock,provider:()=>{called++;return ()=>{};}});
+  t.after(()=>e.close());
+  const r=e.create(g,'Studio');const owner={source:'web',id:'host',name:'Host',admin:true,owner:true};
+  const run=(op,args={})=>e.admin(g,{op,room:r.id,...args},owner,[],()=>true);
+  await run('settings',{version:r.version,config:{profile:p,tiktok:false,autoChat:true}});
+  clock+=16000;await run('connectChat');e.pulse();
+  assert.equal(called,0);
 });
