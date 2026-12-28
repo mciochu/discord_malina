@@ -13,7 +13,7 @@ import { registerGenshin, handleGenshin, forgetGenshin } from './genshin.js';
 import { registerStream, handleStream, forgetStream } from './stream-studio.js';
 
 import { startEnkaSync } from './enka-sync.js';
-import { communityAction, handleCommunityComponent, bindPartyMessage } from './genshin-community.js';
+import { communityAction, handleCommunityComponent, publishPartyReply } from './genshin-community.js';
 import { roomFor, applyChannels } from '../web/genshin-channels.js';
 import { createNatural, canPost } from './natural-live.js';
 import { configService, listenConfig, memberDirectory } from './natural-config.js';
@@ -163,7 +163,7 @@ client.on(Events.InteractionCreate, async (i) => {
   }
   if (!i.isChatInputCommand()) return;
   if (i.commandName === 'genshin')
-    await handleGenshin(i, host, store, { communityAction, bindPartyMessage, roomFor });
+    await handleGenshin(i, host, store, { communityAction, publishPartyReply, roomFor });
   if (i.commandName === 'stream') await handleStream(i, host, store);
 });
 client.on(Events.MessageCreate, (m) => {

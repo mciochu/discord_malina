@@ -103,11 +103,12 @@ export function recruitment(store, g, id, now = Date.now()) {
           },
           {
             name: 'Stan',
-            value: closed
+            value: x.closed
               ? 'Zamknięta'
-              : x.members.length >= size
-                ? 'Komplet'
-                : 'Otwarta • do <t:' + Math.floor(x.expires / 1000) + ':R>',
+              : x.expires <= now
+                ? 'Wygasła'
+                : (x.members.length >= size ? 'Komplet' : 'Otwarta') +
+                  ' • do <t:' + Math.floor(x.expires / 1000) + ':R>',
           },
         ],
       },
@@ -180,26 +181,30 @@ export function changeParty(store, g, u, action, id, channel, now = Date.now()) 
 }
 export async function closeOwnParties(store, g, u, edit = async () => {}) {
   for (const x of store.list(g, 'genshin-parties', 500)) {
-    const own = x.data.owner === u,
-      member = x.data.members.includes(u);
-    if (!own && !member) continue;
-    const next = own
-      ? { ...x.data, closed: true }
-      : { ...x.data, members: x.data.members.filter((m) => m !== u) };
-    store.put(g, 'genshin-parties', x.key, next, 500);
-    if (x.data.message)
-      await edit(
-        x.data.channel,
-        x.data.message,
-        own
-          ? {
-              embeds: [embed('Rekrutacja zakończona', 'Gospodarz wycofał zgłoszenie.')],
-              components: [],
-              allowedMentions: { parse: [] },
-            }
-          : recruitment(store, g, x.key)
-      ).catch(() => {});
-    if (own) store.remove(g, 'genshin-parties', x.key);
+    if (x.data.owner !== u && !x.data.members.includes(u)) continue;
+    await serializeParty(x.key, async () => {
+      const current = store.get(g, 'genshin-parties', x.key);
+      if (!current) return;
+      const own = current.owner === u;
+      if (!own && !current.members.includes(u)) return;
+      const next = own
+        ? { ...current, closed: true }
+        : { ...current, members: current.members.filter((m) => m !== u) };
+      store.put(g, 'genshin-parties', x.key, next, 500);
+      if (current.message)
+        await edit(
+          current.channel,
+          current.message,
+          own
+            ? {
+                embeds: [embed('Rekrutacja zakończona', 'Gospodarz wycofał zgłoszenie.')],
+                components: [],
+                allowedMentions: { parse: [] },
+              }
+            : recruitment(store, g, x.key)
+        ).catch(() => {});
+      if (own) store.remove(g, 'genshin-parties', x.key);
+    });
   }
 }
 const formTitle = (action) =>
@@ -361,7 +366,9 @@ export async function communityAction(i, store, action, options = i.options, loo
   if (['coop', 'pomoc'].includes(action) && !options.getString('opis')) {
     const rows = store
       .list(i.guildId, 'genshin-parties', 500)
-      .filter((x) => x.data.kind === action && !x.data.closed && x.data.expires > Date.now());
+      .filter(
+        (x) => x.data.kind === action && x.data.message && !x.data.closed && x.data.expires > Date.now()
+      );
     const text = rows
       .slice(0, 12)
       .map(
@@ -412,15 +419,30 @@ export async function handleCommunityComponent(i, store, lookup = profileLookup)
       [action, id] = code.split(':');
     if (i.isButton() && ['join', 'leave', 'close'].includes(action)) {
       const x = store.get(i.guildId, 'genshin-parties', id);
-      requireThat(x?.message === i.message.id, 403);
-      if (x.expires <= Date.now() || x.closed) {
-        await i.update(recruitment(store, i.guildId, id));
-        await i.followUp({ ...privateReply, content: 'Ta rekrutacja jest zakończona.' }).catch(() => {});
+      if (!x || !partyMessageMatches(x, i.channelId, i.message?.id)) {
+        await i.reply({
+          ...privateReply,
+          content: x
+            ? 'Użyj przycisku na oryginalnej karcie lub otwórz listę aktywnych zgłoszeń.'
+            : 'To zgłoszenie nie jest już dostępne. Otwórz listę aktywnych zgłoszeń.',
+        });
         return true;
       }
       await i.deferUpdate();
       await serializeParty(id, async () => {
-        const card = changeParty(store, i.guildId, i.user.id, action, id, i.channelId);
+        // Recheck the bound message and lifecycle after waiting for other membership edits.
+        const current = store.get(i.guildId, 'genshin-parties', id);
+        if (!partyMessageMatches(current, i.channelId, i.message?.id)) {
+          await i.followUp({ ...privateReply, content: 'To zgłoszenie nie jest już dostępne.' }).catch(() => {});
+          return;
+        }
+        const now = Date.now();
+        if (current.expires <= now || current.closed) {
+          await i.editReply(recruitment(store, i.guildId, id, now));
+          await i.followUp({ ...privateReply, content: 'Ta rekrutacja jest zakończona.' }).catch(() => {});
+          return;
+        }
+        const card = changeParty(store, i.guildId, i.user.id, action, id, i.channelId, now);
         await i.editReply(card);
       });
       return true;
@@ -612,8 +634,7 @@ export async function handleCommunityComponent(i, store, lookup = profileLookup)
     if (act === 'postac' && room?.key === 'genshin')
       result.components = [row(button('postac', 'Szukaj innej postaci'))];
     delete result.flags;
-    await i.editReply(result);
-    await bindPartyMessage(i, store, result);
+    await publishPartyReply(i, store, result);
   } catch (e) {
     const content =
       e.status === 409
@@ -643,12 +664,85 @@ export async function handleCommunityComponent(i, store, lookup = profileLookup)
   }
   return true;
 }
-export async function bindPartyMessage(i, store, result) {
-  const id = result.components?.[0]?.components?.[0]?.data?.custom_id?.match(
+function partyCardId(payload) {
+  const join = payload?.components?.[0]?.components?.[0];
+  return (join?.customId ?? join?.custom_id ?? join?.data?.custom_id)?.match(
     /^malina-gs:join:([a-f0-9]+)$/
   )?.[1];
-  if (!id) return;
-  const m = await i.fetchReply();
-  const x = store.get(i.guildId, 'genshin-parties', id);
-  if (x) store.put(i.guildId, 'genshin-parties', id, { ...x, message: m.id }, 500);
+}
+export function partyMessageMatches(party, channel, message) {
+  return !!message && party?.message === message && party.channel === channel;
+}
+function definitiveRejection(error) {
+  // Only explicit Discord rejections of the edit, not timeouts, transport errors or 5xx.
+  return (
+    (error?.status === 400 && error.code === 50035) ||
+    (error?.status === 403 && error.code === 50013) ||
+    (error?.status === 404 && error.code === 10008)
+  );
+}
+function originalReplyMatches(i, message, expectedId) {
+  return (
+    !!message?.id &&
+    (!expectedId || message.id === expectedId) &&
+    (!message.channelId || message.channelId === i.channelId) &&
+    (!message.guildId || message.guildId === i.guildId) &&
+    (!message.author?.id || !i.client?.user?.id || message.author.id === i.client.user.id)
+  );
+}
+async function partyNotice(i, content) {
+  // Never overwrite an original reply that might already contain a published party.
+  try {
+    await i.followUp({ ...privateReply, content });
+  } catch {
+    // Lack of acknowledgement is not proof of failure to publish.
+  }
+}
+export async function publishPartyReply(i, store, result, expectedMessageId) {
+  const id = partyCardId(result);
+  if (!id) {
+    await i.editReply(result);
+    return;
+  }
+  await serializeParty(id, async () => {
+    const x = store.get(i.guildId, 'genshin-parties', id);
+    requireThat(x && x.owner === i.user.id && x.channel === i.channelId && !x.message && !x.closed, 409);
+    let message,
+      accepted = false;
+    try {
+      message = await i.editReply(result);
+      accepted = true;
+    } catch (error) {
+      if (definitiveRejection(error)) {
+        try {
+          store.remove(i.guildId, 'genshin-parties', id);
+          await partyNotice(i, 'Nie udało się opublikować zgłoszenia. Możesz spróbować ponownie.');
+        } catch {
+          await partyNotice(i, 'Nie udało się opublikować zgłoszenia ani wycofać rezerwacji.');
+        }
+        return;
+      }
+    }
+    try {
+      // A successful edit is itself confirmation. On an uncertain outcome fetch only the
+      // original interaction reply and require the exact recruitment component token.
+      if (accepted && !message?.id && expectedMessageId) message = { id: expectedMessageId };
+      if (!message?.id) message = await i.fetchReply();
+      if (
+        !originalReplyMatches(i, message, expectedMessageId) ||
+        (!accepted && partyCardId(message) !== id)
+      )
+        throw new Error('Unconfirmed party publication');
+      const current = store.get(i.guildId, 'genshin-parties', id);
+      requireThat(current && !current.message && !current.closed, 409);
+      store.put(i.guildId, 'genshin-parties', id, { ...current, message: message.id }, 500);
+    } catch {
+      // Preserve the reservation until it expires or the owner cancels; no blind retry
+      // or deletion, no new public message, and no link in the active list.
+      await partyNotice(
+        i,
+        'Nie udało się potwierdzić publikacji zgłoszenia. Sprawdź oryginalną kartę, zanim ponowisz próbę.'
+      );
+    }
+  });
 }

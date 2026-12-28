@@ -14,7 +14,14 @@ import {
 import { Expiring, requireThat } from './policy.js';
 import { profileLookup } from './enka-profile.js';
 import { offerUid, codesCard, eventsCard } from './genshin-tools.js';
-import { makeParty, recruitment, changeParty, serializeParty } from './genshin-community.js';
+import {
+  makeParty,
+  recruitment,
+  changeParty,
+  serializeParty,
+  publishPartyReply,
+  partyMessageMatches,
+} from './genshin-community.js';
 import { parseQuizText, handleQuizText, openQuiz } from './genshin-quiz-live.js';
 import { genshinLocal } from './genshin.js';
 import { streamState, discordVote } from './stream-studio.js';
@@ -258,12 +265,15 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
         .find((x) => x.data.owner === m.author.id && !x.data.closed && x.data.expires > Date.now());
       if (current) return false;
       const token = ticket(m, { hit, text: m.content.trim() });
-      return m.reply(
+      const posted = await m.reply(
         card(
           basicCard(hit, { text: cleanName(m.content) }),
           row(act('create:' + token, hit.kind === 'pomoc' ? 'Poproś o pomoc' : 'Otwórz rekrutację'))
         )
       );
+      const confirmation = pending.get(token);
+      if (confirmation && posted?.id) confirmation.message = posted.id;
+      return posted;
     }
     if (type === 'codes' || key === 'nowosci') {
       const payload = type === 'codes' ? codesCard(store, guild) : eventsCard(store, guild, Date.now(), type);
@@ -383,7 +393,10 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
       requireThat(t && t.version === config().version, 410);
       requireThat(t.user === i.user.id && t.channel === i.channelId, 403);
       if (action === 'create') {
-        requireThat(t.hit?.kind === key && ['pomoc', 'coop'].includes(key), 403);
+        requireThat(
+          t.hit?.kind === key && ['pomoc', 'coop'].includes(key) && t.message && t.message === i.message?.id,
+          403
+        );
         pending.take(token);
         await i.deferUpdate();
         const id = makeParty(
@@ -396,14 +409,7 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
           Date.now(),
           partyDetails(t.hit, t.text)
         );
-        const party = store.get(guild, 'genshin-parties', id);
-        store.put(guild, 'genshin-parties', id, { ...party, message: i.message.id }, 500);
-        try {
-          await i.editReply(recruitment(store, guild, id));
-        } catch (e) {
-          store.remove(guild, 'genshin-parties', id);
-          throw e;
-        }
+        await publishPartyReply(i, store, recruitment(store, guild, id), i.message.id);
       } else if (action === 'cap') {
         requireThat(t.hit.type === 'pity' && ['80', '90'].includes(arg));
         await i.reply({ ...card(basicCard({ ...t.hit, cap: Number(arg) })), ...privateReply });
@@ -523,9 +529,17 @@ export function createNatural({ store, guild, config, lookup = profileLookup, al
     const item = store
       .list(guild, 'genshin-parties', 500)
       .find((x) => x.data.kind === key && x.data.message === m.id && x.data.channel === m.channelId);
-    if (!item || item.data.members.includes(user.id)) return false;
+    if (!item) return false;
     return serializeParty(item.key, async () => {
-      const payload = changeParty(store, guild, user.id, 'join', item.key, m.channelId);
+      const current = store.get(guild, 'genshin-parties', item.key);
+      if (!partyMessageMatches(current, m.channelId, m.id)) return false;
+      const now = Date.now();
+      if (current.closed || current.expires <= now) {
+        await m.channel.messages.edit(m.id, recruitment(store, guild, item.key, now));
+        return true;
+      }
+      if (current.members.includes(user.id)) return false;
+      const payload = changeParty(store, guild, user.id, 'join', item.key, m.channelId, now);
       await m.channel.messages.edit(m.id, payload);
       return true;
     });

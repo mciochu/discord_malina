@@ -323,8 +323,7 @@ export async function handleGenshin(i, host, store, community = null) {
     const special = await community?.communityAction(i, store, action);
     if (special) {
       delete special.flags;
-      await i.editReply(special);
-      await community.bindPartyMessage(i, store, special);
+      await community.publishPartyReply(i, store, special);
       return;
     }
     const result = await runGenshin(i, store, action);
