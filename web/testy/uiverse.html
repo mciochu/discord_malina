@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Malina LIVE • Uiverse / laboratorium</title>
+  <link rel="stylesheet" href="/testy/uiverse.css">
+  <script src="/testy/uiverse.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Przejdź do treści</a>
+  <aside class="sidebar">
+    <a class="back" href="/testy" aria-label="Wróć do galerii prototypów">← Galeria prototypów</a>
+    <div class="brand"><div class="brand-mark"><img src="/testy/malina.png" alt="" width="42" height="42"></div><div><strong>malina<span>.</span></strong><small>LIVE STUDIO</small></div></div>
+    <div class="demo-label"><span class="demo-dot"></span><span>LAB 03 · UIVERSE</span></div>
+    <nav aria-label="Nawigacja prototypu">
+      <a href="#overview" class="selected"><span aria-hidden="true">◉</span> Przegląd</a>
+      <a href="#ranking"><span aria-hidden="true">▥</span> Ranking widzów</a>
+      <a href="#viewer"><span aria-hidden="true">◫</span> Podgląd czatu</a>
+      <a href="#archive"><span aria-hidden="true">◷</span> Archiwum LIVE</a>
+      <a href="#discord"><span aria-hidden="true">▣</span> Discord</a>
+    </nav>
+    <div class="side-footer"><strong>To tylko podgląd.</strong><p>Żadnych połączeń z TikTokiem ani Discordem. Dane demonstracyjne.</p><span>03 / MICRO UI</span></div>
+  </aside>
+  <main id="main">
+    <header class="topbar"><div class="breadcrumb"><span>Laboratorium</span><span aria-hidden="true">/</span><strong>Malina LIVE</strong></div><div class="top-status"><span class="status-point"></span> Tryb testowy <button class="outline" type="button" id="state-toggle" aria-pressed="false">Symuluj offline</button></div></header>
+    <section class="hero" id="overview">
+      <div class="hero-content">
+        <p class="eyebrow"><span class="signal" aria-hidden="true"><i></i><i></i><i></i></span> TIKTOK LIVE · PRZEGLĄD</p>
+        <h1>Twój LIVE, <span>w rytmie Maliny.</span></h1>
+        <p>Widzowie, rozmowy i aktywność w jednym miejscu. Sprawdź układ na przykładowej transmisji.</p>
+        <div class="hero-meta"><span id="live-status" class="live-pill"><i></i> Na żywo · demo</span><span id="hero-duration">01:42 h transmisji</span><span class="small-muted">Genshin Impact</span></div>
+      </div>
+      <div class="hero-art" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="ring"><img src="/testy/malina.png" alt=""></div><div class="art-caption">LIVE<br>01:42<span>_</span></div></div>
+    </section>
+    <section class="kpis" aria-label="Statystyki demonstracyjne">
+      <article class="kpi"><div class="kpi-top"><span>Widzowie teraz</span><span class="kicon green">◉</span></div><strong id="kpi-viewers">18</strong><small><span class="positive">+4</span> względem startu</small></article>
+      <article class="kpi"><div class="kpi-top"><span>Szczyt widowni</span><span class="kicon amber">↗</span></div><strong id="kpi-peak">32</strong><small>W trakcie LIVE</small></article>
+      <article class="kpi"><div class="kpi-top"><span>Wiadomości</span><span class="kicon rose">◫</span></div><strong id="kpi-msgs">248</strong><small>Każdy zapisany komentarz</small></article>
+      <article class="kpi"><div class="kpi-top"><span>Aktywni widzowie</span><span class="kicon lilac">◎</span></div><strong id="kpi-unique">24</strong><small>Unikalne konta · demo</small></article>
+    </section>
+    <div class="grid">
+      <section class="panel activity" aria-labelledby="activity-title">
+        <div class="panel-heading"><div><p class="eyebrow">01 / TEMPO TRANSMISJI</p><h2 id="activity-title">Aktywność LIVE</h2></div><span class="tag"><i></i> Próbka danych</span></div>
+        <div class="graph-summary"><div><strong id="chart-total">248</strong><span> wiadomości</span></div><span class="muted" id="chart-period">Obecny LIVE</span></div>
+        <svg id="chart" class="chart" viewBox="0 0 640 180" role="img" aria-label="Przykładowy przebieg liczby wiadomości">
+          <defs><linearGradient id="bar-shade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fa7e83"/><stop offset="1" stop-color="#a43760"/></linearGradient><linearGradient id="area-shade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff778a" stop-opacity=".24"/><stop offset="1" stop-color="#ff778a" stop-opacity="0"/></linearGradient></defs>
+          <path class="gridlines" d="M32 20H626M32 60H626M32 100H626M32 140H626"></path>
+          <g class="axis-labels"><text x="0" y="24" id="axis40">40</text><text x="0" y="64" id="axis30">27</text><text x="0" y="104" id="axis20">13</text><text x="0" y="144">0</text><text x="32" y="172">Start</text><text x="288" y="172">W trakcie</text><text x="567" y="172">Teraz</text></g>
+          <g id="bars"></g>
+        </svg>
+        <div class="graph-footer"><span><i class="legend"></i> Wiadomości w kolejnych przedziałach czasu</span><span id="chart-rate">~ 2,4/min · demo</span></div>
+      </section>
+      <section class="panel connection" aria-labelledby="connection-title"><div class="panel-heading"><div><p class="eyebrow">02 / STAN SYSTEMU</p><h2 id="connection-title">Dane i połączenie</h2></div><span class="tag good" id="connection-badge">● OK</span></div>
+        <div class="connection-list">
+          <div><span class="ck">◎</span><div><strong>Odbiornik czatu</strong><small id="receiver-state">Połączony · demo</small></div><b class="good-text" id="receiver-indicator">Aktywny</b></div>
+          <div><span class="ck">▤</span><div><strong>Archiwum wiadomości</strong><small id="archive-state">Symulowany zapis poprawny</small></div><b class="good-text">Zapis</b></div>
+          <div><span class="ck">▣</span><div><strong>Powiadomienia Discord</strong><small>Wyłącznie makieta · bez wysyłania</small></div><b class="neutral">Podgląd</b></div>
+        </div>
+        <div class="info"><span aria-hidden="true">ⓘ</span> <span>Stan połączenia i stan danych pokazujemy oddzielnie. Brak danych nie jest zerem.</span></div>
+      </section>
+    </div>
+    <div class="rank-grid">
+      <section class="panel ranking" id="ranking" data-testid="ranking" aria-labelledby="ranking-title">
+        <div class="panel-heading"><div><p class="eyebrow">03 / RANKING TIKTOK</p><h2 id="ranking-title">Najaktywniejsi widzowie</h2></div><span class="tag">TOP 10</span></div>
+        <div class="filters">
+          <div class="segments" role="group" aria-label="Okres"><button data-period="live" data-testid="period" type="button" aria-pressed="true">LIVE</button><button data-period="day" type="button" aria-pressed="false">Dzisiaj</button><button data-period="week" type="button" aria-pressed="false">7 dni</button><button data-period="all" type="button" aria-pressed="false">Całość</button></div>
+          <label class="select-label"><span class="sr-only">Kryterium rankingu</span><select id="metric" data-testid="metric"><option value="messages">Wiadomości</option><option value="likes">Polubienia</option><option value="gifts">Prezenty</option></select></label>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th scope="col">#</th><th scope="col">Widz</th><th scope="col" id="metric-heading">Wiadomości</th><th scope="col" class="share-col">Udział</th><th scope="col"><span class="sr-only">Szczegóły</span></th></tr></thead><tbody id="rank-rows"></tbody></table></div>
+        <p class="rank-foot"><span>Każdy zapisany komentarz = 1 · dane demonstracyjne</span><span id="rank-count">10 widzów</span></p>
+      </section>
+      <section class="panel viewer-panel" id="viewer" data-testid="viewer-detail" aria-labelledby="viewer-title">
+        <div class="panel-heading"><div><p class="eyebrow">04 / PODGLĄD WIDZA</p><h2 id="viewer-title" tabindex="-1">Szczegóły rozmowy</h2></div><span class="tag">Demo</span></div>
+        <div class="user-summary"><span class="avatar big" id="detail-avatar">A</span><div><strong id="detail-name">Widz A</strong><small id="detail-rank">Pozycja 1 · 42 wiadomości</small></div></div>
+        <div class="mini-stats"><div><small>Wiadomości</small><strong id="detail-msgs">42</strong></div><div><small>Polubienia</small><strong id="detail-likes">120</strong></div><div><small>Prezenty</small><strong id="detail-gifts">3</strong></div></div>
+        <label class="search"><span aria-hidden="true">⌕</span><span class="sr-only">Szukaj w przykładowych wiadomościach</span><input id="chat-search" placeholder="Szukaj w wiadomościach" type="search"></label>
+        <div id="chat-list" class="chat-list" aria-live="polite"></div><p class="muted note">Przykładowa próbka, nie pełna historia.</p>
+      </section>
+    </div>
+    <section class="panel archive" id="archive" aria-labelledby="archive-title"><div class="panel-heading"><div><p class="eyebrow">05 / HISTORIA</p><h2 id="archive-title">Ostatnie transmisje</h2></div><span class="tag">5 sesji</span></div><div id="archive-list" class="archive-list"></div><div id="archive-detail" class="archive-detail" aria-live="polite"></div></section>
+    <section class="panel discord" id="discord" aria-labelledby="discord-title"><div class="panel-heading"><div><p class="eyebrow">06 / POWIADOMIENIA</p><h2 id="discord-title">Podgląd wiadomości Discord</h2></div><span class="tag">Tylko podgląd</span></div><div class="discord-grid"><div><p class="muted discord-help">Wybierz typ wiadomości. Przykład odtwarza kompaktowy natywny embed Discorda – bez dodatkowych grafik i bez wysyłania.</p><div class="segments discord-switch" role="group" aria-label="Typ wiadomości Discord"><button type="button" data-discord="start" data-testid="discord-mode" aria-pressed="true">Start LIVE</button><button type="button" data-discord="end" aria-pressed="false">Koniec</button><button type="button" data-discord="rank" aria-pressed="false">Ranking</button></div><p class="muted note">Układ można później odwzorować przy pomocy standardowych pól embeda i przycisku linkowego. Wszystkie dane są fikcyjne.</p></div><div class="discord-preview"><div class="discord-author"><span class="discord-icon"><img src="/testy/malina.png" alt=""></span><strong>Malina</strong><span>APL.</span><time>20:00</time></div><div id="discord-embed" data-testid="discord-preview" class="native-embed" aria-live="polite"></div></div></div></section>
+    <footer><span>Malina UI Laboratory · 03 Uiverse</span><span>Inspiracja: mikrointerakcje, ciemne karty i kontrolki Uiverse.io · autorski HTML/CSS.</span><a href="/testy">← Powrót do galerii</a></footer>
+  </main>
+</body>
+</html>

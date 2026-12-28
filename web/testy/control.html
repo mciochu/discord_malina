@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Malina LIVE – Pokój dowodzenia</title>
+  <link rel="stylesheet" href="/testy/control.css">
+  <script defer src="/testy/control.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="/testy/malina.png" alt="" width="42" height="42"><div><strong>malina<span>.</span></strong><small>LIVE / Studio</small></div></div>
+  <div class="top-center"><span class="tag demo">DEMO · dane przykładowe</span><span class="separator"></span><span class="top-context">Stanowisko prowadzącego</span></div>
+  <a class="back" href="/testy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M19 12H5m7-7-7 7 7 7" /></svg> Galeria wariantów</a>
+</header>
+<div class="studio-layout">
+  <aside class="rail" aria-label="Nawigacja demo">
+    <div class="rail-heading">Studio</div>
+    <a class="rail-link active" href="#overview" aria-current="true"><span class="rail-icon">&#9673;</span><span>Na żywo</span><i></i></a>
+    <a class="rail-link" href="#ranking"><span class="rail-icon">&#9636;</span><span>Widzowie</span></a>
+    <a class="rail-link" href="#archive"><span class="rail-icon">&#9684;</span><span>Archiwum</span></a>
+    <a class="rail-link" href="#discord-preview"><span class="rail-icon">&#9670;</span><span>Discord</span></a>
+    <a class="rail-link" href="#controls"><span class="rail-icon">&#9881;</span><span>Symulacja</span></a>
+    <div class="rail-heading rail-gap">Źródła</div>
+    <div class="source"><span class="source-mark tiktok">♪</span><div>TikTok<small>Źródło testowe</small></div><b class="dot green"></b></div>
+    <div class="source"><span class="source-mark discord">◉</span><div>Discord<small>Niepodłączony</small></div><b class="dot muted-dot"></b></div>
+    <div class="rail-foot"><span class="dot green"></span><div><strong>Lokalna symulacja</strong><small>Brak połączeń z usługami</small></div></div>
+  </aside>
+  <main>
+    <section id="overview" class="view">
+      <div class="view-heading"><div><div class="eyebrow"><span class="dot red glow"></span> PULPIT TRANSMISJI</div><h1>Tu i teraz.</h1><p>Najważniejsze dane transmisji na jednym ekranie.</p></div><button id="openControls" class="button secondary" type="button" aria-controls="controls">Panel sterowania <span>↗</span></button></div>
+      <section class="broadcast" aria-label="Bieżąca transmisja demonstracyjna">
+        <div class="broadcast-main"><div class="broadcast-caption"><span id="liveBadge" class="badge-live"><span class="dot red"></span> LIVE</span><span class="broadcast-platform">TIKTOK · DEMO</span></div><h2>Wieczorne Genshin Impact</h2><p>Luźne granie i pomoc widzom</p><div class="broadcast-time"><span class="time-label">Czas transmisji</span><strong id="duration">01:42:00</strong><span class="live-clock">SYMULACJA</span></div></div>
+        <div class="broadcast-metrics"><div class="primary-metric"><span class="muted">TERAZ OGLĄDA</span><span class="metric-number"><strong id="viewers">18</strong><span class="green-text">●</span></span><small>Ostatni odczyt: demonstracyjny</small></div><div class="minor-row"><div><span>Szczyt</span><b>32</b></div><div><span>Wiadomości</span><b>248</b></div><div><span>Widzowie</span><b>24</b></div></div><div class="record-status"><span class="dot green" id="recordDot"></span><span id="recordText">Zapis demonstracyjny aktywny</span></div></div>
+      </section>
+      <div class="monitor-grid">
+        <section class="module monitor" aria-labelledby="graph-title">
+          <div class="module-head"><div><div class="eyebrow">OGLĄDALNOŚĆ</div><h2 id="graph-title">Puls transmisji</h2></div><div class="seg" id="graph-period" aria-label="Okres wykresu"><button type="button" data-window="15" aria-pressed="false">15 m</button><button type="button" data-window="60" aria-pressed="true">1 h</button><button type="button" data-window="all" aria-pressed="false">Całość</button></div></div>
+          <div class="graph-summary"><div><strong id="chartAvg">19,5</strong><span>średnia z próbek</span></div><div><strong>32</strong><span>szczyt</span></div><div><strong id="lastSample">18</strong><span>ostatnia próbka</span></div></div>
+          <div class="chart-wrap"><svg id="chart" viewBox="0 0 600 210" role="img" aria-labelledby="chart-label" preserveAspectRatio="xMidYMid meet"><title id="chart-label">Przykładowy przebieg liczby widzów</title><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#f2597b" stop-opacity=".32"/><stop offset="100%" stop-color="#f2597b" stop-opacity=".01"/></linearGradient></defs><g class="grid-lines"><path d="M38 20H578 M38 72H578 M38 124H578 M38 176H578"/></g><g class="axis"><text x="0" y="24">36</text><text x="0" y="76">24</text><text x="0" y="128">12</text><text x="6" y="180">0</text><text x="38" y="202" id="axisStart">-60 min</text><text x="296" y="202" id="axisMid">-30 min</text><text x="548" y="202">teraz</text></g><path id="chartArea" fill="url(#area)"/><polyline id="chartLine" fill="none" stroke="#f0668b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle id="chartEnd" r="5" fill="#ffb5c9" stroke="#f0668b" stroke-width="2"/></svg></div>
+          <div class="module-footer"><span class="legend"><span></span> Liczba widzów (próbki)</span><span>Dane przykładowe • bez zapytań API</span></div>
+        </section>
+        <section class="module activity" aria-labelledby="activity-title">
+          <div class="module-head"><div><div class="eyebrow">STRUMIEŃ ZDARZEŃ</div><h2 id="activity-title">Ostatnia aktywność</h2></div><span class="small-tag"><span class="dot red"></span> DEMO</span></div>
+          <div id="events" class="event-feed"></div><button id="showEvents" class="text-btn" type="button" aria-expanded="false">Rozwiń historię zdarzeń ↓</button>
+        </section>
+      </div>
+    </section>
+    <section id="ranking" class="view secondary-view">
+      <div class="view-heading slim"><div><div class="eyebrow">PO TRANSMISJI</div><h2>Aktywność społeczności</h2><p>Kto pisał najwięcej? Kliknij dowolny wiersz, aby otworzyć podgląd widza.</p></div></div>
+      <div class="ranking-grid"><section class="module ranking"><div class="module-head ranking-head"><div><h2>Ranking widzów</h2><span class="subtitle">Wszystkie zarejestrowane zdarzenia · demonstracja</span></div><label class="metric-label">Kryterium<select id="metric"><option value="messages">Wiadomości</option><option value="likes">Polubienia</option><option value="sessions">Transmisje</option></select></label></div><div class="seg rank-period" aria-label="Okres rankingu"><button type="button" data-period="live" aria-pressed="true">Ten LIVE</button><button type="button" data-period="week" aria-pressed="false">7 dni</button><button type="button" data-period="month" aria-pressed="false">30 dni</button><button type="button" data-period="all" aria-pressed="false">Całość</button></div><div class="table-wrap"><table><thead><tr><th>LP</th><th>Widz</th><th id="metricHead">Wiadomości</th></tr></thead><tbody id="rankRows"></tbody></table></div><div class="module-footer"><span>10 przykładowych pozycji</span><span>Bez filtrów treści</span></div></section>
+      <section id="viewerDetail" class="module detail" aria-label="Podgląd widza"><div class="module-head"><div><div class="eyebrow">SZCZEGÓŁY WIDZA</div><h2 id="viewerTitle">Widz A</h2></div><span class="small-tag">DEMO</span></div><div class="viewer-stat"><div><span>Wiadomości</span><b id="detailCount">47</b></div><div><span>Ostatnia aktywność</span><b>21:42</b></div></div><p class="subtitle">Przykładowe zapisane wiadomości</p><div id="messages" class="messages"></div><p class="local-note">Podgląd w rzeczywistym systemie przeznaczony jest dla administratora. Tutaj wyłącznie fikcyjne dane.</p></section></div>
+    </section>
+    <section id="archive" class="view secondary-view"><div class="view-heading slim"><div><div class="eyebrow">SESJE</div><h2>Archiwum transmisji</h2><p>Pięć demonstracyjnych sesji na osi czasu.</p></div></div><section class="module archive"><div id="archive-list"></div><div id="archive-detail" class="archive-detail" aria-live="polite"></div></section></section>
+    <section id="discord-preview" class="view secondary-view"><div class="view-heading slim"><div><div class="eyebrow">KANAŁ STREAMY</div><h2>Podgląd Discord</h2><p>Realistyczne wiadomości natywne. Zmiana trybu nie publikuje niczego na Discordzie.</p></div></div><section class="module discord-module"><div class="seg discord-modes" aria-label="Rodzaj powiadomienia"><button type="button" data-discord="start" aria-pressed="true">Start LIVE</button><button type="button" data-discord="end" aria-pressed="false">Podsumowanie</button><button type="button" data-discord="rank" aria-pressed="false">Ranking</button></div><div class="discord-sim"><div class="discord-author"><img src="/testy/malina.png" alt="" width="34" height="34"><div><b>Malina</b> <span>APLIKACJA</span><small>21:42 · podgląd</small></div></div><div class="discord-card" id="discord-card" aria-live="polite"></div></div><div class="module-footer"><span>Jedna wiadomość natywna · komponenty Discord</span><span>Nie wysłano żadnej wiadomości</span></div></section></section>
+    <section id="controls" class="view secondary-view"><div class="view-heading slim"><div><div class="eyebrow">TRYB TESTOWY</div><h2>Symulator stanów</h2><p>Przełącz widok, aby zobaczyć, jak panel zachowuje się po utracie pomiaru lub zakończeniu LIVE.</p></div></div><section class="module simulation"><div class="scenario-grid"><button type="button" class="scenario active" data-scenario="live" aria-pressed="true"><span class="dot red"></span><strong>Aktywny LIVE</strong><small>Dostępne próbki i zapis</small></button><button type="button" class="scenario" data-scenario="unknown" aria-pressed="false"><span class="dot amber"></span><strong>Brak odczytu</strong><small>Nieznana liczba widzów</small></button><button type="button" class="scenario" data-scenario="offline" aria-pressed="false"><span class="dot muted-dot"></span><strong>LIVE zakończony</strong><small>Wyniki pozostają widoczne</small></button></div><div id="simFeedback" class="local-note" role="status">Wybrano przykładową aktywną transmisję. Nie wysyłamy żadnych poleceń.</div><a class="button secondary" href="#overview">Zobacz stan pulpitu ↑</a></section></section>
+  </main>
+</div>
+<footer>Malina Studio · Pokój dowodzenia · prototyp bez integracji · <a href="/testy">Wróć do galerii</a></footer>
+</body></html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Malina / Studio danych — prototyp</title>
+  <link rel="stylesheet" href="/testy/shadcn.css">
+  <script defer src="/testy/shadcn.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Przejdź do treści</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Nawigacja">
+      <a class="brand" href="/testy"><span class="brand-mark"><img src="/testy/malina.png" alt=""></span><span>Malina<span class="brand-sub">STUDIO DANYCH</span></span></a>
+      <div class="workspace"><span class="workspace-icon">T</span><div><b>TikTok LIVE</b><small>Panel testowy</small></div></div>
+      <p class="nav-caption">PANEL</p>
+      <nav class="navigation">
+        <a class="nav-link" href="#overview" aria-current="true"><span aria-hidden="true">◈</span>Przegląd</a>
+        <a class="nav-link" href="#ranking"><span aria-hidden="true">≋</span>Ranking widzów</a>
+        <a class="nav-link" href="#archive"><span aria-hidden="true">◷</span>Archiwum LIVE</a>
+        <a class="nav-link" href="#test-state"><span aria-hidden="true">⚙</span>Stan demonstracji</a>
+        <a class="nav-link" href="#discord"><span aria-hidden="true">◇</span>Podgląd Discord</a>
+      </nav>
+      <div class="sidebar-end">
+        <div class="preview-label"><span class="small-dot"></span> Odizolowany prototyp</div>
+        <p>To nie jest panel produkcyjny. Wszystkie dane są przykładowe.</p>
+        <a href="/testy" class="back-link">← Warianty paneli</a>
+      </div>
+    </aside>
+    <div class="content">
+      <header class="topbar">
+        <div class="breadcrumb"><a href="/testy">Galeria</a><span aria-hidden="true">/</span><strong>Studio danych</strong></div>
+        <span class="badge demo">DEMO</span>
+      </header>
+      <main id="main">
+        <section id="overview">
+          <div class="heading-row">
+            <div><p class="eyebrow">MALINA LIVE · KONCEPCJA 02</p><h1>Przegląd transmisji</h1><p class="muted subtitle">Najważniejsze dane. Jeden spójny widok.</p></div>
+            <div class="live-pill" id="livePill"><span class="status-dot"></span><span id="livePillText">LIVE · 01:42</span></div>
+          </div>
+          <div class="filter-bar">
+            <div class="segmented" id="periods" data-testid="period" aria-label="Okres statystyk">
+              <button type="button" class="selected" data-period="day" aria-pressed="true">Dzisiaj</button>
+              <button type="button" data-period="week" aria-pressed="false">7 dni</button>
+              <button type="button" data-period="month" aria-pressed="false">30 dni</button>
+              <button type="button" data-period="all" aria-pressed="false">Całość</button>
+            </div>
+            <div class="period-note" id="periodNote">Przykładowa transmisja · dane testowe</div>
+          </div>
+          <div class="stats" aria-live="polite">
+            <article class="card kpi"><span>Widzowie teraz <span class="kpi-icon">◉</span></span><strong id="viewers">18</strong><small>Ostatni odczyt · LIVE</small></article>
+            <article class="card kpi"><span>Szczyt widowni <span class="kpi-icon">↗</span></span><strong id="peak">32</strong><small id="peakLabel">Najwięcej jednocześnie</small></article>
+            <article class="card kpi"><span>Wiadomości <span class="kpi-icon">≋</span></span><strong id="messages">248</strong><small>Każdy komentarz = 1</small></article>
+            <article class="card kpi"><span>Aktywni widzowie <span class="kpi-icon">♧</span></span><strong id="unique">24</strong><small>Unikalni w okresie</small></article>
+          </div>
+          <div class="overview-grid">
+            <article class="card chart-card">
+              <div class="card-head"><div><h2>Aktywność transmisji</h2><p id="chartSubtitle">Liczba widzów w czasie obecnego LIVE</p></div><span class="chart-legend"><i></i> Widzowie</span></div>
+              <div class="chart-wrap">
+                <svg id="activityChart" viewBox="0 0 640 220" role="img" aria-labelledby="chartTitle chartDesc" preserveAspectRatio="none">
+                  <title id="chartTitle">Wykres liczby widzów</title><desc id="chartDesc">Przykładowe pomiary widzów w czasie.</desc>
+                  <defs><linearGradient id="areaGradient" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f16f91" stop-opacity=".36"/><stop offset="1" stop-color="#f16f91" stop-opacity=".015"/></linearGradient></defs>
+                  <g class="chart-grid"><path d="M48 18H630M48 68H630M48 118H630M48 168H630"/></g>
+                  <g class="chart-labels" id="chartY"><text x="8" y="23">36</text><text x="8" y="73">24</text><text x="8" y="123">12</text><text x="14" y="173">0</text></g>
+                  <path id="chartArea" fill="url(#areaGradient)" d=""></path><path id="chartLine" class="chart-line" d=""></path>
+                  <circle id="chartPoint" cx="0" cy="0" r="4.3" class="chart-point"></circle>
+                  <g class="chart-labels" id="chartX"></g>
+                </svg>
+              </div>
+              <div class="chart-foot"><span>Próbki demonstracyjne · bez połączenia z TikTokiem</span><strong id="chartMax">Szczyt: 32</strong></div>
+            </article>
+            <article class="card health-card">
+              <div class="card-head"><div><h2>Stan danych</h2><p>Oddzielnie od widowni</p></div><span class="badge" id="healthBadge">Zapis działa</span></div>
+              <ul class="health-list">
+                <li><span>Odbiornik LIVE</span><b id="receiverStatus"><i class="small-dot"></i> Połączony</b></li>
+                <li><span>Archiwum czatu</span><b id="archiveStatus"><i class="small-dot"></i> Działa</b></li>
+                <li><span>Podgląd widzów</span><b id="observationStatus"><i class="small-dot"></i> Aktualny</b></li>
+              </ul>
+              <div class="insight" id="healthHint"><span class="info-symbol" aria-hidden="true">i</span><p>Zapis działa. Nie jest to gwarancja kompletności wszystkich danych dostawcy.</p></div>
+              <div class="health-control" id="test-state">
+                <label for="demoState">Sprawdź inny stan</label>
+                <select id="demoState"><option value="live">LIVE · zapis działa</option><option value="partial">LIVE · zapis niepełny</option><option value="offline">Offline · ostatni pomiar</option><option value="unknown">LIVE · brak pomiaru</option></select>
+              </div>
+            </article>
+          </div>
+        </section>
+        <section id="ranking" data-testid="ranking" class="section">
+          <div class="section-heading"><div><h2>Ranking społeczności</h2><p>Kto jest aktywny? Wybierz widza i sprawdź wiadomości.</p></div><span class="badge" id="rankingCount">TOP 10</span></div>
+          <div class="ranking-grid">
+            <article class="card table-card">
+              <div class="table-toolbar">
+                <div><label class="sr-only" for="metric">Kryterium rankingu</label><select id="metric" data-testid="metric"><option value="messages">Wiadomości</option><option value="likes">Polubienia (demo)</option><option value="sessions">Transmisje (demo)</option></select></div>
+                <label class="search"><span aria-hidden="true">⌕</span><input id="viewerSearch" type="search" placeholder="Szukaj widza" aria-label="Szukaj widza" autocomplete="off"></label>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th scope="col">#</th><th scope="col">Widz</th><th scope="col" class="number" id="metricHeader">Wiadomości</th><th scope="col" class="mobile-hide">Udział w TOP 10</th><th scope="col"><span class="sr-only">Szczegóły</span></th></tr></thead>
+                  <tbody id="rankRows"></tbody>
+                </table>
+              </div>
+              <div class="table-footer"><span id="rankFooter">10 przykładowych widzów</span><span>Wybierz wiersz</span></div>
+            </article>
+            <article class="card detail-card" id="viewerDetail" data-testid="viewer-detail" aria-live="polite">
+              <div class="detail-title"><div class="avatar avatar-large" id="detailInitial">A</div><div><h2 id="detailName">Widz A</h2><p>Przykładowy profil</p></div></div>
+              <dl class="detail-stats"><div><dt>Wiadomości</dt><dd id="detailMessages">48</dd></div><div><dt>Polubienia</dt><dd id="detailLikes">284</dd></div></dl>
+              <div class="detail-divider"></div>
+              <div class="card-head compact"><div><h3>Ostatnie wiadomości</h3><p>Wyłącznie syntetyczny tekst</p></div><span class="badge" id="detailCount">3</span></div>
+              <label class="search message-search"><span aria-hidden="true">⌕</span><input id="messageSearch" type="search" placeholder="Filtruj wiadomości" aria-label="Filtruj wiadomości" autocomplete="off"></label>
+              <div class="messages-list" id="viewerMessages"></div>
+            </article>
+          </div>
+        </section>
+        <section id="archive" class="section">
+          <div class="section-heading"><div><h2>Archiwum transmisji</h2><p>Ostatnie pięć przykładowych spotkań. Kliknij, aby rozwinąć statystyki.</p></div><span class="badge">5 sesji</span></div>
+          <div class="card archive-card" id="archiveRows"></div>
+        </section>
+        <section id="discord" class="section">
+          <div class="section-heading"><div><h2>Podgląd wiadomości Discord</h2><p>Przełącz natywne karty bota. Bez wysyłania i oznaczania użytkowników.</p></div><span class="badge demo">MOCK</span></div>
+          <div class="card discord-preview"><div class="discord-tools"><label for="discordMode">Rodzaj wiadomości</label><select id="discordMode" data-testid="discord-mode"><option value="start">Start LIVE</option><option value="end">Koniec LIVE</option><option value="ranking">Ranking widzów</option></select></div><div class="discord-message"><span class="discord-avatar">M</span><div class="discord-body"><p class="discord-author">Malina <span>BOT</span><small> teraz</small></p><div id="discordMock" data-testid="discord-preview" class="discord-embed" aria-live="polite"></div></div></div></div>
+        </section>
+        <footer>Malina · prototyp „Studio danych” · inspiracja strukturą dashboardów shadcn Blocks. Żadna akcja nie zmienia produkcji.</footer>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -47,6 +47,41 @@ const assets = new Map([
     ['assets/' + name + '.woff2', 'font/woff2'],
   ]),
 ]);
+// The demonstration gallery is a strict, static allowlist. It never uses the
+// authenticated dashboard API or live service; only its own synthetic assets
+// may be framed, and that does not alter production headers.
+const testVariants=['tabler','shadcn','uiverse','control','mobile'];
+const testAssets=new Map([
+  ['/testy',['testy/index.html','text/html']],
+  ['/testy/',['testy/index.html','text/html']],
+  ['/testy/gallery.css',['testy/gallery.css','text/css']],
+  ['/testy/gallery.js',['testy/gallery.js','text/javascript']],
+  ['/testy/malina.png',['assets/malina.png','image/png']],
+  ...testVariants.flatMap(name=>[
+    ['/testy/'+name,['testy/'+name+'.html','text/html']],
+    ['/testy/'+name+'.css',['testy/'+name+'.css','text/css']],
+    ['/testy/'+name+'.js',['testy/'+name+'.js','text/javascript']],
+  ]),
+]);
+async function serveTestAsset(req,res,path){
+  const entry=testAssets.get(path);
+  requireThat(entry,404);
+  const [file,type]=entry;
+  const variant=type==='text/html'&&testVariants.some(name=>path==='/testy/'+name);
+  const gallery=type==='text/html'&&!variant;
+  const body=await readFile(join(import.meta.dirname,'..','web',file));
+  res.writeHead(200,{
+    ...headers,
+    'Content-Type':type==='image/png'?type:type+'; charset=utf-8',
+    // Sandboxed previews have opaque origins. Only the public, synthetic
+    // lab's fixed resources may be loaded by that origin; production assets
+    // keep their same-origin resource policy, as do the lab's HTML documents.
+    'Cross-Origin-Resource-Policy':type==='text/html'?'same-origin':'cross-origin',
+    'X-Frame-Options':variant?'SAMEORIGIN':'DENY',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src "+(gallery?"'self'":"'none'")+"; frame-ancestors "+(variant?"'self'":"'none'"),
+  });
+  res.end(req.method==='HEAD'?undefined:body);
+}
 function send(res, status, value, type = 'application/json') {
   const binary = type === 'image/png' || type === 'font/woff2';
   res.writeHead(status, {
@@ -135,8 +170,12 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
         const head = req.method === 'HEAD';
         const post = req.method === 'POST';
         // Loading the studio and public player on the same connection must not exhaust the API budget.
-        const asset = (get || head) && (assets.has(path) || liveAsset(path));
+        const asset = (get || head) && (assets.has(path) || liveAsset(path) || testAssets.has(path));
         limits.hit((asset ? 'asset:' : 'ip:') + ip, 140);
+        if(path==='/testy'||path.startsWith('/testy/')){
+          requireThat(get||head,405);
+          return await serveTestAsset(req,res,path);
+        }
         if ((get || head) && (path === '/song-request/' || (path === '/listen' && !url.searchParams.get('id'))))
           return redirect(res, '/song-request');
         if (path === '/overlay' || path.startsWith('/overlay/'))

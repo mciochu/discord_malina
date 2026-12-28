@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Malina LIVE – osobna galeria pięciu interaktywnych prototypów panelu, wyłącznie na danych demonstracyjnych.">
+<title>Malina LIVE · Laboratorium paneli</title>
+<link rel="stylesheet" href="/testy/gallery.css">
+<script src="/testy/gallery.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Przejdź do galerii</a>
+<header class="topbar">
+  <div class="brand"><img src="/testy/malina.png" alt="" width="42" height="42"><div><strong>Malina <span>LIVE</span></strong><small>Laboratorium projektów</small></div></div>
+  <div class="top-actions"><span class="demo-badge"><span aria-hidden="true">●</span> Tryb testowy</span><a class="quiet-link" href="/">Panel główny <span aria-hidden="true">↗</span></a></div>
+</header>
+<main id="main">
+  <section class="intro" aria-labelledby="heading">
+    <div class="intro-copy">
+      <p class="eyebrow"><span aria-hidden="true">05</span> / Projektowanie interfejsu</p>
+      <h1 id="heading">Pięć sposobów<br>na Malinę<span>.</span></h1>
+      <p class="lead">Ten sam charakter Helltakera. Pięć różnych sposobów pracy z transmisjami, rankingiem, statystykami i wyglądem powiadomień na Discordzie. Sprawdź każdy układ na żywo, porównaj i wybierz to, co działa najlepiej dla Ciebie.</p>
+      <a class="button primary" href="#compare">Porównaj prototypy <span aria-hidden="true">↓</span></a>
+    </div>
+    <div class="intro-meta">
+      <div class="stat"><strong>05</strong><span>odrębnych układów</span></div>
+      <div class="stat"><strong>02</strong><span>urządzenia do podglądu</span></div>
+      <p class="safe"><strong>Bezpieczne demo</strong><br>Żadne kliknięcie tutaj nie zmienia produkcji. Wszystkie liczby i wiadomości są wymyślone. Podglądy Discorda niczego nie wysyłają.</p>
+    </div>
+  </section>
+  <section class="layouts" aria-labelledby="layouts-heading">
+    <div class="section-title"><div><p class="eyebrow">01 / Układy</p><h2 id="layouts-heading">Znajdź swój styl pracy</h2></div><div class="favorites-bar"><span id="favorite-count" role="status">Ulubione: 0 z 5</span><button class="text-btn" id="clear-favorites" type="button" disabled>Wyczyść</button></div></div>
+    <div class="cards">
+      <article class="card" data-variant="tabler">
+        <div class="card-title"><span class="number">01</span><span class="tag">Operacyjny</span><button class="favorite" type="button" aria-pressed="false" aria-label="Dodaj Pulpit operacyjny do ulubionych"><span aria-hidden="true">☆</span></button></div>
+        <div class="schematic schema-table" aria-hidden="true"><div class="schematic-rail"><i></i><i></i><i></i><i></i></div><div class="schematic-core"><div class="schematic-kpis"><i></i><i></i><i></i></div><div class="schematic-grid"><b></b><i></i><i></i><i></i><i></i><i></i></div></div></div>
+        <div class="card-copy"><h3>Pulpit operacyjny</h3><p>Tabler · gęsta tabela, liczniki i stałe menu. Najszybszy dostęp do wielu statystyk i kontroli.</p></div>
+        <div class="card-actions"><button class="button select-preview" data-select="tabler" type="button">Podejrzyj</button><a class="open-link" href="/testy/tabler" target="_blank" rel="noopener">Otwórz <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="card" data-variant="shadcn">
+        <div class="card-title"><span class="number">02</span><span class="tag">Analityczny</span><button class="favorite" type="button" aria-pressed="false" aria-label="Dodaj Analizę transmisji do ulubionych"><span aria-hidden="true">☆</span></button></div>
+        <div class="schematic schema-chart" aria-hidden="true"><div class="schematic-rail"><i></i><i></i><i></i><i></i></div><div class="schematic-core"><div class="schematic-kpis"><i></i><i></i><i></i></div><div class="schematic-chart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="schematic-lines"><i></i><i></i></div></div></div>
+        <div class="card-copy"><h3>Analiza transmisji</h3><p>shadcn Blocks · wykresy, grupy wskaźników i porównania okresów. Na pierwszym planie trendy.</p></div>
+        <div class="card-actions"><button class="button select-preview" data-select="shadcn" type="button">Podejrzyj</button><a class="open-link" href="/testy/shadcn" target="_blank" rel="noopener">Otwórz <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="card" data-variant="uiverse">
+        <div class="card-title"><span class="number">03</span><span class="tag">Interaktywny</span><button class="favorite" type="button" aria-pressed="false" aria-label="Dodaj Interaktywne studio do ulubionych"><span aria-hidden="true">☆</span></button></div>
+        <div class="schematic schema-motion" aria-hidden="true"><div class="schematic-top"><i></i><i></i><i></i></div><div class="schematic-tiles"><i></i><i></i><i></i><i></i></div><div class="schematic-lines"><i></i><i></i></div></div>
+        <div class="card-copy"><h3>Interaktywne studio</h3><p>Uiverse · charakterne przyciski i mikrointerakcje. Kontrola widoczna w każdym ruchu.</p></div>
+        <div class="card-actions"><button class="button select-preview" data-select="uiverse" type="button">Podejrzyj</button><a class="open-link" href="/testy/uiverse" target="_blank" rel="noopener">Otwórz <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="card" data-variant="control">
+        <div class="card-title"><span class="number">04</span><span class="tag">Prowadzący LIVE</span><button class="favorite" type="button" aria-pressed="false" aria-label="Dodaj Stanowisko prowadzącego do ulubionych"><span aria-hidden="true">☆</span></button></div>
+        <div class="schematic schema-control" aria-hidden="true"><div class="schematic-hero"><i></i><b></b></div><div class="schematic-room"><div class="schematic-chart"><i></i><i></i><i></i><i></i><i></i></div><div class="schematic-lines"><i></i><i></i><i></i><i></i></div></div></div>
+        <div class="card-copy"><h3>Stanowisko prowadzącego</h3><p>Control room · bieżący LIVE, tempo wydarzeń, wykres widowni i szybkie akcje na jednym ekranie.</p></div>
+        <div class="card-actions"><button class="button select-preview" data-select="control" type="button">Podejrzyj</button><a class="open-link" href="/testy/control" target="_blank" rel="noopener">Otwórz <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="card" data-variant="mobile">
+        <div class="card-title"><span class="number">05</span><span class="tag">Mobile-first</span><button class="favorite" type="button" aria-pressed="false" aria-label="Dodaj Malinę pod ręką do ulubionych"><span aria-hidden="true">☆</span></button></div>
+        <div class="schematic schema-mobile" aria-hidden="true"><div class="schematic-phone"><div class="schematic-kpis"><i></i><i></i></div><div class="schematic-lines"><i></i><i></i><i></i></div><div class="schematic-nav"><i></i><i></i><i></i><i></i></div></div><div class="schematic-wide"><i></i><i></i><i></i></div></div>
+        <div class="card-copy"><h3>Malina pod ręką</h3><p>Mobile-first · krótka nawigacja, jeden widok na raz i szybkie przejście od widza do wiadomości.</p></div>
+        <div class="card-actions"><button class="button select-preview" data-select="mobile" type="button">Podejrzyj</button><a class="open-link" href="/testy/mobile" target="_blank" rel="noopener">Otwórz <span aria-hidden="true">↗</span></a></div>
+      </article>
+    </div>
+    <p class="caption">Schematy przedstawiają różne hierarchie informacji. W podglądzie poniżej działają rzeczywiste prototypy, w tym przykłady kart Discord: start, koniec LIVE i ranking.</p>
+  </section>
+  <section class="comparison" id="compare" aria-labelledby="compare-heading">
+    <div class="section-title"><div><p class="eyebrow">02 / Porównywarka</p><h2 id="compare-heading" tabindex="-1">Przetestuj na żywo</h2></div><label class="compare-toggle"><input type="checkbox" id="enable-b"><span>Porównaj dwa widoki</span></label></div>
+    <p class="caption">Wybierz dwa układy lub porównaj ten sam projekt na różnych urządzeniach. Podgląd skaluje cały ekran bez zmiany jego wirtualnej szerokości. Otwórz pełny panel, żeby przetestować go w naturalnym rozmiarze i porównać karty Discorda.</p>
+    <div class="panes" id="panes">
+      <article class="preview-pane" data-slot="a">
+        <div class="preview-head"><div class="preview-number">A</div><div class="field"><label for="variant-a">Wariant A</label><select id="variant-a"><option value="tabler">Pulpit operacyjny</option><option value="shadcn">Analiza transmisji</option><option value="uiverse">Interaktywne studio</option><option value="control">Stanowisko prowadzącego</option><option value="mobile">Malina pod ręką</option></select></div><div class="field"><label for="device-a">Urządzenie A</label><select id="device-a"><option value="desktop">Komputer · 1200 px</option><option value="mobile">Telefon · 390 px</option></select></div></div>
+        <div class="preview-caption"><span id="dimensions-a">1200 × 760 px</span><a class="open-link" id="open-a" href="/testy/tabler" target="_blank" rel="noopener">Pełny ekran <span aria-hidden="true">↗</span></a></div>
+        <div class="frame-container"><div class="frame-stage" data-device="desktop"><iframe id="preview-a" title="Podgląd A: Pulpit operacyjny, komputer" src="/testy/tabler" sandbox="allow-scripts" referrerpolicy="no-referrer" loading="lazy"></iframe></div></div>
+      </article>
+      <article class="preview-pane" data-slot="b" id="pane-b" hidden>
+        <div class="preview-head"><div class="preview-number">B</div><div class="field"><label for="variant-b">Wariant B</label><select id="variant-b"><option value="tabler">Pulpit operacyjny</option><option value="shadcn" selected>Analiza transmisji</option><option value="uiverse">Interaktywne studio</option><option value="control">Stanowisko prowadzącego</option><option value="mobile">Malina pod ręką</option></select></div><div class="field"><label for="device-b">Urządzenie B</label><select id="device-b"><option value="desktop">Komputer · 1200 px</option><option value="mobile" selected>Telefon · 390 px</option></select></div></div>
+        <div class="preview-caption"><span id="dimensions-b">390 × 720 px</span><a class="open-link" id="open-b" href="/testy/shadcn" target="_blank" rel="noopener">Pełny ekran <span aria-hidden="true">↗</span></a></div>
+        <div class="frame-container"><div class="frame-stage" data-device="mobile"><iframe id="preview-b" title="Podgląd B: Analiza transmisji, telefon" sandbox="allow-scripts" referrerpolicy="no-referrer" loading="lazy"></iframe></div></div>
+      </article>
+    </div>
+  </section>
+  <footer>
+    <div><strong>Malina LIVE · Laboratorium</strong><p>Ulubione zapisują się tylko w tej przeglądarce. Nie synchronizujemy wyboru z serwerem.</p></div>
+    <p><a href="#main">Wróć na górę ↑</a></p>
+  </footer>
+</main>
+</body>
+</html>

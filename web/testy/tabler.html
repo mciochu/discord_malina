@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Malina LIVE – Tabler | Prototyp</title>
+<link rel="stylesheet" href="/testy/tabler.css"><script defer src="/testy/tabler.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Przejdź do treści</a>
+<div class="shell">
+<aside class="sidebar" id="sidebar">
+<a href="/testy" class="brand"><img src="/testy/malina.png" alt="" width="42" height="42"><span><strong>Malina<span class="accent">.</span></strong><small>Panel operacyjny</small></span></a>
+<span class="nav-title">PANEL DEMO</span>
+<nav aria-label="Nawigacja prototypu">
+<button class="nav-btn active" type="button" data-view="overview"><span class="icon">◫</span> Podsumowanie</button>
+<button class="nav-btn" type="button" data-view="ranking"><span class="icon">▤</span> Ranking widzów</button>
+<button class="nav-btn" type="button" data-view="archive"><span class="icon">◷</span> Archiwum LIVE</button>
+<button class="nav-btn" type="button" data-view="discord"><span class="icon">◇</span> Podgląd Discord</button>
+</nav>
+<div class="sidebar-bottom"><span class="dot"></span> Środowisko testowe <small>Brak połączenia z TikTok / Discord</small><a class="gallery-link" href="/testy">← Wszystkie warianty</a></div>
+</aside>
+<div class="body">
+<header class="topbar"><button id="nav-toggle" class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span>Menu</span></button><span class="crumb">Malina <span>/</span> LIVE</span><span class="demo-label"><span class="dot"></span> Dane demonstracyjne</span></header>
+<main id="main">
+<div class="pagehead"><div><div class="overline">WARIANT 01 · TABLER</div><h1 id="page-title">TikTok LIVE</h1><p id="page-subtitle">Monitoruj transmisję i aktywność społeczności z jednego miejsca.</p></div><div class="live-pill"><span class="pulse"></span><strong>LIVE</strong><span>01:42</span></div></div>
+<div class="notice"><div class="notice-symbol">i</div><div><strong>To tylko prototyp.</strong> Wyniki, wiadomości i transmisje są symulowane. Żadne ustawienia Maliny nie zostaną zmienione.</div></div>
+<section id="view-overview" class="view">
+<div class="section-head"><div><h2>Aktualna transmisja</h2><p>Odczyt demonstracyjny · stan odbiornika</p></div><span class="status ready"><span class="dot"></span> Odbiór aktywny</span></div>
+<div class="kpis">
+<article class="card kpi"><span>Widzowie teraz</span><strong>18</strong><div class="meter"><i class="m56"></i></div><small>Aktualny odczyt</small></article>
+<article class="card kpi"><span>Szczyt widowni</span><strong>32</strong><div class="meter"><i class="m100"></i></div><small>W tej transmisji</small></article>
+<article class="card kpi"><span>Wiadomości</span><strong>248</strong><div class="meter"><i class="m74"></i></div><small>Każdy komentarz = 1</small></article>
+<article class="card kpi"><span>Aktywni widzowie</span><strong>24</strong><div class="meter"><i class="m75"></i></div><small>Unikalni w czacie</small></article>
+</div>
+<div class="overview-grid">
+<article class="card chart-card"><div class="card-head"><div><h3>Widownia na żywo</h3><p>Próbki z ostatniej godziny · demo</p></div><span class="badge">60 min</span></div><div class="chart"><div class="chart-axis"><span>32</span><span>24</span><span>16</span><span>8</span></div><svg viewBox="0 0 480 156" preserveAspectRatio="none" role="img" aria-label="Przykładowy przebieg liczby widzów od 6 do 32, ostatni odczyt 18"><g class="gridlines"><path d="M0 5H480 M0 50H480 M0 95H480 M0 140H480"/></g><path class="area" d="M0 130 L40 114 L80 85 L120 91 L160 63 L200 75 L240 31 L280 5 L320 48 L360 39 L400 68 L440 61 L480 69 L480 156 L0 156Z"/><path class="line" d="M0 130 L40 114 L80 85 L120 91 L160 63 L200 75 L240 31 L280 5 L320 48 L360 39 L400 68 L440 61 L480 69"/></svg></div><div class="chart-time"><span>−60 min</span><span>−30 min</span><span>teraz</span></div></article>
+<article class="card health"><div class="card-head"><div><h3>Stan danych</h3><p>Symuluj różne stany systemu</p></div><span class="badge">Test</span></div><label for="state-select">Scenariusz zapisu</label><select id="state-select"><option value="ready">Zapis aktywny</option><option value="gap">Niepełne dane</option><option value="empty">Brak pomiaru</option><option value="error">Niedostępny odbiornik</option></select><div id="state-result" class="health-result ready" role="status"><span class="dot"></span><div><strong>Zapis aktywny</strong><p>W tej symulacji dane są zbierane poprawnie.</p></div></div><div class="kv"><span>Próbka widowni</span><strong id="sample-value">18</strong></div><div class="kv"><span>Archiwum</span><strong id="archive-state">Dostępne</strong></div></article>
+</div>
+</section>
+<section id="view-ranking" class="view persistent">
+<div class="section-head"><div><h2>Ranking widzów</h2><p>Kliknij użytkownika, aby sprawdzić przykładową aktywność.</p></div><button class="text-btn" data-view="overview" id="to-overview" hidden>← Podsumowanie</button></div>
+<article class="card rank-card">
+<div class="rank-tools"><div class="segmented" role="group" aria-label="Okres rankingu"><button type="button" data-period="day">Dzisiaj</button><button type="button" data-period="week" class="selected" aria-pressed="true">7 dni</button><button type="button" data-period="month">30 dni</button><button type="button" data-period="all">Całość</button></div><label class="metric-label">Kryterium<select id="metric"><option value="messages">Wiadomości</option><option value="lives">Transmisje</option><option value="likes">Polubienia (demo)</option></select></label></div>
+<div class="ranking-info"><span id="rank-summary">10 widzów · 7 dni · wiadomości</span><span class="muted">Dane syntetyczne</span></div>
+<table class="rank-table"><thead><tr><th scope="col">Poz.</th><th scope="col">Użytkownik</th><th scope="col" class="activity-col">Aktywność</th><th scope="col" id="metric-heading" class="align-right">Wiadomości</th></tr></thead><tbody id="rank-body"></tbody></table>
+<div class="card-footer">Jedna wiadomość = jeden punkt · bez filtrowania treści</div>
+</article>
+<div class="card detail" id="viewer-detail" hidden tabindex="-1"><div class="card-head"><div><div class="overline">DANE TESTOWE · PODGLĄD</div><h3 id="detail-title">Widz A</h3><p id="detail-summary"></p></div><button class="close" type="button" id="detail-close" aria-label="Zamknij szczegóły widza">×</button></div><div class="message-list" id="detail-messages"></div><div class="card-footer">Wiadomości demonstracyjne, nie pochodzą z rzeczywistej transmisji.</div></div>
+</section>
+<section id="view-archive" class="view persistent">
+<div class="section-head"><div><h2>Archiwum LIVE</h2><p>Ostatnie 5 przykładowych transmisji</p></div><span class="badge">5 sesji</span></div>
+<article class="card archive-card"><div class="archive-list" id="archive-list"></div><div id="session-detail" class="session-detail" hidden tabindex="-1"><div class="card-head"><div><div class="overline">WYBRANA SESJA DEMO</div><h3 id="session-title"></h3></div><button class="close" type="button" id="session-close" aria-label="Zamknij szczegóły transmisji">×</button></div><dl class="session-stats" id="session-stats"></dl></div></article>
+</section>
+<section id="view-discord" class="view persistent"><div class="section-head"><div><h2>Wiadomości na Discordzie</h2><p>Podgląd kompaktowych natywnych kart · bez wysyłania.</p></div><span class="badge">DEMO</span></div><article class="card discord-panel"><div class="rank-tools"><div class="segmented" role="group" aria-label="Rodzaj wiadomości Discord"><button type="button" data-dc="start">Start LIVE</button><button type="button" data-dc="end">Koniec LIVE</button><button type="button" data-dc="rank">Ranking</button></div><span class="muted dc-demo"># streamy · przykładowy kanał</span></div><div class="discord-surface"><img src="/testy/malina.png" alt="" width="34" height="34"><div class="discord-message"><div class="discord-author">Malina <span class="app-tag">APL.</span><time>21:04</time></div><div id="discord-embed" class="discord-embed" aria-live="polite"></div></div></div><div class="card-footer">Podgląd estetyki · przyciski i profile widzów są wyłącznie ilustracją.</div></article></section>
+<footer>Malina · Prototyp wizualny inspirowany układem Tabler UI · <a href="/testy">Porównaj warianty</a></footer>
+</main></div></div>
+</body></html>
