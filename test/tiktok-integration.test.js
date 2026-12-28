@@ -179,7 +179,7 @@ test('uncertain initial delivery is never reissued; Discord renderer edits only 
   assert.equal(db.analytics.cardWork(guild,profile,{action:'poll'}).idle,true);
   assert.throws(()=>db.analytics.cardAction(guild,profile,'board-publish',{revision:1,card:config},[{id:channel}]));
   assert.throws(()=>db.analytics.cardAction(guild,profile,'board-pause',{revision:1},[]));
-  const board={period:'all',metric:'ranked',entries:[{name:'@everyone <@123> **A**',ranked:4,trend:null}]};
+  const board={available:true,period:'all',metric:'ranked',entries:[{name:'@everyone <@123> **A**',ranked:4,trend:null}]};
   const payload=rankingCardPayload(board), rendered=JSON.stringify(payload.components);
   assert.equal(payload.flags,32768);assert.equal(payload.allowedMentions.parse.length,0);
   assert.doesNotMatch(rendered,/@everyone|<@/);assert.match(rendered,/🥇/);
@@ -225,7 +225,7 @@ test('ranking uses one native container, compact rows and a friendly empty state
   const rendered=JSON.stringify(card.components);assert.match(rendered,/Ostatnie 7 dni/);assert.match(rendered,/niezweryfikowany nick/);
   assert.match(rendered,/Widz 10/);assert.doesNotMatch(rendered,/spam|po filtrze|wartość prezentów/);
   const empty=rankingCardPayload({period:'day',metric:'likes',entries:[]});
-  assert.match(JSON.stringify(empty.components),/Jeszcze nie ma wyników/);assert.equal(empty.components.length,1);
+  assert.match(JSON.stringify(empty.components),/Brak wyników w dostępnym zapisie/);assert.equal(empty.components.length,1);
 });
 
 test('no text/rate filtering, only trusted event-ID dedup and explicit anonymous nick namespace',async t=>{

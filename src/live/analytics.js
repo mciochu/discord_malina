@@ -321,15 +321,16 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   function cardRead(g,p,b,mode){
     const c=getCard(g);
     if(!p||c.profile!==p||c.status!=='active'||!c.message||b.message!==c.message||b.channel!==c.channel||
-      !Object.hasOwn(periods,b.period)||now()<retryAt)return {error:'unavailable'};
+      !Object.hasOwn(periods,b.period))return {error:'unavailable'};
     if(mode==='view'){
       if(!metrics.has(b.metric))return {error:'unavailable'};
+      if(now()<retryAt||capacityBlocked)return {error:'data-unavailable'};
       const data=board(g,p,b.period,b.metric,false);
-      return data.available?{board:data}:{error:'unavailable'};
+      return data.available&&data.recordingHealth.state!=='unavailable'?{board:data}:{error:'data-unavailable'};
     }
     if(typeof b.key!=='string'||!/^[a-f0-9]{32}$/.test(b.key))return {error:'unavailable'};
     flush();
-    if(now()<retryAt||capacityBlocked)return {error:'unavailable'};
+    if(now()<retryAt||capacityBlocked)return {error:'data-unavailable'};
     const found=db.prepare('SELECT account FROM tt_viewers WHERE guild=? AND profile=? AND key=?').get(g,p,b.key);
     if(!found)return {error:'unavailable'};
     const account=found.account,until=day(now()),length=periods[b.period],since=length?dayShift(until,1-length):'';
@@ -341,7 +342,9 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     const chartFrom=since&&since>dayShift(until,-29)?since:dayShift(until,-29);
     const daily=db.prepare(`SELECT day,SUM(chat) ranked,SUM(chat) messages,COUNT(DISTINCT CASE WHEN chat>0 AND broadcast NOT LIKE 'legacy-unknown:%' THEN broadcast END) lives,SUM(likes) likes,SUM(gifts) gifts,SUM(shares) shares FROM tt_daily WHERE guild=? AND profile=? AND account=? AND day>=? AND day<=? GROUP BY day ORDER BY day`).all(g,p,account,chartFrom,until);
     const pos=db.prepare(`WITH totals AS (SELECT d.account,u.name,SUM(d.chat) ranked,COUNT(DISTINCT CASE WHEN d.chat>0 AND d.broadcast NOT LIKE 'legacy-unknown:%' THEN d.broadcast END) lives FROM tt_daily d JOIN tt_users u USING(guild,profile,account) WHERE d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? GROUP BY d.account),positions AS (SELECT account,ROW_NUMBER() OVER(ORDER BY ranked DESC,lives DESC,name COLLATE NOCASE,account) position FROM totals WHERE ranked>0) SELECT position FROM positions WHERE account=?`).get(g,p,since,until,account);
-    return {profile:{name,...viewerPublic(g,p,account),identity:identityType(account),...stats,...span,daily,period:b.period,position:pos?.position??null}};
+    const health=recordingHealth(g,p);
+    if(health.state==='unavailable')return {error:'data-unavailable'};
+    return {profile:{name,...viewerPublic(g,p,account),identity:identityType(account),...stats,...span,daily,period:b.period,position:pos?.position??null,recordingHealth:health}};
   }
   function cardAction(g,p,action,b,channels){
     let c=getCard(g);
@@ -363,7 +366,9 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       if(c.profile!==p||!p||!['pending','active'].includes(c.status)||now()-c.last<60000&&c.status==='active')return {idle:true};
       if(!capacity()||now()<retryAt)return {idle:true};
       const data=board(g,p,c.period,c.metric,false);
-      if(!data.available)return {idle:true};
+      // Outage cannot safely establish an independent write claim. Leave the existing
+      // card untouched (admin sees state); never send a fallback or expose stale rows.
+      if(!data.available||data.recordingHealth.state==='unavailable')return {idle:true};
       const token=randomBytes(16).toString('base64url');
       // Record the claim before a send. Crash during send is fail-closed, never send a duplicate.
       putCard(g,{...c,status:c.message?'active':'sending',claim:token,last:now()});

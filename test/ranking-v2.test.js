@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, GatewayIntentBits, ContainerBuilder, MessagePayload, MessageFlags } from 'discord.js';
+import { DatabaseSync } from 'node:sqlite';
+import { analytics } from '../src/live/analytics.js';
 import { rankingCardPayload, rankingProfilePayload, syncRankingCard, rankingInteractions } from '../src/live/ranking-discord.js';
 
 const guild='123456789012345678',channel='234567890123456789',message='345678901234567890',bot='456789012345678901',actor='567890123456789012',other='678901234567890123';
 const key=i=>i.toString(16).padStart(32,'0');
 const row=(i)=>({name:'Widz '+i,identity:'account',profileKey:key(i),handle:'viewer'+i,url:'https://www.tiktok.com/@viewer'+i,avatarUrl:'https://p16.tiktokcdn.com/path/avatar.webp',messages:120-i,ranked:120-i,lives:8,likes:12,gifts:2,shares:1,trend:1});
-const board={period:'week',metric:'ranked',entries:Array.from({length:10},(_,i)=>row(i+1)),comparable:true};
+const board={available:true,period:'week',metric:'ranked',entries:Array.from({length:10},(_,i)=>row(i+1)),comparable:true};
 const profile={...row(1),period:'week',position:1,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-27',messages:7,ranked:7}]};
 const all=c=>[c,...(c.components||[]).flatMap(all),...(c.accessory?all(c.accessory):[])];
 const components=p=>p.components.flatMap(all);
@@ -109,3 +111,104 @@ test('public controls open private native ranking/profile, private period button
   ui.close();
 });
 
+
+test('recording states serialize as one compact native card, with honest empty/unavailable results',()=>{
+  const withHealth=(state,extra={})=>({...board,available:true,recordingHealth:{state,lastCommit:1,pending:0,observedGap:false,...extra}});
+  const healthy=rankingCardPayload(withHealth('recording'));
+  const unknown=rankingCardPayload(withHealth('unknown'));
+  const gap=rankingCardPayload(withHealth('incomplete',{observedGap:true}));
+  const knownGap=rankingCardPayload(withHealth('unknown',{observedGap:true}));
+  assert.doesNotMatch(textOf(healthy),/Stan zapisu|Zapis rankingu niepełny/);
+  assert.match(textOf(unknown),/Stan zapisu rankingu nieznany/);
+  assert.match(textOf(gap),/Zapis rankingu niepełny/);
+  assert.match(textOf(knownGap),/Zapis rankingu niepełny/);
+  assert.deepEqual(gap,rankingCardPayload(withHealth('incomplete',{observedGap:true,lastCommit:999999,pending:6})));
+  for(const p of [healthy,unknown,gap,knownGap]){
+    assert.equal(p.components.length,1);
+    assert.equal(p.components[0].components[1].content.split('\n').length,10);
+    assert.equal(componentBy(p,c=>c.type===3&&c.custom_id.includes(':viewer:')).options.length,10);
+    assert.equal(components(p).filter(c=>c.type===11).length,0);
+    for(const c of p.components)new ContainerBuilder(c).toJSON();
+    assert.deepEqual(serial(p).allowed_mentions.parse,[]);
+  }
+  const empty=rankingCardPayload({...withHealth('recording'),entries:[]});
+  const emptyGap=rankingCardPayload({...withHealth('incomplete'),entries:[]});
+  assert.match(textOf(empty),/Brak zarejestrowanej aktywności/);
+  assert.match(textOf(emptyGap),/Brak wyników w dostępnym zapisie/);
+  const unavailable=rankingCardPayload({...withHealth('unavailable'),available:false});
+  assert.match(textOf(unavailable),/Nie udało się odczytać rankingu/);
+  assert.match(textOf(unavailable),/Dane rankingu niedostępne/);
+  assert.doesNotMatch(textOf(unavailable),/Widz 1|119|Brak zarejestrowanej aktywności/);
+  assert.equal(componentBy(unavailable,c=>c.type===3&&c.custom_id.includes(':viewer:')),undefined);
+  assert.equal(serial(unavailable).components.length,1);
+  for(const c of unavailable.components)new ContainerBuilder(c).toJSON();
+  const privateGap=rankingProfilePayload({...profile,recordingHealth:{state:'incomplete',observedGap:true}},{session:'private'});
+  assert.match(textOf(privateGap),/Zapis rankingu niepełny/);
+  assert.ok(componentBy(privateGap,c=>c.type===11));
+  assert.equal(serial(privateGap).components.length,1);
+});
+
+test('public synchronization does not touch Discord if an unavailable board arrives, even with a claimed job',async()=>{
+  let operations=0;
+  const g={id:guild,channels:{fetch:async()=>{operations++;throw Error('must not fetch');}}};
+  for(const job of [{channel,message,token:'claimed',board:{...board,available:false}},{channel,message:'',token:'claimed',board:{...board,recordingHealth:{state:'unavailable'}}},{channel,message:'',token:'claimed',board:{...board,available:undefined}}]){
+    await syncRankingCard(g,{user:{id:bot}},async(_,b)=>{if(b.action!=='poll'){operations++;throw Error('must not ack or fail');}return job;});
+  }
+  assert.equal(operations,0);
+});
+
+test('real analytics claim and SQL failure: outage never publishes or edits; recovered gap updates same card once',async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  let now=Date.parse('2026-12-27T20:00:00Z'), sends=0, edits=0, fetches=0, current;
+  const a=analytics(db,()=>now,()=>{}), streamer='fixture', live='broadcast-A';
+  const cfg={channel,period:'week',metric:'ranked'};
+  const e=id=>({type:'chat',eventId:'observed:'+id,eventIdSource:'observed',accountId:'123',name:'Synthetic',text:'identical',at:now,delay:0,mod:false});
+  a.connect(guild,streamer,live);a.ingest(guild,streamer,live,e(1));
+  const g={id:guild,members:{me:{}}},client={user:{id:bot}};
+  const ch={id:channel,type:0,guild:g,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>{fetches++;return current;}},send:async p=>{
+    sends++;current=nativeMessage(p);current.edit=async wanted=>{edits++;current.components=wanted.components;};return current;
+  }};
+  g.channels={fetch:async()=>ch};
+  const call=async(guildId,b)=>{try{return a.cardWork(guildId,streamer,b);}catch{return {error:'busy'};}};
+  a.cardAction(guild,streamer,'board-publish',{revision:0,card:cfg},[{id:channel}]);
+  await syncRankingCard(g,client,call);
+  assert.equal(sends,1);assert.equal(edits,0);assert.equal(a.cardView(guild).message,message);
+  const original=current.components, key=a.board(guild,streamer).entries[0].profileKey, params={channel,message,period:'week',metric:'ranked',key};
+  assert.equal(a.cardRead(guild,streamer,params,'profile').profile.recordingHealth.state,'recording');
+  // Fail the next batch; DB still has old rows, but those are not a fresh successful board.
+  db.exec("CREATE TRIGGER fixture_fail BEFORE INSERT ON tt_daily BEGIN SELECT RAISE(ABORT,'fixture'); END");
+  now+=60001;a.ingest(guild,streamer,live,e(2));
+  await syncRankingCard(g,client,call);
+  assert.equal(sends,1);assert.equal(edits,0);assert.equal(fetches,0);assert.deepEqual(current.components,original);
+  assert.equal(a.cardView(guild).status,'active');assert.equal(a.cardView(guild).message,message);
+  assert.deepEqual(a.cardRead(guild,streamer,params,'view'),{error:'data-unavailable'});
+  assert.deepEqual(a.cardRead(guild,streamer,params,'profile'),{error:'data-unavailable'});
+  assert.deepEqual(a.cardRead(guild,streamer,{...params,channel:other},'view'),{error:'unavailable'});
+  assert.deepEqual(a.cardWork(other,streamer,{action:'poll'}),{idle:true});
+  // A new card in another guild (already configured) also cannot publish in backoff.
+  assert.throws(()=>a.cardAction(other,streamer,'board-publish',{revision:0,card:cfg},[{id:channel}]));
+  db.exec('DROP TRIGGER fixture_fail');now+=61000;a.ingest(guild,streamer,live,e(3));
+  assert.equal(a.board(guild,streamer).entries[0].messages,2);
+  await syncRankingCard(g,client,call);
+  assert.equal(sends,1);assert.equal(edits,1);assert.match(textOf(current),/Zapis rankingu niepełny/);
+  assert.equal(a.cardRead(guild,streamer,params,'profile').profile.recordingHealth.state,'incomplete');
+  assert.match(textOf(rankingCardPayload(a.cardRead(guild,streamer,params,'view').board)),/Zapis rankingu niepełny/);
+  now+=61000;await syncRankingCard(g,client,call);assert.equal(edits,1);
+  // A failed claim is not permission to read/edit/send anything.
+  db.exec("CREATE TRIGGER fixture_claim BEFORE INSERT ON tt_rank_cards BEGIN SELECT RAISE(ABORT,'claim'); END");
+  now+=61000;const before=fetches;await syncRankingCard(g,client,call);assert.equal(fetches,before);
+  assert.equal(sends,1);assert.equal(edits,1);
+  db.exec('DROP TRIGGER fixture_claim');a.close();
+});
+
+test('authorized private interaction distinguishes unavailable data from an expired or foreign card',async()=>{
+  const publicMsg=nativeMessage(rankingCardPayload(board));
+  for(const error of ['data-unavailable','unavailable','busy']){
+    const ui=rankingInteractions({user:{id:bot}},async()=>({error}),guild);
+    const i=interaction('mlrank:u:view:day:ranked',publicMsg);
+    await ui.interaction(i);
+    assert.equal(i.events[0][0],'deferReply');assert.equal(i.events[0][1].flags,64);
+    assert.match(textOf(i.events[1][1]),error==='unavailable'?/widok już wygasł/:/Dane rankingu są chwilowo niedostępne/);
+    ui.close();
+  }
+});
