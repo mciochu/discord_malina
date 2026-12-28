@@ -1,5 +1,5 @@
 import { language, setLanguage, t, label as L, clock, moment } from './live-language.js';
-import { player } from './live-player.js';
+import { player, queueMoveIntent } from './live-player.js';
 const root = document.querySelector('#root'),
   toast = document.querySelector('#toast');
 const params = new URLSearchParams(location.search),
@@ -23,7 +23,8 @@ let state,
   lists = [],
   listId,
   viewVersion,
-  drawn = false;
+  drawn = false,
+  queueDrag = null;
 const fullStudio = () => admin && meta?.mode !== 'moderator';
 const pages = [
   'overview',
@@ -574,14 +575,26 @@ function trackLink(track, type, content, cover = false) {
   }
   return a;
 }
+// Preserve the ordered render snapshot, not an index from a later SSE frame.
+function moveFrom(snapshot, id, targetId) {
+  const intent = queueMoveIntent(snapshot, state, id, targetId);
+  if (intent?.stale) {
+    notify(t('Kolejka się zmieniła. Przesuń utwór ponownie.', 'Queue changed. Move the track again.'));
+    return;
+  }
+  if (intent) return act('move', intent);
+}
 function songRows(items, type) {
   if (!items.length) return [p(t('Brak utworów', 'No tracks yet'))];
+  const snapshot = type === 'queue' && admin
+    ? state.queueTag ? { queueTag: state.queueTag } : { ids: items.map(x => x.id) }
+    : null;
   let eta = 0;
   return items.map((x, i) => {
     const actions = row(),
       q = type === 'queue';
     if (admin && q) {
-      const move = (index) => act('move', { id: x.id, index });
+      const move = (index) => moveFrom(snapshot, x.id, items[index]?.id);
       if (i) actions.append(button('↑', () => move(i - 1), 'icon', t('Wyżej', 'Move up')));
       if (i < items.length - 1)
         actions.append(button('↓', () => move(i + 1), 'icon', t('Niżej', 'Move down')));
@@ -654,12 +667,22 @@ function songRows(items, type) {
     }
     if (q && admin) {
       item.draggable = true;
-      item.ondragstart = (e) => e.dataTransfer.setData('text/plain', x.id);
-      item.ondragover = (e) => e.preventDefault();
+      item.ondragstart = (e) => {
+        queueDrag = { id: x.id, snapshot };
+        e.dataTransfer.setData('text/plain', x.id);
+      };
+      item.ondragend = () => { queueDrag = null; };
+      item.ondragover = (e) => { if (queueDrag) e.preventDefault(); };
       item.ondrop = (e) => {
         e.preventDefault();
         const id = e.dataTransfer.getData('text/plain');
-        if (items.some((t) => t.id === id)) act('move', { id, index: i });
+        const drag = queueDrag;
+        queueDrag = null;
+        if (drag?.id === id) {
+          // The target may be a fresh row after an SSE update. Its position
+          // is safe only while the original queue has not changed.
+          moveFrom(drag.snapshot, id, x.id);
+        }
       };
     }
     eta += x.duration;
@@ -812,6 +835,21 @@ function settings() {
     'links',
   ]);
   const ch = select([{ id: '', name: '—' }, ...meta.channels], state.config.channel);
+  const overlap = p();
+  overlap.setAttribute('role','status');
+  function routingWarning() {
+    const selected = f.read();
+    overlap.hidden = !selected.discord || !ch.value;
+    overlap.textContent = meta.sharedChannels?.includes(ch.value)
+      ? t('Ten kanał służy również do rozmów. Tytuły, linki i skróty bez ! nie zostaną przechwycone przez Song Request. Użyj komendy z !, np. !sr, !queue lub !now.', 'This is also a conversation channel. Song Request will ignore bare titles, links and shortcuts; use an explicit ! command such as !sr, !queue or !now.')
+      : meta.sharedChannels == null
+        ? t('Nie udało się sprawdzić, czy kanał jest współdzielony. W kanałach rozmów aktywne są tylko komendy z !.', 'Could not verify whether the channel is shared. In conversation channels only explicit ! commands are active.')
+        : '';
+    if (!overlap.textContent) overlap.hidden = true;
+  }
+  ch.addEventListener('change', routingWarning);
+  f.grid.addEventListener('change', routingWarning);
+  routingWarning();
   const lng = select(
     [
       { id: 'pl', name: 'Polski' },
@@ -862,11 +900,12 @@ function settings() {
       p(t('Profil i automatyczne łączenie są wspólne z głównymi ustawieniami Maliny. Opcja TikTok poniżej dotyczy zamawiania piosenek.','Profile and automatic connection are shared with Malina settings. TikTok switch below is for song requests.')),
       f.grid,
       field(t('Kanał Discord', 'Discord channel'), ch),
+      overlap,
       field(t('Język bota i nakładek', 'Bot and overlay language'), lng),
       p(
         t(
-          'Włącz Discord tylko na dedykowanym kanale. W ciągu 10 s Malina zacznie tam obsługiwać kolejkę i zarejestruje /malina-live.',
-          'Only enable Discord in a dedicated channel. Within 10 s Malina will handle requests there and register /malina-live.'
+          'Najlepiej wybierz dedykowany kanał. W kanałach rozmów komendy z ! i pytania o link do Song Request pozostają dostępne. W ciągu 10 s Malina obsłuży kolejkę i zarejestruje /malina-live.',
+          'Prefer a dedicated channel. In conversation channels explicit ! commands and Song Request link questions remain available. Within 10 s Malina will handle the queue and register /malina-live.'
         )
       ),
       save(() => ({ ...f.read(), channel: ch.value, lang: lng.value }))

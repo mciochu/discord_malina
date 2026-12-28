@@ -1,4 +1,15 @@
 import { t, label as L, clock } from './live-language.js';
+// Used by both keyboard row controls and drag/drop in the operator UI.
+export function queueMoveIntent(snapshot, state, id, targetId) {
+  const match = snapshot?.queueTag
+    ? snapshot.queueTag === state.queueTag
+    : Array.isArray(snapshot?.ids) && snapshot.ids.length === state.queue.length &&
+      state.queue.every((x, i) => x.id === snapshot.ids[i]);
+  if (!match) return { stale: true };
+  const index = state.queue.findIndex(x => x.id === targetId);
+  if (index < 0 || targetId === id || !state.queue.some(x => x.id === id)) return null;
+  return { ...snapshot, id, index };
+}
 export function player({ node: n, button: btn, act, admin, get, notify }) {
   let yt,
     ready = false,
@@ -15,6 +26,7 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     offset = 0,
     best = Infinity,
     dragging = false,
+    seek = null,
     manual = false,
     previous = false,
     votedId = '';
@@ -345,15 +357,47 @@ export function player({ node: n, button: btn, act, admin, get, notify }) {
     controls,
     mix
   );
+  function beginSeek() {
+    const song = get()?.current;
+    seek = admin && song ? { id: song.id, duration: song.duration } : null;
+    dragging = !!seek;
+  }
+  function cancelSeek() {
+    dragging = false;
+    seek = null;
+  }
+  bar.onpointerdown = beginSeek;
+  bar.onkeydown = (e) => {
+    if (!e.repeat && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))
+      beginSeek();
+  };
   bar.oninput = () => {
-    dragging = true;
-    elapsed.textContent = clock(+bar.value);
+    if (!seek) beginSeek();
+    if (seek) elapsed.textContent = clock(+bar.value);
   };
   bar.onchange = () => {
-    dragging = false;
-    if (get().current) act('seek', { id: get().current.id, seconds: +bar.value });
+    const snapshot = seek;
+    const song = get()?.current;
+    const seconds = +bar.value;
+    cancelSeek();
+    if (!snapshot) return;
+    if (song?.id !== snapshot.id || song.duration !== snapshot.duration) {
+      notify(t('Utwór się zmienił. Przewiń ponownie.', 'Track changed. Seek again.'));
+      return;
+    }
+    if (Number.isFinite(seconds) && seconds >= 0 && seconds < snapshot.duration)
+      act('seek', { id: snapshot.id, duration: snapshot.duration, seconds });
   };
-  bar.onpointercancel = () => (dragging = false);
+  // A press on an unchanged slider may produce no change event. Release
+  // the gesture after the native event so the clock keeps updating.
+  function endSeekGesture() {
+    const snapshot = seek;
+    setTimeout(() => { if (seek === snapshot) cancelSeek(); }, 0);
+  }
+  bar.onpointerup = endSeekGesture;
+  bar.onkeyup = endSeekGesture;
+  bar.onpointercancel = cancelSeek;
+  bar.onblur = cancelSeek;
   let old, job;
   function update() {
     const s = get(),

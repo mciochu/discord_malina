@@ -32,7 +32,7 @@ const client = new Client({
 
   allowedMentions: { parse: [] },
 });
-const live = discordLive(client,undefined,target);
+const live = discordLive(client,undefined,target,() => mapping);
 const songRequest = songRequestGateway({ guild: target });
 const notices=liveAnnouncementGateway(client,target);
 let mapping, control;

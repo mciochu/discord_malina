@@ -83,7 +83,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
     const view=await bot({op:'view',guild,actor});
     return view?.id===guild;
   };
-  const live=liveService({origin,...liveOptions,members,canRequestLong});
+  const live=liveService({origin,...liveOptions,members,canRequestLong,naturalMapping:mapping});
   const storage=preview?drafts(draftPath):null;
   const samples=[];
   const measure=()=>{try{const info=statfsSync('.');samples.push({at:Date.now(),rss:Math.round(process.memoryUsage().rss/1048576),free:Math.round(100*info.bavail/Math.max(1,info.blocks))});if(samples.length>288)samples.shift()}catch{}};

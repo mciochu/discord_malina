@@ -62,6 +62,11 @@ const queueTag = (r) =>
   createHash('sha256')
     .update(r.queue.map((t) => t.id).join(','))
     .digest('base64url');
+const queueMatches = (r, b) =>
+  typeof b.queueTag === 'string'
+    ? b.queueTag === queueTag(r)
+    : Array.isArray(b.ids) && b.ids.length === r.queue.length &&
+      r.queue.every((t, i) => t.id === b.ids[i]);
 // Music moderators operate the LIVE studio, but do not manage credentials,
 // access grants, private invitations, token rotation or Discord channel integration.
 const moderatorSettings = new Set([
@@ -523,13 +528,7 @@ export function engine({
     }
     if (b.op === 'clearQueue') {
       check(a.admin || (a.source === 'web' && a.mod), 'denied');
-      check(
-        (typeof b.queueTag === 'string' && b.queueTag === queueTag(r)) ||
-          (Array.isArray(b.ids) &&
-            b.ids.length === r.queue.length &&
-            r.queue.every((t, i) => t.id === b.ids[i])),
-        'stale'
-      );
+      check(queueMatches(r, b), 'stale');
       const removed = new Set(r.queue.map((t) => t.id));
       const cleared = commit(r, () => {
         const count = r.queue.length;
@@ -543,7 +542,15 @@ export function engine({
       return { cleared };
     }
     const before = r.current;
-    const song = commit(r, () => control(r, b, a, now()));
+    const song = commit(r, () => {
+      if (b.op === 'move') {
+        check(a.admin || a.mod, 'denied');
+        // A numeric position is meaningful only in the ordered queue that
+        // produced it. Validate in the same synchronous transaction as move.
+        check(queueMatches(r, b), 'stale');
+      }
+      return control(r, b, a, now());
+    });
     const skipped = before && before.id !== r.current?.id && ['skip', 'vote'].includes(b.op) ? before : null;
     record(r, song, skipped, b.op === 'vote');
     return { votes: r.voters.length, threshold: r.config.votes, votePassed: !!skipped && b.op === 'vote' };

@@ -6,7 +6,7 @@ import { Expiring } from '../policy.js';
 import http from 'node:http';
 import { PermissionFlagsBits as P } from 'discord.js';
 import { slashRegistry } from '../slash-registry.js';
-import { parse } from './room.js';
+import { parse, sharedConversationChannel } from './room.js';
 import { rankingCardPayload, syncRankingCard as runRankingCard, rankingInteractions } from './ranking-discord.js';
 export { rankingCardPayload };
 const definition = {
@@ -122,7 +122,7 @@ const allowed = (ch) =>
   ch?.type === 0 &&
   ch.permissionsFor(ch.guild.members.me)?.has([P.ViewChannel, P.SendMessages, P.ReadMessageHistory]);
 export const syncRankingCard=(guild,client,call=localCall)=>runRankingCard(guild,client,call);
-export function discordLive(client, call = localCall, rankGuild = null) {
+export function discordLive(client, call = localCall, rankGuild = null, conversationMapping = () => null) {
   const registry = slashRegistry(definition, definition.description),
     registered = new Set(),
     notices = new Set(),
@@ -221,6 +221,14 @@ export function discordLive(client, call = localCall, rankGuild = null) {
         } catch {}
         return true;
       }
+      // In the community, check the current mapping on every message so a
+      // newly shared channel is protected without waiting for the LIVE sync.
+      // Keep dedicated channels and the narrowly recognized viewer-link question unchanged.
+      if (
+        c.guild === rankGuild &&
+        sharedConversationChannel(conversationMapping(), m.channelId) &&
+        !m.content.trim().startsWith('!')
+      ) return false;
       const b = parse(m.content, c, true);
       if (!b) return false;
       await deliver(c, m.member, m.author, b, (data) =>

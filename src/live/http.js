@@ -9,6 +9,8 @@ import { arrange } from '../channel-order.js';
 import { engine, overlayToken } from './engine.js';
 import { check } from './youtube.js';
 import { password } from './store.js';
+import { sharedConversationChannel } from './room.js';
+import { communityGuild } from '../../web/genshin-channels.js';
 const documents = ['/live', '/listen', '/overlay', '/song-request'];
 const resources = ['live.js', 'live-language.js', 'live-player.js', 'live.css', 'overlay.js', 'overlay.css'];
 const sourcePath = /^\/overlay\/(tiktok|obs)\/(now|queue|chat|alert)\/[\w-]{36}\/[\w-]{43}(?:\/green)?\/?$/;
@@ -241,7 +243,20 @@ export function liveService(options) {
           }
           if (b.op !== 'stream') {
             const result = await core.admin(b.guild, b, actor, channels, valid);
-            return send(res, 200, b.op === 'init' ? { ...result, mode: role } : result);
+            if (b.op !== 'init') return send(res, 200, result);
+            // Only already authorized admins see their available mapped
+            // channels; a failed check must not look like a conflict-free setup.
+            let sharedChannels = [];
+            if (b.guild === communityGuild) {
+              sharedChannels = null;
+              try {
+                const mapping = await options.naturalMapping?.({ guild: b.guild, actor: user.actor, input: null });
+                if (mapping?.channels)
+                  sharedChannels = channels.filter(c => sharedConversationChannel(mapping, c.id)).map(c => c.id);
+              } catch {}
+            }
+            check(valid(), 'denied');
+            return send(res, 200, { ...result, mode: role, sharedChannels });
           }
           r = core.room(b.room, b.guild);
           kind = 'admin';
