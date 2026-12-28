@@ -21,6 +21,7 @@ export function createBrain({
 }) {
   const memory = new Expiring(1000),
     seen = new Expiring(3000),
+    observed = new Expiring(3000),
     limits = new Expiring(3000),
     busy = new Set(),
     recent = new Expiring(500),
@@ -39,7 +40,11 @@ export function createBrain({
   const endFloor = (c, m) => {
     if (hasFloor(c, m)) floor.take(floorKey(c, m));
   };
-  // Keep the latest speaker only for the shared channel.
+  // Track speakers only in enabled conversation/feature rooms, not elsewhere.
+  const sharedRoom = (c, m) => !!c?.brain && !dedicated(c, m) && (
+    m.channelId === channelFor(c) || Object.entries(c.channels).some(([key, id]) =>
+      id && id === m.channelId && (key === 'stream' ? c.stream : c.genshin))
+  );
   function observe(m) {
     const c = config();
     if (
@@ -48,11 +53,14 @@ export function createBrain({
       m.author.bot ||
       m.webhookId ||
       m.system ||
-      m.channelId !== channelFor(c) ||
-      dedicated(c, m)
+      m.author.system ||
+      !sharedRoom(c, m) ||
+      !allowed(m.channel) ||
+      !m.id || observed.get(m.id)
     )
       return;
-    lastHuman.set(m.channelId, m.author.id, 120000);
+    observed.set(m.id, true, 120000);
+    lastHuman.set(m.channelId, m.id, 120000);
     const active = floor.get(m.channelId);
     if (active && active !== m.author.id) floor.take(m.channelId);
   }
@@ -60,13 +68,14 @@ export function createBrain({
     const c = config(),
       separate = dedicated(c, m);
     memory.set(k, state, separate ? 120000 : ttl);
-    if (m.channelId === channelFor(c) && (separate || lastHuman.get(m.channelId) === m.author.id))
+    if (separate || (sharedRoom(c, m) && lastHuman.get(m.channelId) === m.id))
       floor.set(floorKey(c, m), m.author.id, separate ? 120000 : 45000);
   }
   // Serialize quick consecutive messages in the dedicated test/chat room
   // so a user does not lose their second message while Discord delivers the first.
   function message(m) {
     const c = config();
+    observe(m);
     if (
       !c ||
       !c.brain ||
@@ -81,7 +90,6 @@ export function createBrain({
       m.content.length > 240
     )
       return Promise.resolve(false);
-    observe(m);
     if (!dedicated(c, m)) return processMessage(m);
     const k = m.channelId + ':' + m.author.id;
     let q = queues.get(k);
@@ -130,7 +138,8 @@ export function createBrain({
       botId,
       botRole && botId && botRole.tags?.botId === botId ? botRole.id : undefined
     );
-    let reply = !!old?.message && m.reference?.messageId === old.message;
+    let reply = !!old?.message && m.reference?.messageId === old.message &&
+      (!m.reference.channelId || m.reference.channelId === m.channelId);
     const mapped = Object.keys(c.channels).find((k) => c.channels[k] && c.channels[k] === m.channelId);
     const room = mapped && (mapped === 'stream' ? c.stream : c.genshin) ? mapped : null;
     const primaryChat = m.channelId === channelFor(c) && (!mapped || room);
@@ -152,24 +161,15 @@ export function createBrain({
       m.mentions.repliedUser.id !== m.client?.user?.id;
     if (addressedOther && !a.direct) return false;
     if (muted.get(k) && !a.direct) return false;
-    const currentStop =
-      (a.direct || reply || old) &&
+    const implicitContext = !!old && hasFloor(c, m) && !m.reference?.messageId &&
+      !/<@|<#|<@&|@everyone|@here/.test(a.text);
+    const contextual = () => a.direct || reply || implicitContext;
+    const stopRequest =
       /^(?:nie (?:pisz|odpisuj|odpowiadaj|chce rozmawiac|chce gadac|odzywaj sie)|przestan (?:pisac|odpisywac|odpowiadac|gadac)|daj (?:mi )?spokoj|zostaw mnie|nie wtracaj sie|juz wystarczy|skonczmy|za duzo piszesz|spamujesz|za czesto odpowiadasz|przeszkadzasz w rozmowie)[!. ]*$/i.test(
         fold(a.text)
       );
-    if (currentStop) {
-      memory.take(k);
-      endFloor(c, m);
-      muted.set(k, true, 600000);
-      if (a.direct && !seen.get(m.id)) {
-        try {
-          seen.set(m.id, true, 120000);
-          limits.hit('stop:' + k, 1, 60000);
-          await m.reply({ ...quiet, content: 'Jasne, kończę rozmowę.' });
-        } catch {}
-      }
-      return true;
-    }
+    const thanksRequest = /^(?:dzieki|dziekuje|thx|dzieks|juz rozumiem|teraz rozumiem|wszystko jasne|ogarni[eę]te|dzieki juz dziala)[!. ]*$/i.test(fold(a.text));
+    const repeatRequest = /^(?:powtorz|powtorz to|mozesz powtorzyc|jeszcze raz wyjasnij)[?!. ]*$/.test(fold(a.text));
     if (a.direct) muted.take(k);
     if (srAllowed) {
       if (busy.has(k)) return false;
@@ -230,7 +230,7 @@ export function createBrain({
     let help = helpPlan(a.direct || continueChat || reply ? turn : a.text, {
       room: room ?? 'chat',
       direct: a.direct || continueChat,
-      previous: old?.helpTopic,
+      previous: contextual() ? old?.helpTopic : null,
       reply,
     });
     // A reply to an existing Malina card can ask how it works, even if the
@@ -242,7 +242,9 @@ export function createBrain({
       m.client?.user?.id
     ) {
       const candidate = helpPlan(a.text, { room: room ?? 'chat', direct: true });
-      if (candidate || help || ((primaryChat || secondaryChat) && cleanTurn)) {
+      if (candidate || help || ((primaryChat || secondaryChat) && cleanTurn) ||
+          (room && old && cleanTurn && (stopRequest || thanksRequest || repeatRequest ||
+            helpPlan(turn, { room, previous: old.helpTopic, reply: true })))) {
         try {
           limits.hit('reference:' + k, 4, 30000);
           let ref = null;
@@ -252,9 +254,10 @@ export function createBrain({
           const author = ref?.author?.id ?? stated;
           if (author && author !== m.client.user.id) return false;
           if (author === m.client.user.id) {
-            if ((primaryChat || secondaryChat) && cleanTurn) {
+            if ((primaryChat || secondaryChat || room) && cleanTurn) {
               reply = true;
-              chat = true;
+              chat = primaryChat || secondaryChat;
+              help ??= helpPlan(turn, { room: room ?? 'chat', reply: true, previous: old?.helpTopic });
             }
             const cardTopic = topicFromCard(ref?.embeds);
             if (
@@ -276,12 +279,20 @@ export function createBrain({
         }
       }
     }
-    const closeHelp =
-      !!old &&
-      (!!old.helpTopic || free || reply) &&
-      /^(?:dzieki|dziekuje|thx|dzieks|juz rozumiem|teraz rozumiem|wszystko jasne|ogarni[eę]te|dzieki juz dziala)[!. ]*$/i.test(
-        fold(a.text)
-      );
+    if (stopRequest && contextual()) {
+      memory.take(k);
+      endFloor(c, m);
+      muted.set(k, true, 600000);
+      if (a.direct && !seen.get(m.id)) {
+        try {
+          seen.set(m.id, true, 120000);
+          limits.hit('stop:' + k, 1, 60000);
+          await m.reply({ ...quiet, content: 'Jasne, kończę rozmowę.' });
+        } catch {}
+      }
+      return true;
+    }
+    const closeHelp = !!old && contextual() && thanksRequest;
     if (closeHelp) {
       memory.take(k);
       endFloor(c, m);
@@ -289,9 +300,7 @@ export function createBrain({
       else await m.reply({ ...quiet, content: 'Nie ma za co.' }).catch(() => {});
       return true;
     }
-    const repeatHelp =
-      !!old?.helpTopic &&
-      /^(?:powtorz|powtorz to|mozesz powtorzyc|jeszcze raz wyjasnij)[?!. ]*$/.test(fold(a.text));
+    const repeatHelp = !!old?.helpTopic && contextual() && repeatRequest;
     if (repeatHelp) {
       if (busy.has(k)) return false;
       busy.add(k);
@@ -308,10 +317,13 @@ export function createBrain({
         busy.delete(k);
       }
     }
-    if (!help && !chat) return false;
+    if (!help && !chat) {
+      endFloor(c, m);
+      return false;
+    }
     // A short answer is accepted only when we just asked a specific question.
     const follow =
-      old?.await &&
+      contextual() && old?.await &&
       old.await !== 'help' &&
       (old.await === 'joke'
         ? jokeFollow(a.text) || !!jokeRequest(a.text, old)
@@ -322,9 +334,8 @@ export function createBrain({
               : /^(?:(?:dawaj|poprosz[eę]|chc[eę]) )?(?:quiz|dru[zż]yn[aeę]|team|wyzwanie)$|^(?:tak|jasne|dobra|nie|nie dzi[eę]ki)$/i
           ).test(m.content.trim()));
     if (!help && !a.direct && !reply && !follow && !continueChat) {
-      // An unrelated message from the same person also ends the extra implicit
-      // window. Narrow, previously requested parameters and direct replies
-      // retain their original short-lived state.
+      // Unrelated chatter ends the implicit window. Retain the short-lived
+      // context only for explicit addresses or verified replies.
       endFloor(c, m);
       return false;
     }
@@ -511,6 +522,7 @@ export function createBrain({
     prune() {
       memory.prune();
       seen.prune();
+      observed.prune();
       limits.prune();
       recent.prune();
       muted.prune();
@@ -520,6 +532,7 @@ export function createBrain({
     clear() {
       memory.items.clear();
       seen.items.clear();
+      observed.items.clear();
       limits.items.clear();
       recent.items.clear();
       muted.items.clear();
