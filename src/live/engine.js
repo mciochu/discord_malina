@@ -1220,9 +1220,19 @@ export function engine({
       const p=historicalScope();
       if(guild!==publicGuild||!p)return {available:false};
       const allowed=()=>valid()&&historicalScope()===p;
+      // Archive and aggregate queues have independent timers. Flush both at
+      // the start, then invalidate the comparison if recording changes during
+      // the asynchronous bounded archive scan.
+      archive?.flush();
+      const before=archive?.status();
       const result=await db.analytics.audit(chatLogDir,guild,p,b,allowed);
       check(allowed(),'denied');
-      return result;
+      if(!result.available||b.action!=='messages')return result;
+      const after=archive?.status();
+      const moving=before&&after&&(before.written!==after.written||before.pending!==after.pending||after.pending>0);
+      const partial=!after||after.paused||after.dropped>0||result.consistency==='partial';
+      return {...result,consistency:partial?'partial':moving||result.consistency==='recording'?'recording':'stable',
+        partial:result.partial||!!moving||!!partial};
     },
     async integration(guild,b,a,channels,valid){
       check(a.admin && valid(),'denied');

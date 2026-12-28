@@ -33,6 +33,8 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     CREATE TABLE IF NOT EXISTS tt_import_scope(guild TEXT,profile TEXT,started INTEGER,earliest INTEGER,state TEXT,PRIMARY KEY(guild,profile));
     CREATE TABLE IF NOT EXISTS tt_import_bounds(guild TEXT,profile TEXT,broadcast TEXT,started INTEGER,PRIMARY KEY(guild,profile,broadcast));
     CREATE TABLE IF NOT EXISTS tt_import_files(guild TEXT,profile TEXT,name TEXT,size INTEGER,stamp TEXT,offset INTEGER DEFAULT 0,done INTEGER DEFAULT 0,imported INTEGER DEFAULT 0,overlap INTEGER DEFAULT 0,unresolved INTEGER DEFAULT 0,invalid INTEGER DEFAULT 0,changed INTEGER DEFAULT 0,PRIMARY KEY(guild,profile,name));
+    CREATE TABLE IF NOT EXISTS tt_recording_health(guild TEXT,profile TEXT,active INTEGER NOT NULL DEFAULT 0,interrupted INTEGER NOT NULL DEFAULT 0,gap INTEGER NOT NULL DEFAULT 0,lastCommit INTEGER,PRIMARY KEY(guild,profile));
+    UPDATE tt_recording_health SET interrupted=1,active=0 WHERE active=1;
     CREATE TABLE IF NOT EXISTS tt_spam(guild TEXT,profile TEXT,account TEXT,at INTEGER,hash TEXT,PRIMARY KEY(guild,profile,account));
     CREATE TABLE IF NOT EXISTS tt_link_requests(guild TEXT,profile TEXT,discord TEXT,codehash TEXT UNIQUE,expires INTEGER,account TEXT,handle TEXT,PRIMARY KEY(guild,profile,discord));
     CREATE TABLE IF NOT EXISTS tt_rank_cards(guild TEXT PRIMARY KEY,body TEXT NOT NULL);
@@ -90,6 +92,49 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   function getCard(g){const row=cardGet.get(g);return row?JSON.parse(row.body):emptyCard();}
   function putCard(g,c){cardPut.run(g,JSON.stringify(c));return c;}
   function cardView(g){const {claim,...c}=getCard(g);return c;}
+  // Conservative, scoped write-health checkpoints. They never certify provider
+  // completeness or rewrite existing counts. Active is deliberately kept set
+  // until graceful close, so a process crash can never clear uncertainty.
+  const healthRead=db.prepare('SELECT * FROM tt_recording_health WHERE guild=? AND profile=?');
+  const healthOpen=db.prepare('INSERT INTO tt_recording_health(guild,profile,active) VALUES(?,?,1) ON CONFLICT(guild,profile) DO UPDATE SET active=1');
+  const healthGap=db.prepare('INSERT INTO tt_recording_health(guild,profile,gap) VALUES(?,?,1) ON CONFLICT(guild,profile) DO UPDATE SET gap=1');
+  const healthCommit=db.prepare('UPDATE tt_recording_health SET lastCommit=? WHERE guild=? AND profile=?');
+  const activeScopes=new Set(),committedScopes=new Set(),dirtyGaps=new Map();
+  let globalGap=false, revision=0;
+  const scopeKey=(g,p)=>JSON.stringify([g,p]);
+  function scopeOpen(g,p){
+    const k=scopeKey(g,p);
+    if(activeScopes.has(k))return;
+    if(!healthRead.get(g,p)?.active)healthOpen.run(g,p);
+    if(activeScopes.size<256)activeScopes.add(k);
+  }
+  function markGap(g,p){
+    const k=scopeKey(g,p);revision++;
+    if(dirtyGaps.has(k))return;
+    if(dirtyGaps.size<256)dirtyGaps.set(k,[g,p]);
+    else globalGap=true;
+  }
+  function saveGaps(){
+    if(!dirtyGaps.size&&!globalGap)return true;
+    if(now()<retryAt)return false;
+    // At most one durable bit per scope. The sentinel covers conservative
+    // uncertainty if an unusually large number of scopes fail before recovery.
+    return guard(()=>{
+      if(globalGap){healthGap.run('','');globalGap=false;}
+      for(const [k,[g,p]] of dirtyGaps){healthGap.run(g,p);dirtyGaps.delete(k);}
+    });
+  }
+  function recordingHealth(g,p){
+    const count=pending.reduce((n,[guild,profile])=>n+ +(guild===g&&profile===p),0);
+    try{
+      const row=healthRead.get(g,p), all=healthRead.get('','');
+      const observedGap=!!(row?.gap||all?.gap||globalGap||dirtyGaps.has(scopeKey(g,p)));
+      const interrupted=!!row?.interrupted;
+      const state=now()<retryAt||capacityBlocked?'unavailable':observedGap?'incomplete':interrupted||!row?.active||!committedScopes.has(scopeKey(g,p))?'unknown':'recording';
+      return {state,lastCommit:row?.lastCommit??null,pending:count,interrupted,observedGap};
+    }catch{ return {state:'unavailable',lastCommit:null,pending:count,interrupted:true,observedGap:dirtyGaps.has(scopeKey(g,p))||globalGap}; }
+  }
+  function snapshot(){return {revision,pending:pending.length,retryAt,capacityBlocked};}
   function board(g,p,period='all',metric='ranked',details=true){
     if(!Object.hasOwn(periods,period)||!metrics.has(metric))throw Error('invalid ranking');
     flush();
@@ -128,7 +173,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       }
       return out;
     });
-    return {period,metric,since,until,comparable,entries,quality:quality(g,p,since,until),available:now()>=retryAt&&!capacityBlocked};
+    return {period,metric,since,until,comparable,entries,quality:quality(g,p,since,until),recordingHealth:recordingHealth(g,p),available:now()>=retryAt&&!capacityBlocked};
   }
   const importScope=db.prepare('SELECT * FROM tt_import_scope LIMIT 1');
   const importFile=db.prepare('SELECT * FROM tt_import_files WHERE guild=? AND profile=? AND done=0 ORDER BY name LIMIT 1');
@@ -179,7 +224,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       const file=importFile.get(g,p);
       if(!file){
         db.prepare("UPDATE tt_import_scope SET state='complete' WHERE guild=? AND profile=?").run(g,p);
-        importFinished=true;
+        importFinished=true;revision++;
         const status=importStatus(g,p);
         console.log('TikTok historical import complete: imported='+status.imported+' overlap='+status.overlap+' unresolved='+status.unresolved+' invalid='+status.invalid+' changedFiles='+status.changedFiles);
         return;
@@ -214,7 +259,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
         // changes and cursor commit together: a restart cannot repeat a page.
         const result=importCheckpoint.run(page.offset??file.offset,+!!(page.done||page.changed),imported,overlap,unresolved,invalid,+!!page.changed,g,p,file.name,file.offset);
         if(result.changes!==1)throw Error('stale historical import');
-        db.exec('COMMIT');
+        db.exec('COMMIT');revision++;
       }catch(e){db.exec('ROLLBACK');throw e;}
     }catch{importRetry=now()+60000;console.warn('TikTok historical import paused');}
     finally{importBusy=false;}
@@ -241,7 +286,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       ranked AS (SELECT *,ROW_NUMBER() OVER(ORDER BY messages DESC,lives DESC,name COLLATE NOCASE,account) position FROM totals)`;
     if(b.action==='catalog'){
       const matches=db.prepare(scores+` SELECT ranked.*,v.key FROM ranked JOIN tt_viewers v ON v.guild=? AND v.profile=? AND v.account=ranked.account WHERE instr(lower(name),lower(?))>0 ORDER BY position LIMIT 51 OFFSET ?`).all(...scopeArgs,g,p,query,page*50);
-      return {available:true,profile:p,since,until,session,page,more:matches.length>50,
+      return {available:true,profile:p,since,until,session,page,recordingHealth:recordingHealth(g,p),more:matches.length>50,
         sessions:allSessions.slice(0,2000).map(x=>({key:sessionKey(x.broadcast),started:x.started,ended:x.ended})),sessionsLimited:allSessions.length>2000,
         viewers:matches.slice(0,50).map(x=>({key:x.key,name:x.name,messages:x.messages,position:x.position,identity:identityType(x.account)}))};
     }
@@ -254,6 +299,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     if(name===undefined)return fail();
     if(auditBusy)return {available:false,busy:true};
     auditBusy=true;
+    const before=snapshot();
     try{
       const history=importScope.get();
       const ambiguous=!!db.prepare('SELECT 1 FROM tt_sessions WHERE guild<>? AND profile=? LIMIT 1').get(g,p);
@@ -265,7 +311,11 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
         hasSession:live=>!!sessionExists.get(g,p,live),
         historicalBound:live=>importBound.get(g,p,live)?.started});
       if(!valid())return fail();
-      return {available:true,profile:p,since,until,session,page,viewer:{name,identity:identityType(account),messages:measured?.messages||0,position:measured?.position??null},...result};
+      const after=snapshot(),health=recordingHealth(g,p);
+      const moving=before.revision!==after.revision||before.pending!==after.pending||after.pending>0;
+      const partial=result.partial||health.observedGap||health.interrupted||health.state==='unavailable';
+      return {available:true,profile:p,since,until,session,page,viewer:{name,identity:identityType(account),messages:measured?.messages||0,position:measured?.position??null},...result,
+        recordingHealth:health,consistency:partial?'partial':moving?'recording':'stable',partial:partial||moving};
     }finally{auditBusy=false;}
   }
   function cardRead(g,p,b,mode){
@@ -342,10 +392,15 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
   }
   function guard(fn) { if(now()<retryAt) return false; try{fn();return true;}catch{failed();return false;} }
   function flush() {
+    if(now()<retryAt)return;
+    saveGaps();
     if(!pending.length||now()<retryAt)return;
     const batch=pending;pending=[];
+    let committed=false;
+    const scopes=new Map(batch.map(([g,p])=>[scopeKey(g,p),[g,p]]));
     guard(()=>{
       if(!capacity())return;
+      for(const [g,p] of scopes.values())scopeOpen(g,p);
       db.exec('BEGIN');
       try{
         for(const [g,p,b,e] of batch){
@@ -371,16 +426,19 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
           // Historic raw chat counts are used by all ranking queries; no old data are rewritten.
           write.run(g,p,b,date,account,+isChat,+isChat,+(e.type==='like'),+(e.type==='gift'),+(e.type==='share'),+(e.type==='follow'),+(e.type==='subscribe'));
         }
-        db.exec('COMMIT');
+        for(const [g,p] of scopes.values())healthCommit.run(now(),g,p);
+        db.exec('COMMIT');committed=true;revision++;
+        for(const k of scopes.keys())if(committedScopes.size<256)committedScopes.add(k);
       }catch(e){db.exec('ROLLBACK');throw e;}
     });
+    if(!committed){for(const [g,p,,e] of batch)if(!e.duplicate)markGap(g,p);saveGaps();}
   }
   return {
     connect(g,p,b){
       if(!p||!b)return;
-      flush();guard(()=>{if(capacity()){old.run(g,p,b);start.run(g,p,b,now(),now());}});
+      flush();guard(()=>{if(capacity()){scopeOpen(g,p);old.run(g,p,b);start.run(g,p,b,now(),now());revision++;}});
     },
-    end(g,p,b){if(b){flush();guard(()=>end.run(now(),g,p,b));}},
+    end(g,p,b){if(b){flush();guard(()=>{end.run(now(),g,p,b);revision++;});}},
     observe(g,p,b,v){if(b&&Number.isFinite(v)&&v>=0)guard(()=>touch.run(now(),Math.floor(v),g,p,b));},
     observeProof(g,p,e){
       if(e.type!=='chat'||!/^\d{1,32}$/.test(e.accountId||'')||!/^\w[\w.]{1,23}$/.test(e.handle||'')||e.delay>120000)return;
@@ -413,8 +471,13 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       return {error:'invalid'};
     },
     ingest(g,p,b,e){
-      if(!p||!b||!types.has(e.type)||!e.eventId||now()<retryAt||capacityBlocked&&now()<capacityCheck)return;
-      if(pending.length>=1000){failed();return;}
+      if(!p||!b||!types.has(e.type)||!e.eventId)return;
+      if(now()<retryAt||capacityBlocked&&now()<capacityCheck){markGap(g,p);return;}
+      if(pending.length>=1000){markGap(g,p);failed();return;}
+      // Open the durable crash marker before accepting a buffered event.
+      let opened=false;
+      if(!guard(()=>{if(capacity()){scopeOpen(g,p);opened=true;}})||!opened){markGap(g,p);return;}
+      revision++;
       if(!pending.length)due=now()+3000;
       pending.push([g,p,b,{type:e.type,eventId:e.eventId,eventIdSource:e.eventIdSource,name:e.name,accountId:e.accountId,handle:e.handle,avatarUrl:e.avatarUrl,at:Number.isSafeInteger(e.at)?e.at:now()}]);
       if(pending.length>=100)flush();
@@ -422,7 +485,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     duplicate(g,p,b,e){
       if(!p||!b||e.type!=='chat'||e.eventIdSource==='observed'||now()<retryAt||pending.length>=1000)return;
       if(!pending.length)due=now()+3000;
-      pending.push([g,p,b,{type:'chat',duplicate:true,at:Number.isSafeInteger(e.at)?e.at:now()}]);
+      revision++;pending.push([g,p,b,{type:'chat',duplicate:true,at:Number.isSafeInteger(e.at)?e.at:now()}]);
       if(pending.length>=100)flush();
     },
     maintain(){
@@ -448,9 +511,15 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
       const sessions=db.prepare(`SELECT started,last,ended,peak,
         MAX(COALESCE((SELECT SUM(chat) FROM tt_daily d WHERE d.guild=s.guild AND d.profile=s.profile AND d.broadcast=s.broadcast),0),COALESCE((SELECT chat FROM tt_session_totals t WHERE t.guild=s.guild AND t.profile=s.profile AND t.broadcast=s.broadcast),0)) messages
         FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 50`).all(g,p);
-      return {period,since,ranking,sessions,quality:quality(g,p,since,until),available:now()>=retryAt&&!capacityBlocked};
+      return {period,since,ranking,sessions,quality:quality(g,p,since,until),recordingHealth:recordingHealth(g,p),available:now()>=retryAt&&!capacityBlocked};
     },
     board,cardView,cardAction,cardWork,cardRead,importLegacy,importStatus,audit,
-    close:flush,
+    close(){
+      flush();
+      // Leave active markers intact if pending data or an unpersisted gap remains.
+      if(!pending.length&&saveGaps()&&now()>=retryAt&&!capacityBlocked){
+        if(guard(()=>db.exec('UPDATE tt_recording_health SET active=0 WHERE active=1'))){activeScopes.clear();committedScopes.clear();}
+      }
+    },
   };
 }
