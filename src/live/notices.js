@@ -55,6 +55,8 @@ export function liveNoticeStore(db, now=Date.now, warn=()=>console.warn('TikTok 
     WHERE guild=? AND profile=? AND broadcast=? AND ended IS NULL`);
   const endAll=db.prepare(`UPDATE tt_notices SET ended=?,reason='offline',state=CASE WHEN state='pending' THEN 'skipped' ELSE state END
     WHERE guild=? AND profile=? AND ended IS NULL`);
+  const supersede=db.prepare(`UPDATE tt_notices SET ended=?,reason='superseded',state=CASE WHEN state='pending' THEN 'skipped' ELSE state END
+    WHERE guild=? AND profile=? AND broadcast<>? AND ended IS NULL AND last<=?`);
   const pending=db.prepare(`SELECT * FROM tt_notices WHERE guild=? AND state='pending' AND ended IS NULL ORDER BY first DESC LIMIT 20`);
   const finishes=db.prepare(`SELECT * FROM tt_notices WHERE guild=? AND state='sent' AND ended IS NOT NULL AND retry_at<=? ORDER BY ended LIMIT 10`);
   const startClaim=db.prepare(`UPDATE tt_notices SET state='claimed',token=? WHERE guild=? AND profile=? AND broadcast=? AND state='pending' AND ended IS NULL`);
@@ -119,6 +121,13 @@ export function liveNoticeStore(db, now=Date.now, warn=()=>console.warn('TikTok 
     connected(g,p,b,metadata={}) {
       if(!handle(p)||!broadcastId(b))return;
       guard(()=>{
+        // The receiver calls connected only after confirming LIVE and a
+        // broadcast ID. A different valid ID for this scope proves the
+        // previous broadcast is no longer the same LIVE, not its exact end.
+        const at=now();
+        // Never reopen an ID that this store has already ended.
+        if (get.get(g,p,b)?.ended != null) return;
+        supersede.run(at,g,p,b,at);
         const c=config(g);
         if(!c.enabled||c.profile!==p)return;
         if(c.skip_first){skip.run(b,g);return;}

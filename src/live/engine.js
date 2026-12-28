@@ -107,7 +107,7 @@ const moderatorStudioOps = new Set([
 const isAudience = (listener) => ['guest', 'public'].includes(listener.kind);
 const audienceSize = (d) => [...d.listeners].filter(isAudience).length;
 function runtime() {
-  return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: 0, waiting: 0 };
+  return { state: 'off', listeners: new Set(), chat: [], seen: new Set(), diag: [], viewers: null, viewerObservedAt: null, waiting: 0 };
 }
 export function engine({
   path,
@@ -369,7 +369,14 @@ export function engine({
       diag: d.diag,
     };
   }
+  function viewerQuality(d) {
+    if (d.state !== 'connected' || d.live !== true) return 'not-connected';
+    if (d.viewerObservedAt == null) return 'awaiting-observation';
+    return now() - d.viewerObservedAt > 90000 ? 'last-known' : 'fresh';
+  }
   function diagnostic(d, r) {
+    const quality = viewerQuality(d);
+    const measured = quality === 'fresh' || quality === 'last-known';
     return {
       euler: db.quota.euler(key(r.guild, 'euler'), now).snapshot(),
       automatic: r.config.autoChat === true,
@@ -379,7 +386,9 @@ export function engine({
       delay: d.delay,
       probe: d.probe,
       next: d.next,
-      viewers: d.viewers,
+      viewers: measured ? d.viewers : null,
+      viewerQuality: quality,
+      viewerObservedAt: measured ? d.viewerObservedAt : null,
       connectedAt: d.connectedAt,
     };
   }
@@ -553,14 +562,20 @@ export function engine({
     if (closed) return;
     if(typeof e.eventId!=='string'||!e.eventId||!/^[A-Za-z0-9._:-]{1,160}$/.test(e.eventId))e={...e,eventId:'observed:'+random(),eventIdSource:'observed'};
     if (e.type === 'roomUser') {
+      // A malformed or absent count is not a measurement and must not
+      // replace the last valid value, refresh its age, or consume a sample.
+      if (e.viewerObserved !== true || !Number.isSafeInteger(e.viewers) || e.viewers < 0 || e.viewers > 1000000000) return;
+      const at = now();
+      if (d.viewerObservedAt != null && at < d.viewerObservedAt) return;
       d.viewers = e.viewers;
+      d.viewerObservedAt = at;
       d.metrics = true;
-      if(e.viewerObserved!==false)db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
-      if (!d.analyticsViewerAt || now()-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak||0)) {
-        d.analyticsViewerAt=now();
-        d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
+      db.notices.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
+      if (d.analyticsViewerAt == null || at-d.analyticsViewerAt>=15000 || e.viewers>(d.analyticsPeak??-1)) {
+        d.analyticsViewerAt=at;
+        d.analyticsPeak=Math.max(d.analyticsPeak??0,e.viewers);
         db.analytics.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
-        if(e.viewerObserved!==false)archive?.write({guild:r.guild,profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
+        archive?.write({guild:r.guild,profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
       }
       return;
     }
@@ -660,7 +675,8 @@ export function engine({
       checkedAt: 0,
       next: 0,
       delay: null,
-      viewers: 0,
+      viewers: null,
+      viewerObservedAt: null,
       connectedAt: 0,
       broadcast: '',
       probe: null,
@@ -710,7 +726,8 @@ export function engine({
         d.session = null;
         const stop = d.stop;
         d.stop = null;
-        d.viewers = 0;
+        d.viewers = null;
+        d.viewerObservedAt = null;
         d.delay = null;
         d.connectedAt = 0;
         d.announce = 0;
@@ -721,7 +738,14 @@ export function engine({
       } else if (s.state === 'connected') {
         d.connectedAt = now();
         d.retryAt = 0;
-        d.analyticsPeak=0;
+        d.viewers = null;
+        d.viewerObservedAt = null;
+        d.analyticsViewerAt = null; // sample first valid observation after reconnect
+        if (!s.broadcast || d.analyticsBroadcast !== s.broadcast || d.analyticsProfile !== d.sessionProfile) {
+          d.analyticsPeak = null;
+        }
+        d.analyticsBroadcast = s.broadcast;
+        d.analyticsProfile = d.sessionProfile;
         db.analytics.connect(r.guild,r.config.profile,s.broadcast);
         if(s.live===true)db.notices.connected(r.guild,d.sessionProfile,s.broadcast,s.liveMetadata);
         // Automatic connection is intentionally silent even on a new broadcast.
@@ -1068,6 +1092,12 @@ export function engine({
       }
       if (d.listeners.size && now() - (d.lastUsage || 0) > 60000) {
         d.lastUsage = now();
+        d.metrics = true;
+      }
+      // A quiet stream must still show the freshness transition without
+      // pretending that a stale viewer count proves a transport failure.
+      if (d.lastViewerQuality !== viewerQuality(d)) {
+        d.lastViewerQuality = viewerQuality(d);
         d.metrics = true;
       }
       if (d.metrics && now() - (d.last || 0) > 2000) {

@@ -398,7 +398,9 @@ function metrics() {
       ...Object.entries({
         [t('Słuchacze', 'Listeners')]: state.listeners,
         [L('queue')]: total(),
-        [t('Widzowie', 'Viewers')]: c.viewers,
+        [t('Widzowie', 'Viewers')]: c.viewerQuality === 'last-known' && Number.isSafeInteger(c.viewers)
+          ? c.viewers + ' (' + t('ostatni pomiar', 'last known') + ')'
+          : c.viewerQuality === 'fresh' && Number.isSafeInteger(c.viewers) ? c.viewers : '—',
         [t('Opóźnienie czatu', 'Chat delay')]: c.delay == null ? '—' : c.delay + ' ms',
       }).map(([k, v]) => node('div', 'metric', small(k), node('strong', '', v)))
     );

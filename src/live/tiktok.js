@@ -43,6 +43,10 @@ export function normalize(type, e, now = Date.now()) {
   const eventId=trustedId||'observed:'+randomUUID();
   const logText = String(e.content ?? e.comment ?? '');
   const text = logText.slice(0, 350);
+  const rawViewers = e.total ?? e.viewerCount;
+  const numericViewers = typeof rawViewers === 'number' || (typeof rawViewers === 'string' && /^\d+$/.test(rawViewers));
+  const viewerNumber = numericViewers ? Number(rawViewers) : null;
+  const viewerObserved = Number.isSafeInteger(viewerNumber) && viewerNumber >= 0 && viewerNumber <= 1000000000;
   return {
     type,
     name,
@@ -57,9 +61,9 @@ export function normalize(type, e, now = Date.now()) {
     eventIdSource:trustedId?'provider':'observed',
     at: now,providerAt,
     delay: providerAt===null?null:Math.max(0,now-providerAt),
-    viewers: Number(e.total ?? e.viewerCount) || 0,
+    viewers: type === 'roomUser' ? (viewerObserved ? viewerNumber : null) : Number(e.total ?? e.viewerCount) || 0,
     metrics: Object.fromEntries(Object.entries({likeCount:e.likeCount,totalLikes:e.totalLikeCount,giftId:e.giftId,repeatCount:e.repeatCount,diamondCount:e.diamondCount,repeatEnd:typeof e.repeatEnd==='boolean'?+e.repeatEnd:undefined,shareCount:e.shareCount}).filter(([,v])=>Number.isSafeInteger(v)&&v>=0)),
-    ...(type==='roomUser'?{viewerObserved:(typeof (e.total??e.viewerCount)==='number'||(typeof (e.total??e.viewerCount)==='string'&&/^\d+$/.test(e.total??e.viewerCount)))&&Number.isSafeInteger(Number(e.total??e.viewerCount))&&Number(e.total??e.viewerCount)>=0}:{}),
+    ...(type==='roomUser'?{viewerObserved}:{}),
   };
 }
 export function watch({

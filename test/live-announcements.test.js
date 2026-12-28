@@ -147,3 +147,94 @@ test('lost acknowledgement never creates duplicate, foreign message is never edi
   await gw.tick();assert.equal(sends,2);online=[];n.ended(guild,profile,b);await gw.tick();assert.equal(edits,0);
   assert.equal(n.work(guild,{action:'next'},online).job,null);await gw.stop();db.analytics.close();db.close();
 });
+
+test('actual engine viewer observation distinguishes missing, zero, stale and reconnect; invalid samples never reach archive or notices',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'malina-viewer-observation-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let clock=at, callbacks;
+  const core=engine({origin:'https://test.invalid',publicGuild:guild,now:()=>clock,chatLogDir:dir,
+    provider:arg=>{callbacks=arg;return ()=>{};},catalog:()=>({videos:async()=>[]})});
+  let closed=false;t.after(()=>{if(!closed)core.close();});
+  const admin={admin:true,source:'web',name:'admin',id:'1'},valid=()=>true;
+  const r=core.primary(guild);
+  const con=async()=> (await core.integration(guild,{action:'view'},admin,[],valid)).connection;
+  const count=async(v,q,obs)=>{const s=await con();assert.equal(s.viewers,v);assert.equal(s.viewerQuality,q);assert.equal(s.viewerObservedAt,obs);};
+  const recv=raw=>callbacks.receive(normalize('roomUser',raw,clock));
+  await count(null,'not-connected',null);
+  await core.integration(guild,{action:'settings',version:r.version,config:{profile,autoChat:true}},admin,[],valid);
+  clock+=16000;core.pulse();callbacks.status({state:'offline',live:false});
+  core.liveNotificationSettings(guild,config(0,{mention:'none'}),admin,inventory,valid);
+  clock+=121000;core.pulse();callbacks.status({state:'connected',live:true,broadcast:a});
+  await count(null,'awaiting-observation',null);
+  for(const raw of [{},{total:-2},{total:null},{total:''},{total:true},{total:1e12},{total:0.1},{total:'abc'}]){
+    assert.equal(normalize('roomUser',raw,clock).viewerObserved,false);recv(raw);
+  }
+  await count(null,'awaiting-observation',null);
+  recv({total:'0'});const observed=clock;
+  await count(0,'fresh',observed);
+  clock+=2000;recv({});await count(0,'fresh',observed);
+  clock+=1000;recv({total:11});const peakAt=clock;
+  await count(11,'fresh',peakAt);
+  clock+=91000;recv({total:false});await count(11,'last-known',peakAt);
+  const start=core.discordLiveAnnouncements(guild,jobArgs(a,'start','claim'));
+  core.discordLiveAnnouncements(guild,jobArgs(a,'start','ack',{token:start.token,result:'sent',message}));
+  callbacks.status({state:'lost'});await count(null,'not-connected',null);
+  clock+=31000;core.pulse();callbacks.status({state:'connected',live:true,broadcast:a});
+  await count(null,'awaiting-observation',null);
+  recv({total:3});await count(3,'fresh',clock);
+  callbacks.status({state:'lost'});
+  clock+=61000;core.pulse();callbacks.status({state:'connected',live:true,broadcast:b});
+  await count(null,'awaiting-observation',null);
+  const end=core.discordLiveAnnouncements(guild,{action:'next'}).job;
+  assert.equal(end.reason,'superseded');assert.equal(end.broadcast,a);
+  assert.equal(end.stats.peak,11);assert.equal(end.stats.samples,2);assert.equal(end.stats.average,2);
+  // Archive is buffered, disconnect/close flushes it. Missing never appears.
+  core.close();closed=true;
+  const {readdirSync,readFileSync}=await import('node:fs');
+  const files=readdirSync(dir).filter(f=>f.endsWith('.jsonl'));
+  const archived=files.flatMap(f=>readFileSync(join(dir,f),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse));
+  assert.deepEqual(archived.filter(x=>x.type==='roomUser').map(x=>x.viewers),[0,11,3]);
+});
+
+test('confirmed new ID closes only prior same-scope notices, not reconnects or stale ended IDs',()=>{
+  let clock=at;const db=store(':memory:',()=>clock),n=db.notices;
+  n.configure(guild,profile,config(0),inventory,{state:'offline'});
+  n.configure(other,profile,config(0),inventory,{state:'offline'});
+  n.connected(guild,profile,a);n.connected(other,profile,a);
+  const start=n.work(guild,jobArgs(a,'start','claim'),active(a));
+  assert.equal(n.work(guild,jobArgs(a,'start','ack',{token:start.token,result:'sent',message}),active(a)).ok,true);
+  clock+=20000;n.touch(guild,profile,a);const last=clock;
+  n.connected(guild,profile,a);
+  n.connected(guild,profile,'not-a-verified-id');
+  assert.equal(n.work(guild,{action:'next'},active(a)).job,null);
+  clock+=90000;n.connected(guild,profile,b);
+  const finish=n.work(guild,{action:'next'},active(b)).job;
+  assert.equal(finish.phase,'finish');assert.equal(finish.broadcast,a);assert.equal(finish.reason,'superseded');
+  assert.equal(finish.ended,clock);assert.equal(finish.last,last);assert.equal(finish.message,message);
+  const card=liveCard(finish);
+  assert.match(JSON.stringify(card),/Wykryto nową transmisję/);
+  assert.equal(card.content,'');assert.deepEqual(card.allowedMentions.parse,[]);
+  assert.equal(n.work(other,{action:'next'},active(a)).job.phase,'start');
+  const end=n.work(guild,jobArgs(a,'finish','claim'),active(b));
+  n.work(guild,jobArgs(a,'finish','ack',{token:end.token,result:'finished'}),active(b));
+  // Previously ended ID cannot supersede newer live; pending B should skip when C confirmed.
+  clock+=20000;n.connected(guild,profile,a);
+  assert.equal(n.work(guild,{action:'next'},active(b)).job.broadcast,b);
+  clock+=20000;n.connected(guild,profile,c);
+  assert.equal(n.work(guild,jobArgs(b,'start','claim'),active(b)).error,'stale');
+  assert.equal(n.work(guild,{action:'next'},active(c)).job.broadcast,c);
+  db.analytics.close();db.close();
+});
+
+test('superseding an in-flight start preserves fail-closed claim; late sent ack enables only its own finish',()=>{
+  let clock=at;const db=store(':memory:',()=>clock),n=db.notices;
+  n.configure(guild,profile,config(0),inventory,{state:'offline'});
+  n.connected(guild,profile,a);
+  const start=n.work(guild,jobArgs(a,'start','claim'),active(a));
+  clock+=30000;n.connected(guild,profile,b);
+  assert.equal(n.work(guild,jobArgs(a,'start','claim'),active(a)).error,'stale');
+  assert.equal(n.work(guild,{action:'next'},active(b)).job.broadcast,b);
+  assert.equal(n.work(guild,jobArgs(a,'start','ack',{token:start.token,result:'sent',message}),active(b)).ok,true);
+  const end=n.work(guild,{action:'next'},active(b)).job;
+  assert.equal(end.broadcast,a);assert.equal(end.phase,'finish');assert.equal(end.message,message);
+  db.analytics.close();db.close();
+});
