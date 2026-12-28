@@ -144,6 +144,12 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({version:1,profile:'dretwyandrzej',automatic:true,rankDiscord:false,linkDiscord:false,keyConfigured:true,
         connection:{state:'connected',live:true,viewers:128,connectedAt:Date.parse('2026-12-27T18:00Z'),checkedAt:Date.parse('2026-12-27T18:05Z')},board:{available:true,metric:'ranked',period:'all',quality:{version:2,stableMessages:100,nicknameMessages:20,unnamedMessages:3},entries:Array.from({length:10},(_,i)=>({name:i===0?'TestWidz':i===1?'BardzoDługaNazwaWidza_ABC123456789012345678901234567890123':'Widz '+(i+1),identity:i===1?'nickname':'verified',messages:324-i*27,ranked:324-i*27,lives:12-i,likes:142-i*10,gifts:i,shares:1,trend:i%3===0?2:i%3===1?-1:null,first:'2026-12-01',last:'2026-12-27',daily:[{day:'2026-12-25',messages:12,ranked:12},{day:'2026-12-26',messages:40,ranked:40},{day:'2026-12-27',messages:28,ranked:28}]}))},card:{revision:1,channel:'',message:'',profile:'dretwyandrzej',period:'week',metric:'ranked',status:'off'},rankChannels:[{id:channels[1].id,name:'ranking'}],analytics:{available:true,legacyArchive:{state:'complete',imported:108,overlap:4,unresolved:2,invalid:0,files:3,completedFiles:3,changedFiles:0},ranking:[{name:'TestWidz',messages:10,ranked:8,lives:2,likes:4,gifts:1,shares:1}],sessions:[{started:Date.now(),last:Date.now(),ended:null,peak:10,messages:10}]}}));
     }
+    if(path==='/api/guilds/'+id+'/tiktok-audit'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+      const data=body.action==='messages'?{available:true,viewer:{name:'TestWidz',identity:'account',position:1,messages:324},recorded:324,matched:324,duplicates:0,unranked:0,invalid:0,partial:false,rows:[{at:Date.now(),text:'Testowa wiadomość, <script>bez HTML</script>',source:'WSS v2',ref:'abcdef012345'}],more:true}:{available:true,profile:'dretwyandrzej',sessions:[{key:'testsession',started:Date.now(),ended:null}],viewers:[{key:'testviewer',name:'TestWidz',identity:'account',position:1,messages:324}],more:false};
+      res.setHeader('content-type','application/json');return res.end(JSON.stringify(data));
+    }
     if(path==='/api/guilds/'+id+'/tiktok-announcements'){
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({version:0,enabled:false,profile:'',selectedProfile:'dretwyandrzej',channel:'',mention:'none',role:'',waiting:true,channels:[{id:'123456789012345679',name:'streamy'}],roles:[],last:null}));
@@ -335,6 +341,16 @@ try {
           for(let i=0;i<30;i++){if(await run('document.querySelector(".tiktok-workspace")?.getAttribute("aria-busy")==="false"'))break;await sleep(50);}
           assert.ok(await run('document.querySelector("main")===window.__liveMain && document.querySelector(".rank-workspace")===window.__rankNode && document.querySelector(".rank-details")?.open && !document.querySelector(".draft")'));
           await run('delete window.__liveMain;delete window.__rankNode');
+          await run('Array.from(document.querySelectorAll(".tt-audit-tabs button")).find(b=>b.textContent.includes("Statystyki")).click()');
+          for(let i=0;i<30;i++){if(await run('!!document.querySelector(".tt-audit-viewer")'))break;await sleep(50);}
+          assert.ok(await run('document.querySelector(".tiktok-content").hidden && !document.querySelector(".tt-audit").hidden && !!document.querySelector(".tt-audit-viewer")'));
+          await run('document.querySelector(".tt-audit-viewer").click()');
+          for(let i=0;i<30;i++){if(await run('!!document.querySelector(".tt-audit-message")'))break;await sleep(50);}
+          assert.ok(await run('document.querySelector(".tt-audit-message")?.innerText.includes("<script>bez HTML</script>") && !document.querySelector(".tt-audit-message script") && document.querySelector(".tt-audit-detail").innerText.includes("Liczby zgodne")'));
+          assert.ok(await run('Array.from(document.querySelectorAll(".tt-audit,.tt-audit-list,.tt-audit-message,.tt-audit-summary"),x=>x.scrollWidth<=x.clientWidth+2).every(Boolean)'));
+          await run('document.querySelector(".tt-audit-tabs button").click()');
+          assert.ok(await run('document.querySelector(".tt-audit").hidden && !document.querySelector(".tt-audit-message") && !document.querySelector(".tiktok-content").hidden'));
+
         }
       }
       if (name === 'Ustawienia') assert.equal(await run('document.querySelectorAll("#module-settings [role=switch]").length'), 7);

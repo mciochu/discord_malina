@@ -560,7 +560,7 @@ export function engine({
         d.analyticsViewerAt=now();
         d.analyticsPeak=Math.max(d.analyticsPeak||0,e.viewers);
         db.analytics.observe(r.guild,r.config.profile,d.broadcast,e.viewers);
-        if(e.viewerObserved!==false)archive?.write({profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
+        if(e.viewerObserved!==false)archive?.write({guild:r.guild,profile:r.config.profile,broadcast:d.broadcast,session:d.chatLogSession,event:e});
       }
       return;
     }
@@ -581,6 +581,7 @@ export function engine({
     if(r.config.linkDiscord&&d.broadcast)db.analytics.observeProof(r.guild,r.config.profile,e);
     db.analytics.ingest(r.guild,r.config.profile,d.broadcast,e);
     archive?.write({
+      guild:r.guild,
       profile: r.config.profile,
       broadcast: d.broadcast,
       session: d.chatLogSession,
@@ -1212,6 +1213,17 @@ export function engine({
   }
   return {
     access,
+    async auditTikTok(guild,b,a,valid){
+      check(a.admin&&valid(),'denied');
+      // Old files lack guild provenance: only the configured primary owner
+      // of the archive can inspect them, and not if another room shares it.
+      const p=historicalScope();
+      if(guild!==publicGuild||!p)return {available:false};
+      const allowed=()=>valid()&&historicalScope()===p;
+      const result=await db.analytics.audit(chatLogDir,guild,p,b,allowed);
+      check(allowed(),'denied');
+      return result;
+    },
     async integration(guild,b,a,channels,valid){
       check(a.admin && valid(),'denied');
       check(b&&['view','settings','key','board-config','board-publish','board-pause'].includes(b.action));

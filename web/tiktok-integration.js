@@ -13,6 +13,81 @@ const metricInfo={
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('pl-PL'):'—';
 const shortDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().slice(0,2).join('.') : '—';
 const states={off:'Wyłączone',checking:'Sprawdzanie',offline:'Poza transmisją',connecting:'Łączenie',connected:'Połączono',lost:'Utracono połączenie',failed:'Błąd połączenia',limited:'Limit API',saving:'Oczekiwanie na limit',ended:'Zakończono'};
+function auditPanel(ctx){
+  const {el,block,box,row,title,note,field,button,call,pill}=ctx;
+  let request=0,viewer='',catalogPage=0,messagePage=0,profile='',active=false;
+  const panel=box(title('Statystyki i weryfikacja'),note('Prywatny podgląd administratora. Porównaj ranking z wiadomościami zapisanymi na dysku. Nic nie jest publikowane na Discordzie.'));
+  panel.classList.add('tt-audit');panel.hidden=true;
+  const since=input('','date'),until=input('','date'),session=select([['','Wszystkie transmisje']],'');
+  const viewerQuery=input('','search',{placeholder:'Szukaj nazwy widza',maxLength:100});
+  const messageQuery=input('','search',{placeholder:'Szukaj w wiadomościach',maxLength:100});
+  const status=note('');status.setAttribute('role','status');
+  const table=el('div','tt-audit-list'),detail=el('div','block tt-audit-detail');
+  const args=()=>({since:since.value,until:until.value,session:session.value});
+  const identity=x=>({historical:'Nick historyczny',nickname:'Tylko nick',account:'Konto TikTok'})[x]||'Niezweryfikowany';
+  const date=x=>new Date(x).toLocaleString('pl-PL');
+  const clear=()=>{viewer='';messagePage=0;messageQuery.value='';detail.replaceChildren();};
+  function showError(data){
+    status.textContent=data?.busy?'Inne sprawdzenie archiwum trwa. Spróbuj za chwilę.':data?.invalid?'Nieprawidłowy zakres dat lub wybór.':'Archiwum niedostępne dla tego konta lub chwilowo nie można go odczytać.';
+  }
+  async function fetchAudit(body,ok){
+    const id=++request;status.textContent='Odczytuję dane…';panel.setAttribute('aria-busy','true');
+    try{
+      const data=await call('tiktok-audit',body);
+      if(id!==request||!active||!panel.isConnected)return;
+      if(!data.available){showError(data);return;}
+      status.textContent='';ok(data);
+    }catch{if(id===request&&active){status.textContent='Nie udało się odczytać danych. Spróbuj ponownie.';}}
+    finally{if(id===request)panel.setAttribute('aria-busy','false');}
+  }
+  async function catalog(page=0){
+    clear();table.replaceChildren();catalogPage=page;
+    await fetchAudit({action:'catalog',...args(),query:viewerQuery.value,page},data=>{
+      profile=data.profile;
+      const selected=session.value;
+      session.replaceChildren(new Option('Wszystkie transmisje',''),...data.sessions.map(x=>new Option(date(x.started)+(x.ended?'':' · bez potwierdzonego końca'),x.key)));
+      session.value=selected;
+      table.append(el('div','tt-audit-list-head',el('span','','Miejsce / widz'),el('span','','Wiadomości')));
+      for(const u of data.viewers){
+        const b=button('',()=>{viewer=u.key;messagePage=0;messageQuery.value='';return messages();});
+        b.classList.add('tt-audit-viewer');b.append(el('span','tt-audit-position','#'+u.position),el('span','tt-audit-person',el('strong','',u.name||'Bez nazwy'),el('small','muted',identity(u.identity))),el('strong','tt-audit-count',fmt(u.messages)));
+        table.append(b);
+      }
+      if(!data.viewers.length)table.append(note('Brak widzów w wybranym zakresie.'));
+      if(data.sessionsLimited)table.append(note('Lista transmisji ograniczona do 2000 najnowszych. Starsze dane można ograniczyć datami.'));
+      table.append(row(button('‹ Poprzedni',()=>catalog(catalogPage-1)),note('Strona '+(page+1)),button('Następny ›',()=>catalog(catalogPage+1))));
+      table.lastElementChild.firstElementChild.disabled=page===0;table.lastElementChild.lastElementChild.disabled=!data.more;
+    });
+  }
+  async function messages(page=0){
+    if(!viewer)return;
+    messagePage=page;detail.replaceChildren();
+    await fetchAudit({action:'messages',...args(),viewer,query:messageQuery.value,page},data=>{
+      const v=data.viewer,difference=v.messages-data.recorded;
+      const cell=(label,value)=>el('div','tt-live-stat',el('span','tt-stat-label',label),el('strong','tt-stat-value',fmt(value)));
+      const summary=el('div','tt-audit-summary',cell('W rankingu',v.messages),cell('W archiwum',data.recorded),cell('Różnica (ranking − archiwum)',difference));
+      detail.append(el('div','rank-header',block(title(v.name||'Widz TikTok'),note(identity(v.identity)+' · '+(v.position?'miejsce #'+v.position:'poza rankingiem'))),pill(data.partial?'Niepełny odczyt':difference===0?'Liczby zgodne':'Do sprawdzenia',!data.partial&&difference===0)),
+        summary,note(data.partial?'Odczyt niepełny (limit 64 MiB/128 plików lub brak spójności plików). Zawęź daty/transmisję; różnica nie jest dowodem błędu rankingu.':difference===0?'Liczba w zachowanym archiwum odpowiada licznikowi. Nie potwierdza to kompletności czatu po stronie TikToka.':'Różnica może wynikać z wcześniejszego okresu zapisu, utraconych plików lub technicznych duplikatów. Nie zmieniamy licznika automatycznie.'),
+        note('Powtórne zdarzenia techniczne: '+fmt(data.duplicates)+' · poza znaną transmisją: '+fmt(data.unranked)+' · uszkodzone rekordy: '+fmt(data.invalid)),
+        el('div','tt-audit-filters',field('Treść wiadomości',messageQuery),button('Szukaj',()=>messages(0),'primary')),
+        note('Znaleziono: '+fmt(data.matched)+' · źródło WSS v1/v2 i identyfikator zapisu (nie ID konta).'));
+      const list=el('div','tt-audit-messages');
+      for(const m of data.rows)list.append(el('article','tt-audit-message',el('div','tt-audit-message-meta',el('time','',date(m.at)),el('small','muted',m.source+' · '+m.ref+(m.counted===false?' · poza rankingiem':''))),el('p','',m.text),m.truncated?note('Treść zapisana w postaci skróconej.'):null));
+      if(!data.rows.length)list.append(note('Brak zapisanych wiadomości na tej stronie.'));
+      const prev=button('‹ Poprzednia',()=>messages(messagePage-1)),next=button('Następna ›',()=>messages(messagePage+1));prev.disabled=page===0;next.disabled=!data.more;
+      detail.append(list,row(prev,note('Strona '+(page+1)),next));
+    });
+  }
+  const filters=el('div','tt-audit-filters',field('Od',since),field('Do',until),field('Transmisja',session),field('Widz',viewerQuery),button('Pokaż widzów',()=>catalog(0),'primary'));
+  since.onchange=until.onchange=session.onchange=()=>{request++;clear();table.replaceChildren();status.textContent='Zastosuj wybrany zakres przyciskiem Pokaż widzów.';};
+  viewerQuery.onkeydown=e=>{if(e.key==='Enter')catalog(0);};
+  messageQuery.onkeydown=e=>{if(e.key==='Enter')messages(0);};
+  panel.append(filters,status,table,detail);
+  panel.open=()=>{active=true;panel.hidden=false;return catalog(0);};
+  panel.close=()=>{active=false;request++;clear();table.replaceChildren();panel.hidden=true;};
+  panel.profileChanged=()=>{if(active){session.value='';return catalog(0);}};
+  return panel;
+}
 export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onData=()=>{}}={}) {
   const {el,block,box,row,title,note,field,button,pill,call,toast,navigate}=ctx;
   let current=null, seq=0, metric='ranked', period='all';
@@ -21,7 +96,18 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
   const feedback=note('');
   feedback.className='muted tiktok-load-status';
   feedback.setAttribute('role','status');
-  target.append(feedback,content);
+  const audit=showRanking?auditPanel(ctx):null;
+  const selectTab=(inspect)=>{
+    content.hidden=inspect;
+    rankTab.classList.toggle('primary',!inspect);auditTab.classList.toggle('primary',inspect);
+    rankTab.setAttribute('aria-pressed',String(!inspect));auditTab.setAttribute('aria-pressed',String(inspect));
+    if(inspect)return audit.open();
+    audit.close();
+  };
+  const rankTab=showRanking?button('Ranking i transmisje',()=>selectTab(false),'primary'):null;
+  const auditTab=showRanking?button('Statystyki i weryfikacja',()=>selectTab(true)):null;
+  if(showRanking){rankTab.setAttribute('aria-pressed','true');auditTab.setAttribute('aria-pressed','false');}
+  target.append(feedback,...(showRanking?[el('div','tt-audit-tabs',rankTab,auditTab)]:[]),content,...(audit?[audit]:[]));
   let presentedPeriod=null,presentedMetric=null;
   const slots=new Map(), sectionOrder=['status','settings','notifications','ranking','publishing','archive'];
   function syncSections(sections){
@@ -49,6 +135,7 @@ export function tiktokIntegration(ctx,{showSettings=false,showRanking=false,onDa
       current=data;presentedPeriod=requestedPeriod;presentedMetric=requestedMetric;onData(data);render();
       for(const d of content.querySelectorAll('.rank-details'))if(opened.has(d.dataset.profile))d.open=true;
       if(profileChanged||action==='settings')notifications?.refresh();
+      if(profileChanged)audit?.profileChanged();
       if(action!=='view')toast('Zapisano integrację TikTok.');
       feedback.textContent='';
     }catch(e){

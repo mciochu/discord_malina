@@ -288,7 +288,7 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           });
         }
         const match =
-          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|tiktok-integration|tiktok-announcements))?$/.exec(
+          /^\/api\/guilds\/([1-9]\d{16,19})(?:\/(profile|draft|natural|toggle|announcements|channels|structure|roles|settings|automation|archive|moderation|undo|audit-page|snapshot-download|permissions|members|member-lookup|discord-audit|servertools|bulk|templates|rules|job-cancel|genshin|stream-studio|stream-state|onboarding|activity|automod|automod-list|music|migration-seed|tiktok-integration|tiktok-announcements|tiktok-audit))?$/.exec(
             path
           );
         requireThat(match, 404);
@@ -308,6 +308,18 @@ export function createPanel({ origin, clientId, oauth, liveOptions={}, bot = bot
           catch(e){if(e.live)throw new Failure(e.live==='stale'?409:e.live==='denied'?403:400);throw e;}
         }
         if(!preview&&op==='stream-studio'&&input?.action==='configure'&&input.autoLive)requireThat(!live.core.liveNotificationsManaged(guild),409);
+        if(op==='tiktok-audit'){
+          limits.hit('tiktok-audit:'+actor,12);
+          const view=await bot({op:'view',guild,actor});
+          requireThat(view.id===guild&&valid(sid,user),403);
+          let result;
+          try { result=await live.core.auditTikTok(guild,input,{admin:true},()=>valid(sid,user)); }
+          catch(e){if(e.live)throw new Failure(e.live==='denied'?403:400);throw e;}
+          // Refresh authority before returning private chat text after async I/O.
+          requireThat(valid(sid,user)&&(await oauth.guilds(user.access)).some(g=>g.id===guild),403);
+          requireThat(valid(sid,user),403);
+          return send(res,200,result);
+        }
         if(op==='tiktok-integration'){
           const view=await bot({op:'view',guild,actor});
           requireThat(view.id===guild&&valid(sid,user),403);

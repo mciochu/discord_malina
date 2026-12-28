@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { legacyInventory, legacyPage, legacyDiskOK } from './chat-log.js';
 import { trustedHandle, trustedAvatar } from './tiktok.js';
+import { auditArchive } from './chat-audit.js';
 
 // Historic archive uses local Polish calendar days, stable TikTok account IDs,
 // and actual broadcast IDs. The existing chat log remains append-only.
@@ -218,6 +219,55 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
     }catch{importRetry=now()+60000;console.warn('TikTok historical import paused');}
     finally{importBusy=false;}
   }
+  let auditBusy=false;
+  async function audit(dir,g,p,b,valid){
+    const fail=()=>({available:false});
+    if(!b||!['catalog','messages'].includes(b.action)||!valid())return fail();
+    const date=v=>v===''||typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
+    const since=b.since??'',until=b.until||day(now()),query=b.query??'',session=b.session??'',page=b.page??0;
+    if(!date(since)||!date(until)||since>until||until>day(now())||typeof query!=='string'||query.length>100||
+      typeof session!=='string'||session!==''&&!/^[a-f0-9]{32}$/.test(session)||!Number.isSafeInteger(page)||page<0||page>100000)return {available:false,invalid:true};
+    flush();if(now()<retryAt||capacityBlocked)return fail();
+    const sessionKey=x=>digest(JSON.stringify([g,p,x]));
+    // Never expose provider broadcast IDs. Date ranges and viewer keys are
+    // resolved against the same guild/profile as the ranking.
+    const allSessions=db.prepare('SELECT broadcast,started,last,ended FROM tt_sessions WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 2001').all(g,p);
+    const chosen=session?allSessions.find(x=>sessionKey(x.broadcast)===session):null;
+    if(session&&!chosen)return {available:false,invalid:true};
+    const scopeArgs=[g,p,since,until,chosen?.broadcast||'',chosen?.broadcast||''];
+    const where="d.guild=? AND d.profile=? AND d.day>=? AND d.day<=? AND (?='' OR d.broadcast=?)";
+    const scores=`WITH totals AS (SELECT d.account, u.name, SUM(d.chat) messages, COUNT(DISTINCT CASE WHEN d.chat>0 AND d.broadcast NOT LIKE 'legacy-unknown:%' THEN d.broadcast END) lives
+      FROM tt_daily d JOIN tt_users u USING(guild,profile,account) WHERE ${where} GROUP BY d.account HAVING SUM(d.chat)>0),
+      ranked AS (SELECT *,ROW_NUMBER() OVER(ORDER BY messages DESC,lives DESC,name COLLATE NOCASE,account) position FROM totals)`;
+    if(b.action==='catalog'){
+      const matches=db.prepare(scores+` SELECT ranked.*,v.key FROM ranked JOIN tt_viewers v ON v.guild=? AND v.profile=? AND v.account=ranked.account WHERE instr(lower(name),lower(?))>0 ORDER BY position LIMIT 51 OFFSET ?`).all(...scopeArgs,g,p,query,page*50);
+      return {available:true,profile:p,since,until,session,page,more:matches.length>50,
+        sessions:allSessions.slice(0,2000).map(x=>({key:sessionKey(x.broadcast),started:x.started,ended:x.ended})),sessionsLimited:allSessions.length>2000,
+        viewers:matches.slice(0,50).map(x=>({key:x.key,name:x.name,messages:x.messages,position:x.position,identity:identityType(x.account)}))};
+    }
+    if(typeof b.viewer!=='string'||!/^[a-f0-9]{32}$/.test(b.viewer))return {available:false,invalid:true};
+    const found=db.prepare('SELECT account FROM tt_viewers WHERE guild=? AND profile=? AND key=?').get(g,p,b.viewer);
+    if(!found)return {available:false,invalid:true};
+    const account=found.account;
+    const measured=db.prepare(scores+' SELECT messages,position FROM ranked WHERE account=?').get(...scopeArgs,account);
+    const name=db.prepare('SELECT name FROM tt_users WHERE guild=? AND profile=? AND account=?').get(g,p,account)?.name;
+    if(name===undefined)return fail();
+    if(auditBusy)return {available:false,busy:true};
+    auditBusy=true;
+    try{
+      const history=importScope.get();
+      const ambiguous=!!db.prepare('SELECT 1 FROM tt_sessions WHERE guild<>? AND profile=? LIMIT 1').get(g,p);
+      const legacy=!ambiguous&&account.startsWith('hist:')&&history?.guild===g&&history?.profile===p;
+      const files=legacy?db.prepare('SELECT * FROM tt_import_files WHERE guild=? AND profile=?').all(g,p):[];
+      const sessionExists=db.prepare('SELECT 1 FROM tt_sessions WHERE guild=? AND profile=? AND broadcast=?');
+      const result=await auditArchive(dir,{guild:g,profile:p,account,since,until,broadcast:chosen?.broadcast||'',query,page,
+        day,digest,identityKey,legacy:legacy?history:null,files,valid,ambiguous,
+        hasSession:live=>!!sessionExists.get(g,p,live),
+        historicalBound:live=>importBound.get(g,p,live)?.started});
+      if(!valid())return fail();
+      return {available:true,profile:p,since,until,session,page,viewer:{name,identity:identityType(account),messages:measured?.messages||0,position:measured?.position??null},...result};
+    }finally{auditBusy=false;}
+  }
   function cardRead(g,p,b,mode){
     const c=getCard(g);
     if(!p||c.profile!==p||c.status!=='active'||!c.message||b.message!==c.message||b.channel!==c.channel||
@@ -400,7 +450,7 @@ export function analytics(db, now = Date.now, warn = () => console.warn('TikTok 
         FROM tt_sessions s WHERE guild=? AND profile=? ORDER BY started DESC LIMIT 50`).all(g,p);
       return {period,since,ranking,sessions,quality:quality(g,p,since,until),available:now()>=retryAt&&!capacityBlocked};
     },
-    board,cardView,cardAction,cardWork,cardRead,importLegacy,importStatus,
+    board,cardView,cardAction,cardWork,cardRead,importLegacy,importStatus,audit,
     close:flush,
   };
 }

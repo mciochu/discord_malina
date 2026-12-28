@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 // Local-only, append-only JSON Lines archive. Never served by the HTTP router.
 // V2 records use their own files. V1 files stay untouched. Low disk pauses
-// archival, not playback. No text from these files is passed to the HTTP API.
+// archival, not playback. Only the private administrator audit may read text.
 const oldFile=/^\d{4}-\d{2}-\d{2}__[a-z0-9_-]{1,32}__[a-f0-9]{20}__\d{4}\.jsonl$/;
 const ownFile=/^\d{4}-\d{2}-\d{2}__[a-z0-9_-]{1,32}__[a-f0-9]{20}__v2__\d{4}\.jsonl$/;
 const metrics=new Set(['like','gift','share','follow','subscribe','member','roomUser']);
@@ -14,7 +14,7 @@ const MiB=1024*1024;
 const handleOf=value=>String(value||'unknown').toLowerCase().replace(/[^a-z0-9_-]/g,'_').slice(0,32)||'unknown';
 const safeId=value=>typeof value==='string'&&/^\d{1,32}$/.test(value)?value:null;
 const iso=value=>Number.isSafeInteger(value)&&value>0&&value<=8640000000000000?new Date(value).toISOString():null;
-export function redactProof(text){return String(text??'').replace(/(!malina-link\s+)\S+/giu,'$1[ukryto kod]');}
+export function redactProof(text){return String(text??'').replace(/(!malina-link\s+)(?:\[ukryto kod\]|\S+)/giu,'$1[ukryto kod]');}
 // Migration reads only exact legacy archive names from the existing private
 // directory. The old writer used UTC dates, profile and a hash of the LIVE ID.
 // Each page ends on a complete source row and is committed with its byte offset.
@@ -137,14 +137,14 @@ export function chatArchive(dir,{now=Date.now,partBytes=8*MiB,reserveBytes=512*M
       }
     }catch{retryAt=now()+60000;report();dropped+=Math.max(0,batch.length-(written-beforeWritten)-(dropped-beforeDropped));}
   }
-  function makeEntry({profile,broadcast,session,event}){
+  function makeEntry({guild,profile,broadcast,session,event}){
     const observed=iso(event.at)||new Date(now()).toISOString(),handle=handleOf(profile);
     const live=String(broadcast||session||'unknown').slice(0,128);
     const key=createHash('sha256').update(handle+'\0'+live).digest('hex').slice(0,20);
     const base=observed.slice(0,10)+'__'+handle+'__'+key+'__v2__';
     const raw=String(event.logText??event.text??''),text=redactProof(raw);
     const validId=typeof event.eventId==='string'&&/^[A-Za-z0-9._:-]{1,160}$/.test(event.eventId);
-    const record={schema:2,type:event.type,at:observed,observedAt:observed,providerAt:iso(event.providerAt),profile:handle,live,broadcast:broadcast?String(broadcast).slice(0,128):null,
+    const record={schema:2,...(/^\d{17,20}$/.test(guild||'')?{guild}:{}),type:event.type,at:observed,observedAt:observed,providerAt:iso(event.providerAt),profile:handle,live,broadcast:broadcast?String(broadcast).slice(0,128):null,
       accountId:safeId(event.accountId),eventId:validId?event.eventId:'observed:'+randomUUID(),
       eventIdSource:event.eventIdSource==='observed'||!validId?'observed':'provider',user:String(event.name||'').slice(0,128),handle:String(event.handle||'').slice(0,24),moderator:!!event.mod};
     if(event.type==='chat'){
@@ -193,7 +193,7 @@ export function chatArchive(dir,{now=Date.now,partBytes=8*MiB,reserveBytes=512*M
     return result;
   }
   return {
-    write({profile,broadcast,session,event}){
+    write({guild,profile,broadcast,session,event}){
       if(!dir||event.type!=='chat'&&!metrics.has(event.type))return false;
       if(now()<retryAt){dropped++;return false;}
       if(event.type!=='chat'){
@@ -202,7 +202,7 @@ export function chatArchive(dir,{now=Date.now,partBytes=8*MiB,reserveBytes=512*M
         metricCount++;
       }
       try{
-        const entry=makeEntry({profile,broadcast,session,event});
+        const entry=makeEntry({guild,profile,broadcast,session,event});
         if(entry.size>partBytes){dropped++;report();return false;}
         if(!buffered)return archiveLine(entry);
         if(queue.length>=100||queuedBytes+entry.size>128*1024)flush();

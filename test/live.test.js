@@ -930,6 +930,16 @@ test('LIVE HTTP grants only owner and selected hosts or moderators, verifies rev
   assert.equal(first.body.mode, 'owner');
   const room = first.body.id;
   const integration='/api/guilds/'+guild+'/tiktok-integration';
+  const audit='/api/guilds/'+guild+'/tiktok-audit';
+  assert.equal((await call(audit,{action:'catalog'})).status,401);
+  assert.equal((await call(audit,{action:'catalog'},mod)).status,403);
+  assert.equal((await call(audit,{action:'catalog'},viewer)).status,403);
+  assert.equal((await call(audit,{action:'catalog'},{...owner,'x-csrf-token':'invalid'})).status,403);
+  const auditResponse=await call(audit,{action:'catalog'},owner);
+  assert.equal(auditResponse.status,200);
+  assert.equal(auditResponse.headers['cache-control'],'no-store');
+  assert.equal(auditResponse.body.available,false);
+
   assert.equal((await call(integration,{action:'view'})).status,401);
   assert.equal((await call(integration,{action:'view'},mod)).status,403);
   assert.equal((await call(integration,{action:'view'},viewer)).status,403);

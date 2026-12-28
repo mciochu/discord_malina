@@ -238,8 +238,65 @@ test('historical import is resumable and counts every safe source row without mi
  assert.equal(db.analytics.view(guild,p).sessions.find(s=>s.started===tracked).messages,3);
  assert.equal(db.analytics.board(guild,'other').entries.length,0);
  assert.ok(!JSON.stringify(board).includes('duplicate exact comment'));
+ const list=await db.analytics.audit(dir,guild,p,{action:'catalog',query:'Same Nick'},()=>true);
+ assert.equal(list.viewers.length,2);
+ assert.equal(list.viewers[0].position,1);
+ const historical=await db.analytics.audit(dir,guild,p,{action:'messages',viewer:history.profileKey},()=>true);
+ assert.equal(historical.recorded,503);
+ assert.equal(historical.viewer.messages,503);
+ assert.equal(historical.rows.length,25);
+ assert.equal(historical.rows[0].source,'WSS v1');
+ assert.equal(historical.more,true);
+ assert.equal(historical.partial,true); // invalid archived line is disclosed
+ const next=await db.analytics.audit(dir,guild,p,{action:'messages',viewer:history.profileKey,page:1,query:'exact comment'},()=>true);
+ assert.equal(next.matched,503);
+ assert.notEqual(historical.rows[0].ref,next.rows[0].ref);
+ assert.equal((await db.analytics.audit(dir,guild,'other',{action:'messages',viewer:history.profileKey},()=>true)).available,false);
+
  for(const [name,data] of [old,before,overlap,unknownBefore,unknownOverlap,newNumeric,invalid,other])assert.equal(readFileSync(name,'utf8'),data);
  db.close();clock+=1000;db=store(path,()=>clock);await db.analytics.importLegacy(dir,guild,p);
  assert.deepEqual(db.analytics.importStatus(guild,p),status);assert.equal(db.analytics.board(guild,p).quality.knownRecordedMessages,506);
  db.close();
+});
+
+test('private audit checks exact v2 identities, session scope, duplicate ids, redaction and pagination',async t=>{
+ const dir=directory(t);const {store}=await import('../src/live/store.js');
+ const p='test',at=Date.parse('2026-12-27T20:00:00Z'),other='999999999999999999',live='123456789';
+ const db=store(join(dir,'live.sqlite'),()=>at);t.after(()=>db.close());
+ db.analytics.connect(guild,p,live);
+ const archive=chatArchive(dir,{now:()=>at,reserveBytes:0});
+ const record=(e,scope=guild,broadcast=live,track=true)=>{
+   if(track)db.analytics.ingest(scope,p,broadcast,e);
+   archive.write({guild:scope,profile:p,broadcast,event:e});
+ };
+ for(let i=0;i<30;i++)record({type:'chat',eventId:'obs:'+i,eventIdSource:'observed',accountId:'123',name:'Same Nick',text:'same message',at});
+ const v={type:'chat',eventId:'provider:1',eventIdSource:'provider',accountId:'123',name:'Same Nick',text:'!malina-link abcdef123',at};
+ record(v);record(v);
+ record({...v,eventId:'other',accountId:'321',text:'other viewer'});
+ record({...v,eventId:'other-guild',text:'secret other guild'},other,live,false);
+ record({...v,eventId:'other-live',text:'other live'},guild,'987654321',false);
+ db.analytics.close();
+ const catalog=await db.analytics.audit(dir,guild,p,{action:'catalog'},()=>true);
+ assert.equal(catalog.viewers.length,2);assert.equal(catalog.viewers[0].messages,31);
+ assert.equal(catalog.viewers[0].position,1);assert.equal(catalog.sessions.length,1);
+ const viewer=catalog.viewers[0].key;
+ const a=await db.analytics.audit(dir,guild,p,{action:'messages',viewer,session:catalog.sessions[0].key},()=>true);
+ assert.equal(a.recorded,31);assert.equal(a.viewer.messages,31);assert.equal(a.rows.length,25);assert.equal(a.duplicates,1);assert.equal(a.more,true);assert.equal(a.partial,false);
+ const b=await db.analytics.audit(dir,guild,p,{action:'messages',viewer,session:catalog.sessions[0].key,page:1},()=>true);
+ assert.equal(b.rows.length,6);assert.ok(b.rows.some(r=>r.text==='!malina-link [ukryto kod]'));
+ assert.ok(!JSON.stringify([a,b]).includes('abcdef123'));
+ assert.ok(!JSON.stringify([a,b]).includes('secret other guild'));
+ assert.ok(!JSON.stringify([a,b]).includes('other viewer'));
+ assert.ok(!JSON.stringify([a,b]).includes('provider:1'));
+ assert.ok(!JSON.stringify([a,b]).includes('"accountId"'));
+ assert.equal(a.rows[0].source,'WSS v2');assert.notEqual(a.rows[0].ref,b.rows[0].ref);
+ const searched=await db.analytics.audit(dir,guild,p,{action:'messages',viewer,query:'same message'},()=>true);
+ assert.equal(searched.matched,30);assert.equal(searched.recorded,31);
+ assert.equal(searched.unranked,1);
+ const filtered=await db.analytics.audit(dir,guild,p,{action:'messages',viewer,since:'2026-12-26',until:'2026-12-26'},()=>true);
+ assert.equal(filtered.recorded,0);assert.equal(filtered.viewer.messages,0);
+ assert.equal((await db.analytics.audit(dir,other,p,{action:'messages',viewer},()=>true)).available,false);
+ assert.equal((await db.analytics.audit(dir,guild,p,{action:'messages',viewer,session:'a'.repeat(32)},()=>true)).invalid,true);
+ assert.equal((await db.analytics.audit(dir,guild,p,{action:'messages',viewer,since:'2026-11-31'},()=>true)).invalid,true);
+ assert.equal((await db.analytics.audit(dir,guild,p,{action:'messages',viewer},()=>false)).available,false);
 });
